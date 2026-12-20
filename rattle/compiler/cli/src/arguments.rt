@@ -125,7 +125,7 @@ options:
                             arm64-link and of the steps that read source and write no proof is the system that
                             rattle runs on, and x86_64-linux for the others: object, link and each step that
                             makes or checks a proof, verdict included. On Windows it is x86_64-windows for link
-                            and for object with --baseline too. No machine-code theorem covers ARM64 yet:
+                            and for object with --baseline or -O3 too. No machine-code theorem covers ARM64 yet:
                             a verdict for these targets is about MIR only. For Windows, NAME.windows.rt takes
                             the place of NAME.rt, and for wasm32 NAME.wasm32.rt; a step that makes or checks a
                             proof refuses both. For ARM64, NAME.aarch64-linux.rt or NAME.arm64-macos.rt does, in
@@ -192,7 +192,7 @@ options of link and verdict:
   --table-space BYTES  room for the tables that generic code builds (default: 256 MiB)
 
 option of the steps that read source and write no proof (interface, codegen-interface, shims,
-mir, bodies, expand, test-list, and object with --baseline), and of link:
+mir, bodies, expand, test-list, and object with --baseline or -O3), and of link:
   --target NAME     x86_64-linux, x86_64-windows, or for all but object and link one of ARM64's.
                     Without it, see --target above. For Windows, a file NAME.windows.rt
                     takes the place of NAME.rt where both are there. A step that makes or checks
@@ -201,7 +201,9 @@ mir, bodies, expand, test-list, and object with --baseline), and of link:
                     covers the program. `link` takes it only through the program `link_windows`
                     (compiler/cli/link_windows), which writes a PE executable with no theorem. With
                     an `--image` it is a DLL, whose functions the program calls in C's convention.
-                    The other programs refuse the target.
+                    The other programs refuse the target. For object -O3 it only makes the
+                    optimizing generator keep nothing below the stack pointer, since Windows has
+                    no red zone; the bodies it reads are those of `bodies --target x86_64-windows`
 
 option of theorem, and of verdict with no --image:
   --processor NAME  x86-64-v3 (default) or x86-64-v4+vbmi2+vnni+vpopcntdq, which needs VBMI
@@ -735,7 +737,7 @@ impl<'a> Arguments<'a> {
             | Step::Bodies
             | Step::Expand
             | Step::TestList => true,
-            Step::Object => matches!(self.level(), Level::Baseline),
+            Step::Object => matches!(self.level(), Level::Baseline | Level::O3),
             Step::Export
             | Step::Imports
             | Step::Link
@@ -758,7 +760,7 @@ impl<'a> Arguments<'a> {
         let is_for_this_system = match runs_on {
             // `rattle` doesn't run in WebAssembly.
             Target::X86_64Linux | Target::Wasm32 => false,
-            // There `link` writes Windows programs, and `object` with `--baseline` reads source.
+            // There `link` writes Windows programs, and `object` with `--baseline` or `-O3` makes code for Windows.
             Target::X86_64Windows => self.reads_source() || matches!(self.step, Step::Link),
             Target::Arm64Macos | Target::Arm64Linux => {
                 // `object` makes x86-64 code whatever its target.
@@ -808,6 +810,11 @@ impl<'a> Arguments<'a> {
         ) {
             return Err(String::from(
                 "error: this step makes or checks a proof, and no model of Windows or proof of how it relates to Rattle exists yet, so it refuses `--target x86_64-windows`",
+            ));
+        }
+        if matches!(self.step, Step::Object) {
+            return Err(String::from(
+                "error: `object` takes `--target x86_64-windows` only with `--baseline` or `-O3`. The dev generator writes the same code for both systems, so leave `--target` out",
             ));
         }
         Err(String::from(
@@ -905,8 +912,8 @@ impl<'a> Arguments<'a> {
     }
 
     /// `build` makes a Windows program only with `--unproved` (which `check_unproved` has seen), in a `rattle` that
-    /// runs on Windows, and with the one generator that makes code for Windows. A program with a verdict never
-    /// links for Windows, and the others write ELF files.
+    /// runs on Windows, and with the one generator whose code the link can check yet: the text of `-O3` has constants and
+    /// jump tables in it. A program with a verdict never links for Windows, and the others write ELF files.
     fn check_windows_build(&self, links_windows: bool) -> Result<(), String> {
         if !links_windows {
             return Err(String::from(
@@ -915,7 +922,7 @@ impl<'a> Arguments<'a> {
         }
         if !matches!(self.level(), Level::Baseline) {
             return Err(String::from(
-                "error: `build --target x86_64-windows` takes `--baseline`, the one generator that makes code for Windows yet. It is the default target of a `rattle` that runs on Windows, and `--target x86_64-linux` asks for the other",
+                "error: `build --target x86_64-windows` takes `--baseline`, the one generator whose code the link for Windows can check yet. It is the default target of a `rattle` that runs on Windows, and `--target x86_64-linux` asks for the other",
             ));
         }
         if self.is_incremental {
