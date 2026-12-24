@@ -2,3 +2,7 @@ compiled is at least 2580: true
 shared is at least 870: true
 instantiating is at most 1340: true
 bytes is at most 2250000: true
+as many for Windows: true
+for Windows, functions with an access below rsp: 0
+unread is at most 4000: true
+for Linux, the test sees some: true
