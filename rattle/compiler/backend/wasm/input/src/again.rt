@@ -30,6 +30,8 @@ fn number_at(index: usize) -> u32 {
 enum Facts<T> {
     /// Nothing has this id now.
     Missing,
+    /// No build has reached the item since it changed. `read_reached` looks before the walks do.
+    Unread { is_type: bool },
     Function { names: Vec<T>, keys: Vec<u64>, pointers: Vec<T>, parameter_count: u32 },
     /// `None` for the fields if `pruning` gives up on them.
     Type { names: Vec<T>, in_fields: Option<Vec<T>> },
@@ -179,7 +181,7 @@ impl Kept {
         if self.crates.len() != crates.len() {
             self.forget();
         }
-        if self.renew(crates, pool) && self.prune(main, limits) {
+        if self.renew(crates) && self.prune(main, limits, pool) {
             return true;
         }
         self.forget();
@@ -269,6 +271,7 @@ impl Kept {
     fn numbered(&mut self, facts: Facts<ItemId>) -> Facts<u32> {
         match facts {
             Facts::Missing => Facts::Missing,
+            Facts::Unread { is_type } => Facts::Unread { is_type },
             Facts::Function { names, keys, pointers, parameter_count } => Facts::Function {
                 names: self.numbers_of(&names),
                 keys,
@@ -302,8 +305,8 @@ impl Kept {
         }
     }
 
-    /// Finds the items' places, and the facts of those that have changed.
-    fn renew(&mut self, crates: &[Arc<Unit>], pool: &Pool) -> bool {
+    /// Finds the items' places, and forgets the facts of those that have changed.
+    fn renew(&mut self, crates: &[Arc<Unit>]) -> bool {
         let earlier = std::mem::replace(&mut self.crates, crates.to_vec());
         let mut order = std::mem::take(&mut self.order);
         order.resize_with(crates.len(), || (Vec::new(), Vec::new()));
@@ -354,11 +357,14 @@ impl Kept {
                 *own = (functions, declarations);
             }
 
-            let unit: &Unit = *unit;
-            let found = pool.map(&news, |it: &(u32, Place)| facts_at(unit, it.1));
-            for ((number, _), facts) in news.iter().zip(found) {
-                let facts = self.numbered(facts);
-                is_fine &= !matches!(&facts, Facts::Missing | Facts::Static { is_odd: true, .. });
+            for (number, place) in &news {
+                // The walks start at the statics, so all of those are read.
+                let facts = match declaration_at(crates, *place).map(|it| it.get()) {
+                    Some(Declaration::Static(_)) => self.numbered(facts_at(crates, *place)),
+                    Some(_) => Facts::Unread { is_type: true },
+                    None => Facts::Unread { is_type: false },
+                };
+                is_fine &= !matches!(&facts, Facts::Static { is_odd: true, .. });
                 self.version = self.version.saturating_add(1);
                 if let Some(slot) = self.slots.get_mut(*number as usize) {
                     (slot.facts, slot.version) = (facts, self.version);
@@ -369,7 +375,10 @@ impl Kept {
             if let Some(slot) = self.slots.get_mut(number as usize) {
                 slot.earlier = None;
                 if slot.place.is_none() {
-                    has_other_types |= !matches!(&slot.facts, Facts::Static { .. } | Facts::Function { .. });
+                    has_other_types |= !matches!(
+                        &slot.facts,
+                        Facts::Static { .. } | Facts::Function { .. } | Facts::Unread { is_type: false }
+                    );
                     slot.facts = Facts::Missing;
                     self.rooms.remove(&number);
                     self.hidden.remove(&number);
@@ -380,6 +389,39 @@ impl Kept {
             self.rooms.clear();
         }
         self.order = order;
+        is_fine
+    }
+
+    /// Reads the facts of what `main` and the statics reach, by any of the lists that a walk follows. A small program
+    /// reaches little of the library. It is `false` if an item isn't where it should be.
+    fn read_reached(&mut self, main: u32, statics: &[u32], pool: &Pool) -> bool {
+        // Reading gives numbers to ids that no item has. They name nothing, so they need no mark.
+        let mut marks = Marks::new(self.slots.len());
+        let (mut waiting, mut is_fine) = (vec![main], true);
+        waiting.extend_from_slice(statics);
+        while !waiting.is_empty() {
+            let mut unread = Vec::new();
+            while let Some(it) = waiting.pop() {
+                if !marks.mark(it) {
+                    continue;
+                }
+                match (self.facts(it), self.slots.get(it as usize).and_then(|slot| slot.place)) {
+                    (Facts::Unread { .. }, Some(place)) => unread.push((it, place)),
+                    (Facts::Unread { .. }, None) => is_fine = false,
+                    (facts, _) => add_named(facts, &mut waiting),
+                }
+            }
+            let crates = self.crates.as_slice();
+            let found = pool.map(&unread, |it: &(u32, Place)| facts_at(crates, it.1));
+            for ((number, _), facts) in unread.iter().zip(found) {
+                let facts = self.numbered(facts);
+                is_fine &= !matches!(&facts, Facts::Missing);
+                add_named(&facts, &mut waiting);
+                if let Some(slot) = self.slots.get_mut(*number as usize) {
+                    slot.facts = facts;
+                }
+            }
+        }
         is_fine
     }
 
@@ -427,7 +469,7 @@ impl Kept {
 
     fn names_of(&self, number: u32) -> &[u32] {
         match self.facts(number) {
-            Facts::Missing => &[],
+            Facts::Missing | Facts::Unread { .. } => &[],
             Facts::Function { names, .. }
             | Facts::Type { names, .. }
             | Facts::Impl { names, .. }
@@ -474,7 +516,7 @@ impl Kept {
                     }
                 }
                 Facts::Static { names, .. } | Facts::ThreadLocal { names } => waiting.extend_from_slice(names),
-                Facts::Missing => {}
+                Facts::Missing | Facts::Unread { .. } => {}
             }
         }
         Some(marks)
@@ -500,7 +542,7 @@ impl Kept {
         marks
     }
 
-    fn prune(&mut self, main: ItemId, limits: CompilationConfig) -> bool {
+    fn prune(&mut self, main: ItemId, limits: CompilationConfig, pool: &Pool) -> bool {
         let main = self.number(main);
         let inputs = self.numbers_of(&[ItemId::input_bytes(), ItemId::input_pointers(), ItemId::input_bounds()]);
         if self.slots.len() >= MOST_ITEMS {
@@ -513,6 +555,10 @@ impl Kept {
                     statics.push(*it);
                 }
             }
+        }
+
+        if !self.read_reached(main, &statics, pool) {
+            return false;
         }
 
         let first = self.reached(main, &statics, &|_| false);
@@ -658,10 +704,43 @@ fn declaration_at(crates: &[Arc<Unit>], place: Place) -> Option<&PackedDeclarati
     Some(crates.get(place.krate)?.declarations().get(place.position)?.item())
 }
 
-fn facts_at(unit: &Unit, place: Place) -> Facts<ItemId> {
+fn facts_at(crates: &[Arc<Unit>], place: Place) -> Facts<ItemId> {
+    let Some(unit) = crates.get(place.krate) else {
+        return Facts::Missing;
+    };
     if place.is_declaration {
         unit.declarations().get(place.position).map_or(Facts::Missing, |it| facts_of_declaration(it.id(), it.item()))
     } else {
         unit.functions().get(place.position).map_or(Facts::Missing, |it| facts_of_function(it.item()))
+    }
+}
+
+/// Adds all the items that these facts name.
+fn add_named(facts: &Facts<u32>, all: &mut Vec<u32>) {
+    match facts {
+        Facts::Missing | Facts::Unread { .. } => {}
+        Facts::Function { names, pointers, .. } => {
+            all.extend_from_slice(names);
+            all.extend_from_slice(pointers);
+        }
+        Facts::Type { names, in_fields } => {
+            all.extend_from_slice(names);
+            if let Some(it) = in_fields {
+                all.extend_from_slice(it);
+            }
+        }
+        Facts::Impl { names, terms, pointed, methods } => {
+            all.extend_from_slice(names);
+            all.extend_from_slice(terms);
+            all.extend_from_slice(pointed);
+            for (_, function) in methods {
+                all.push(*function);
+            }
+        }
+        Facts::Static { names, pointed, .. } => {
+            all.extend_from_slice(names);
+            all.extend_from_slice(pointed);
+        }
+        Facts::ThreadLocal { names } => all.extend_from_slice(names),
     }
 }
