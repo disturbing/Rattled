@@ -65,9 +65,10 @@
         [IO.File]::WriteAllText((Join-Path $at 'logic.words'), ($words -join "`n") + "`n", $utf8)
     }
 
-    # What an install left that was stopped from outside. A younger folder may belong to one that still runs.
+    # What an install left that was stopped from outside. A younger folder may belong to one that still runs, and one with
+    # another name than those made below is the user's own.
     if (Test-Path -LiteralPath $home_) {
-        Get-ChildItem -LiteralPath $home_ -Directory -Filter 'new.*' | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } |
+        Get-ChildItem -LiteralPath $home_ -Directory -Filter 'new.*' | Where-Object { $_.Name -cmatch '^new\.[0-9a-f]{6}$' -and $_.LastWriteTime -lt (Get-Date).AddDays(-1) } |
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     }
 

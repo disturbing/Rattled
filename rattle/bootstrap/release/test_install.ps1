@@ -115,12 +115,12 @@ try {
     # ---- A second run, which also clears what an old one left
 
     $time = (Get-Item -LiteralPath "$folder\installed").LastWriteTimeUtc
-    foreach ($left in 'new.old', 'new.young') { New-Item -ItemType Directory "$at\$left\part" | Out-Null }
-    (Get-Item -LiteralPath "$at\new.old").LastWriteTime = (Get-Date).AddDays(-2)
+    foreach ($left in 'new.00000a', 'new.00000b', 'new.photos') { New-Item -ItemType Directory "$at\$left\part" | Out-Null }
+    foreach ($left in 'new.00000a', 'new.photos') { (Get-Item -LiteralPath "$at\$left").LastWriteTime = (Get-Date).AddDays(-2) }
     $done = Install "$dist\install.ps1" $at "$work\nowhere"
     Check 'a second run says that it is there, and downloads nothing' ($done.Code -eq 0 -and $done.Said.Contains('already') -and -not $done.Said.Contains('Downloading')) $done.Said
     Check 'a second run changes nothing' ((Get-Item -LiteralPath "$folder\installed").LastWriteTimeUtc -eq $time)
-    Check 'it removes what an install left days ago, and nothing younger' ((Names $at) -eq "new.young $name") (Names $at)
+    Check 'it removes what an install left days ago, and nothing younger or of another name' ((Names $at) -eq "new.00000b new.photos $name") (Names $at)
 
     # ---- An install that is stopped from outside, and the next one
 

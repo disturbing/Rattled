@@ -1,6 +1,6 @@
 # Notices for Rattle on Windows
 
-`bin/rattle.exe` is under the Apache License 2.0. It holds the compiler and what that adapts, and links nothing of the crates below. `bin/rattle_host.dll` holds AnTT, the crates below, Rust's standard library, and the parts of Microsoft's C runtime that the linker of Visual Studio puts into a program (`+crt-static`). Those come under the terms of Visual Studio, which let a program that is made with it be passed on with them. `bootstrap/release/package.py` copies each file unchanged, and fills in the last table.
+`bin/rattle.exe` is under the Apache License 2.0. It holds the compiler and what that adapts, and links nothing of the crates below. `bin/rattle_host.dll` holds AnTT, the crates below, Rust's standard library, and the parts of Microsoft's C runtime that the linker of Visual Studio puts into a program (`+crt-static`). Those parts are Microsoft's, and come under the terms of Visual Studio. `bootstrap/release/package.py` copies each file unchanged, and fills in the last table.
 
 | Part | Files |
 |---|---|
