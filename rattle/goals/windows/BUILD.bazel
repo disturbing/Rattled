@@ -7,12 +7,10 @@ load("//tests:defs.bzl", "theorem_test")
 rattle_library(
     name = "windows_goal",
     unproved = [
-        "first_run",
         "incremental",
         "older",
         "optimized",
         "red_zone",
-        "release",
     ],
     deps = ["//library/std"],
 )
