@@ -197,8 +197,8 @@ mir, bodies, expand, test-list, and object with --baseline or -O3), and of link:
                     Without it, see --target above. For Windows, a file NAME.windows.rt
                     takes the place of NAME.rt where both are there. A step that makes or checks
                     a proof refuses it, since nothing models Windows yet. build takes it only in a
-                    rattle that runs on Windows, with --unproved and --baseline, and says that no proof
-                    covers the program. `link` takes it only through the program `link_windows`
+                    rattle that runs on Windows, with --unproved and -O3 or --baseline, and says that no
+                    proof covers the program. `link` takes it only through the program `link_windows`
                     (compiler/cli/link_windows), which writes a PE executable with no theorem. With
                     an `--image` it is a DLL, whose functions the program calls in C's convention.
                     The other programs refuse the target. For object -O3 it only makes the
@@ -912,17 +912,17 @@ impl<'a> Arguments<'a> {
     }
 
     /// `build` makes a Windows program only with `--unproved` (which `check_unproved` has seen), in a `rattle` that
-    /// runs on Windows, and with the one generator whose code the link can check yet: the text of `-O3` has constants and
-    /// jump tables in it. A program with a verdict never links for Windows, and the others write ELF files.
+    /// runs on Windows, and with the two generators whose code the link checks. A program with a verdict never links for
+    /// Windows, and the others write ELF files.
     fn check_windows_build(&self, links_windows: bool) -> Result<(), String> {
         if !links_windows {
             return Err(String::from(
                 "error: `build --target x86_64-windows` is done only by a `rattle` that runs on Windows. Here `object --baseline --target x86_64-windows` compiles a crate, and the program `link_windows` (compiler/cli/link_windows) links them",
             ));
         }
-        if !matches!(self.level(), Level::Baseline) {
+        if matches!(self.level(), Level::Dev) {
             return Err(String::from(
-                "error: `build --target x86_64-windows` takes `--baseline`, the one generator whose code the link for Windows can check yet. It is the default target of a `rattle` that runs on Windows, and `--target x86_64-linux` asks for the other",
+                "error: `build --target x86_64-windows` needs `-O3` or `--baseline`, since it has no dev build yet. It is the default target of a `rattle` that runs on Windows, and `--target x86_64-linux` asks for the other",
             ));
         }
         if self.is_incremental {
