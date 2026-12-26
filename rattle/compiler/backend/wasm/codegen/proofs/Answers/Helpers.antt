@@ -1,0 +1,110 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The three functions for what WebAssembly has no instruction for. The code without a loop is found by computing.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Helpers {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.crate.proofs.Joining use block_loop_is, then_is
+from Rattle.wasm32.specs.Emitted use Names
+from Rattle.wasm32.specs.Joining use block_loop
+from Rattle.wasm32.specs.Same use IsCode
+from Rattle.wasm32.types use
+    syntax-Comparison as Comparison, syntax-Instr as Instr, syntax-Ty as Ty, syntax-Value as Value
+use Rattle.wasm_theory.specs.Backend.Helpers as H
+use Wasm.Syntax as W
+from Wasm.Syntax use Code, done, i64_of, ◌then◌, ◌⨾◌
+from native.List use replicate
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- `test`, which leaves the block at the end, then `code`, and round again.
+again : (names : Names) (test code : List Instr) (a b : Code)
+    → IsCode names test a
+    → IsCode names code b
+    → IsCode names (block_loop (test ++ (code ++ [ Instr.Br 0 ])))
+        (W.block W.plain (W.loop W.plain (a then (b then W.br 0 ⨾ done)) ⨾ done) ⨾ done)
+again names test code a b is_test is_code =
+    block_loop_is names (test ++ (code ++ [ Instr.Br 0 ])) (a then (b then W.br 0 ⨾ done))
+      (then_is names test (code ++ [ Instr.Br 0 ]) a (b then W.br 0 ⨾ done) is_test
+        (then_is names code [ Instr.Br 0 ] b (W.br 0 ⨾ done) is_code refl))
+
+division_is : (names : Names) (round choice : List Instr)
+    → IsCode names round H.division_round
+    → IsCode names choice H.division_choice
+    → IsCode names
+        (([ Instr.Const (Value.I64Of 128), Instr.LocalSet 5 ]
+            ++ block_loop ([ Instr.LocalGet 5, Instr.Eqz Ty.I64, Instr.BrIf 1 ] ++ (round ++ [ Instr.Br 0 ])))
+          ++ choice)
+        H.long_division_helper.body
+division_is names round choice is_round is_choice =
+    let test : Code = W.local_get 5 ⨾ W.eqz W.i64 ⨾ W.br_if 1 ⨾ done in
+    let loop : Code = W.block W.plain (W.loop W.plain (test then (H.division_round then W.br 0 ⨾ done)) ⨾ done) ⨾ done in
+    let count : Code = W.const (i64_of 128) ⨾ W.local_set 5 ⨾ done in
+    let tests = [ Instr.LocalGet 5, Instr.Eqz Ty.I64, Instr.BrIf 1 ] in
+    let loops = block_loop (tests ++ (round ++ [ Instr.Br 0 ])) in
+    let counts = [ Instr.Const (Value.I64Of 128), Instr.LocalSet 5 ] in
+    then_is names (counts ++ loops) choice (count then loop) H.division_choice
+      (then_is names counts loops count loop refl (again names tests round test H.division_round refl is_round))
+      is_choice
+
+comparison_is : (names : Names) (round next answer : List Instr)
+    → IsCode names round H.compare_round
+    → IsCode names next H.compare_next
+    → IsCode names answer H.compare_answer
+    → IsCode names
+        (([] ++ block_loop (
+            ([ Instr.LocalGet 2, Instr.Eqz Ty.I64, Instr.BrIf 1 ] ++ round)
+            ++ ([ Instr.LocalGet 3, Instr.LocalGet 4, Instr.Compare Ty.I64 Comparison.Ne, Instr.BrIf 1 ]
+              ++ (next ++ [ Instr.Br 0 ]))))
+          ++ answer)
+        H.compare_bytes_helper.body
+comparison_is names round next answer is_round is_next is_answer =
+    let test : Code = W.local_get 2 ⨾ W.eqz W.i64 ⨾ W.br_if 1 ⨾ done in
+    let differs : Code = W.local_get 3 ⨾ W.local_get 4 ⨾ W.compare W.i64 W.ne ⨾ W.br_if 1 ⨾ done in
+    let tests = [ Instr.LocalGet 2, Instr.Eqz Ty.I64, Instr.BrIf 1 ] in
+    let differ = [ Instr.LocalGet 3, Instr.LocalGet 4, Instr.Compare Ty.I64 Comparison.Ne, Instr.BrIf 1 ] in
+    let after = H.compare_next then W.br 0 ⨾ done in
+    let first = test then H.compare_round in
+    let whole = first then (differs then after) in
+    let rounds = (tests ++ round) ++ (differ ++ (next ++ [ Instr.Br 0 ])) in
+    then_is names (block_loop rounds) answer (W.block W.plain (W.loop W.plain whole ⨾ done) ⨾ done) H.compare_answer
+      (block_loop_is names rounds whole
+        (then_is names (tests ++ round) (differ ++ (next ++ [ Instr.Br 0 ])) first (differs then after)
+          (then_is names tests round test H.compare_round refl is_round)
+          (then_is names differ (next ++ [ Instr.Br 0 ]) differs after refl
+            (then_is names next [ Instr.Br 0 ] H.compare_next (W.br 0 ⨾ done) is_next refl))))
+      is_answer
+
+pub helpers-multiply_high_helper-returns : goal.helpers-multiply_high_helper-returns-goal
+unfolding replicate
+helpers-multiply_high_helper-returns known names =
+    rw known.helper.ensures.value (refl, refl, known.multiply_high_body.ensures.value names)
+
+pub helpers-long_division_helper-returns : goal.helpers-long_division_helper-returns-goal
+unfolding replicate
+helpers-long_division_helper-returns known names =
+    rw known.helper.ensures.value
+      (refl, refl,
+        rw (known.then-2.ensures.value, known.push_block_loop.ensures.value, known.«vec!from_array-body».ensures.value,
+            known.then-round.ensures.value, known.then.ensures.value, known.«vec!from_array».ensures.value,
+            known.«vec!from_array-2».ensures.value, known.«vec!k».ensures.value, known.«vec!put».ensures.value,
+            known.«vec!get».ensures.value)
+          (division_is names known.division_round.result known.division_choice.result
+            (known.division_round.ensures.value names) (known.division_choice.ensures.value names)))
+
+pub helpers-compare_bytes_helper-returns : goal.helpers-compare_bytes_helper-returns-goal
+unfolding replicate
+helpers-compare_bytes_helper-returns known names =
+    rw known.helper.ensures.value
+      (refl, refl,
+        rw (known.then-4.ensures.value, known.push_block_loop.ensures.value, known.new-body.ensures.value,
+            known.then-round.ensures.value, known.then-3.ensures.value, known.then.ensures.value,
+            known.then-2.ensures.value, known.«vec!from_array».ensures.value, known.«vec!from_array-2».ensures.value,
+            known.«vec!from_array-differs».ensures.value, known.«vec!get».ensures.value, known.«vec!get-2».ensures.value,
+            known.«vec!get-3».ensures.value, known.«vec!compare».ensures.value)
+          (comparison_is names known.compare_round.result known.compare_next.result known.compare_answer.result
+            (known.compare_round.ensures.value names) (known.compare_next.ensures.value names)
+            (known.compare_answer.ensures.value names)))

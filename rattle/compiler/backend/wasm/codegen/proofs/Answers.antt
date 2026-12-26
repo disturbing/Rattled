@@ -3,12 +3,15 @@
 
 pub mod Close
 pub mod Code
+pub mod Helpers
 pub mod Joining
 pub mod Last
 pub mod Leb
 pub mod Library
 pub mod Listing
+pub mod Mini
 pub mod Runs
+pub mod Selecting
 pub mod Sections
 pub mod Tables
 pub mod Types

@@ -51,7 +51,7 @@ AnTT function gives, or `None` where that gives `none`.
 - [x] 1. `syntax.rt`, `leb.rt`, `encoder.rt`: the same bytes for the same module. They need nothing else. What this
       says, what it asks of later steps, and what it can't say of library modules is under "What the encoder's proof
       says, and leaves".
-- [ ] 2. `helpers.rt`: the same three functions. Closed terms, so by computing.
+- [x] 2. `helpers.rt`: the same three functions, for any numbers that the module gives its names.
 - [ ] 3. `mini/words.rt`, `mini/terms.rt`, `mini/arithmetic.rt`: the same words, on numbers below their bounds.
 - [ ] 4. `mini/program.rt`, `mini/operands.rt`, `mini/objects.rt`, `mini/scalars.rt`, `mini/simple.rt`: the same
       commands. This rests on what `compiler/backend/abi/layout` already ensures about types and layouts.
@@ -145,6 +145,19 @@ the repository's CI does. It has Node make an instance of each module, and looks
 
 `tests/unproved/wasm32.sh` builds library modules too, but only compares them with each other.
 
+## What the proofs of words and selects say, and leave
+
+A contract of `mini` holds for every `Meaning` of the handles of types, and says what AnTT's `Word` a result stands for
+(`word_of` in `codegen/specs/Held.antt`). A contract about code holds for every `Names`, and says that the list has the
+tokens of AnTT's nested code (`IsCode` in `codegen/specs/Same.antt`).
+
+- **No name's address is 0** (`HasNoNull`): `select_code` and `branch_code` ask for it, since a division by an address
+  counts as one that never traps, while AnTT sees the number itself. `place_in` gives 0 for a name with no place. So
+  step 8 has to show that nothing is placed at 0, and to choose `Names` that give another number for a name that the
+  code does not have. The tokens are then the same.
+- **`selecting.rt` is proved in two steps**: it computes what `codegen/specs/Selecting.antt` says of lists, and
+  `codegen/proofs/Selects.antt` proves that this is what `WasmBackend.Selecting` says of the code that they stand for.
+
 ## Each function, and what it has to equal
 
 `tests/proof_list.py` checks that each function of `codegen` is here. A name with nothing after it is that of the
@@ -176,7 +189,7 @@ needn't give the same.
 - [x] **`encoder.rt`**
   - as in `Wasm.Encoder`: `ty_code`, `tys`, `function_type`, `unary_code`, `binary_code`, `compare_code`, `base`, `load_code`, `store_code`, `float_unary_code`, `float_binary_code`, `float_compare_code`, `float_base`, `conversion`, `constant`, `type_index`, `runs_of`, `block_type`, `code`, `instr`, `vector`, `section`
   - otherwise: `by_sign` (`is_signed`, added); `add` (`distinct` and `is_among`, a type at a time); `with_number` (cases of `instr`); `of` (`function_body`, before its numbers are known); `type_number` (`code_names`, for one function); `hole` (`instr`, for a number that isn't known yet); `place_of` (the number that `instr` has); `close` (the rest of `function_body`); `closed` (`function_body`, for some functions); `decimal` (a number's digits, in the export section); `name` (as in the import and export sections); `data_entry` (the data section in `encoded_as`); `encoded_as_importing` (`encoded_as true`); `first_section` (the first section of `encoded_as`); `code_and_data` (the last two sections of `encoded_as`); `own_calls` (none: only a library module uses it); `calls_by_table` (none: only a library module uses it); `encoded_library` (none: only a library module uses it)
-- [ ] **`helpers.rt`**
+- [x] **`helpers.rt`**
   - as in `WasmBackend.Helpers`: `get`, `put`, `k`, `op`, `division_round`, `division_choice`, `compare_round`, `compare_next`, `compare_answer`, `multiply_high_helper`, `long_division_helper`, `compare_bytes_helper`, `helpers`
   - as in `Wasm.Syntax`: `compare`
   - otherwise: `helper` (the record of a function); `multiply_high_body` (`multiply_high_helper`)
@@ -232,9 +245,9 @@ needn't give the same.
   - as in `RattleMini.Simple`: `run_bulk`, `set_word`, `sized_place`, `run_intrinsic`, `evaluate`, `simple`
   - as in `RattleMini.Objects`: `build`, `fill_array`
   - otherwise: `as_const` (the pattern `a_const n`); `constant_of` (`const_value` in `evaluate`); `set_number` (`set`)
-- [ ] **`mini/terms.rt`**
+- [x] **`mini/terms.rt`**
   - as in `RattleMini.Arithmetic.Terms`: `is_zero`, `unless_zero`, `zero_with`, `plus`, `minus`, `times`, `both`, `either`, `differ`, `pick`, `opposite`, `pair`, `sum`, `difference`, `product`, `picked`, `are_equal`, `is_before`, `shifted_left`, `shifted_right`, `by_halves`, `product_is_long`
-  - otherwise: `half_of` (a half of `Pair`); `is_nonzero` (`is_zero`, negated)
+  - otherwise: `zero` (`number 0`); `all_ones` (the same); `half_of` (a half of `by_halves`); `is_nonzero` (in `product_is_long`)
 - [ ] **`mini/words.rt`**
   - as in `RattleMini.Words`: `load`, `unary`, `binary`, `choose`
   - as in `RattleMini.Arithmetic.Terms`: `both`
@@ -249,9 +262,9 @@ needn't give the same.
   - otherwise: `text` (a message); `fmt` (a message); `describe` (a message); `size_of` (`total`); `set_place` (how `numbered` and `laid` add places); `place_of` (`find`); `mode_of` (the stack's end is a constant there)
 - [ ] **`resume.rt`**
   - otherwise: `from_label` (as in `RattleDenotation.Coroutine`); `what_is_left` (the end of `inside` and `inside_arms` there); `resumed` (as there, with `entries` and `or_abort`)
-- [ ] **`selecting.rt`**
-  - as in `WasmBackend.Selecting`: `local_type`, `value_in`, `is_divisor`, `never_traps`, `effect`, `effects`, `all_set`, `cost`, `select_code`, `branch_code`
-  - otherwise: `on_one` (cases of `effect`); `on_two` (cases of `effect`)
+- [x] **`selecting.rt`**
+  - as in `WasmBackend.Selecting`: `local_type`, `value_in`, `is_divisor`, `never_traps`, `effect`, `effects`, `all_set`, `select_code`, `branch_code`
+  - otherwise: `is_worth_it` (`cost`, up to `most_cost`); `type_of` (`Wasm.Step.ty_of`); `on_one` (cases of `effect`); `on_two` (cases of `effect`)
 - [ ] **`sinking.rt`**
   - as in `WasmBackend.Sinking`: `operand_ok`, `operands_ok`, `place_ok`, `argument_ok`, `arguments_ok`, `callee_ok`, `rvalue_ok`, `sink_body`, `sink_statement`, `built_in`, `sink_function`
   - otherwise: `window_at` (the start of `window`, with `prefixed`); `sink_to_nested` (`sink_body` up to a statement with others in it); `begin_side` (the side in `window`); `after_side` (the rest of `window`); `next_arm` (`sink_statement` of a `Switch`); `go_on` (the rest of `sink_body`); `statement` (the statement of a nested body, built again); `has` (the predicate `dead`)

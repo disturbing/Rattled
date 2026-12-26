@@ -11,7 +11,7 @@ from Rattle.core.specs.Traits.Cmp use list_eq
 use Rattle.wasm32.contracts {𝓁} as contracts
 from Rattle.wasm32.specs.Emitted use function_type_of, value_ty_of
 from Rattle.wasm32.types use
-    syntax-FloatTy as FloatTy, syntax-FunctionType as FunctionType, syntax-Ty as Ty,
+    syntax-FloatTy as FloatTy, syntax-FunctionType as FunctionType, syntax-Instr as Instr, syntax-Ty as Ty,
     syntax-ValueTy as ValueTy
 from Wasm.Step use same_ty, same_type, same_types
 from std.Bool use true, ◌&&◌
@@ -70,3 +70,6 @@ function_type_is a b is =
 
 pub same_function_type : IsEquality contracts.syntax-FunctionType-impl-Clone-members.is_clone
 same_function_type _ _ it = it.1 (all_equal same)
+
+pub same_instr : IsEquality contracts.syntax-Instr-impl-Clone-members.is_clone
+same_instr a b it = grind (usual, it)

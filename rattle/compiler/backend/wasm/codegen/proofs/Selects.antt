@@ -1,0 +1,465 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `specs/Selecting.antt` says of lists of instructions, `WasmBackend.Selecting` says of the nested code that they
+-- stand for.
+
+mod Selects where
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.wasm32.crate.proofs.Joining use if_is, then_is
+from Rattle.wasm32.specs.Emitted use
+    Names, Token, block_begins, ends, if_begins, loop_begins, otherwise, single, token_of, tokens, tokens_in, value_ty_of
+from Rattle.wasm32.specs.Joining use if_else, nothing
+from Rattle.wasm32.specs.Same use GivesCode, HasNoNull, IsCode, promoted_of
+use Rattle.wasm32.specs.Selecting as S
+from Rattle.wasm32.types use
+    syntax-BinaryOp as BinaryOp, syntax-Conversion as Conversion, syntax-FloatTy as FloatTy, syntax-Instr as Instr,
+    syntax-Sign as Sign, syntax-Ty as Ty, syntax-Value as Value, syntax-ValueTy as ValueTy, words-Promoted as Promoted
+use Rattle.wasm_theory.specs.Backend.Selecting as B
+from RattleLanguage.Options use all, any, bind, only_if
+use Wasm.Syntax as W
+from Wasm.Syntax use Code, done, ◌then◌, ◌⨾◌
+from native.Bool use eqb, leb
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, map as option_map, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ (names : Names) where
+  -- An instruction that stands alone, as AnTT's.
+  abbrev alone : Token → Bool
+  alone (single _) = true
+  alone _ = false
+
+  abbrev read : Token → W.Instr
+  read (single it) = it
+  read _ = W.unreachable
+
+  abbrev code_of : List Instr → Code
+  code_of [] = done
+  code_of (i ∷ rest) = read (token_of names i) ⨾ code_of rest
+
+  abbrev flat : List Instr → Bool
+  flat [] = true
+  flat (i ∷ rest) = alone (token_of names i) && flat rest
+
+  then-assoc : (a b c : Code) → ((a then b) then c) ≡ (a then (b then c))
+  then-assoc done _ _ = refl
+  then-assoc (i ⨾ a) b c = ap (λ it. i ⨾ it) (then-assoc a b c)
+
+  then-done : (a : Code) → (a then done) ≡ a
+  then-done done = refl
+  then-done (i ⨾ a) = ap (λ it. i ⨾ it) (then-done a)
+
+  code_of-then : (a b : List Instr) → code_of (a ++ b) ≡ (code_of a then code_of b)
+  code_of-then [] _ = refl
+  code_of-then (i ∷ a) b = ap (λ it. read (token_of names i) ⨾ it) (code_of-then a b)
+
+  -- An instruction of AnTT's that has code inside.
+  abbrev opens : W.Instr → Bool
+  opens (W.block _ _) = true
+  opens (W.loop _ _) = true
+  opens (W.if _ _ _) = true
+  opens _ = false
+
+  single_is : (j : W.Instr) → opens j ≡ false → tokens_in j ≡ [ single j ]
+  single_is j shut = grind shut
+
+  one_token : (i : Instr) (rest : Code) → alone (token_of names i) ≡ true
+      → tokens (read (token_of names i) ⨾ rest) ≡ token_of names i ∷ tokens rest
+  one_token i rest is = grind is
+
+  begins : (j : W.Instr) → opens j ≡ true → (t : Token) × (rest : List Token) × (tokens_in j ≡ t ∷ rest) × (alone t ≡ false)
+  begins (W.block ty code) _ = (block_begins ty, tokens code ++ [ ends ], refl, refl)
+  begins (W.loop ty code) _ = (loop_begins ty, tokens code ++ [ ends ], refl, refl)
+  begins (W.if ty a b) _ = (if_begins ty, tokens a ++ (otherwise ∷ (tokens b ++ [ ends ])), refl, refl)
+  begins j is = absurd (grind is)
+
+  shuts : (i : Instr) → alone (token_of names i) ≡ false → (types : ℕ → Option ValueTy) (stack : List S.Pushed) (now : S.Setting)
+      → S.effect types i stack now ≡ none
+  shuts i other types stack now = grind other
+
+  divisor_is : HasNoNull names → (b : List Instr) → B.is_divisor (code_of b) ≡ S.is_divisor b
+  divisor_is no_null [] = refl
+  divisor_is no_null (i ∷ []) = grind no_null
+  divisor_is no_null (i ∷ j ∷ rest) = grind
+
+  cost_is : (code : List Instr) → B.cost (code_of code) ≡ S.cost code
+  unfolding B.cost
+  cost_is [] = refl
+  cost_is (i ∷ rest) = grind (cost_is rest)
+
+  abbrev pushed_of : S.Pushed → B.Pushed
+  pushed_of it = (value_ty_of it.0, code_of it.1)
+
+  abbrev set_of : ℕ × List Instr → ℕ × Code
+  set_of it = (it.0, code_of it.1)
+
+  abbrev state_of : S.State → List B.Pushed × B.Setting
+  state_of it = (map pushed_of it.0, map set_of it.1)
+
+  abbrev own_types : (ℕ → Option ValueTy) → ℕ → Option W.ValueTy
+  own_types types x = option_map value_ty_of (types x)
+
+  either_is : (here : Bool) (a b : List Instr) {it : Code} → it ≡ code_of b → cond here (code_of a) it ≡ code_of (cond here a b)
+  either_is true _ _ _ = refl
+  either_is false _ _ is = is
+
+  value_is : (now : S.Setting) (x : ℕ) → B.value_in (map set_of now) x ≡ code_of (S.value_in now x)
+  unfolding B.value_in
+  value_is [] x = refl
+  value_is ((y, a) ∷ rest) x = either_is (eqb x y) a (S.value_in rest x) (value_is rest x)
+
+  one_is : (a : List Instr) (i : Instr) → code_of (a ++ [ i ]) ≡ (code_of a then read (token_of names i) ⨾ done)
+  one_is a i = code_of-then a [ i ]
+
+  two_is : (a b : List Instr) (i : Instr)
+      → code_of (a ++ (b ++ [ i ])) ≡ (code_of a then (code_of b then read (token_of names i) ⨾ done))
+  two_is a b i = code_of-then a (b ++ [ i ]) ∙ ap (λ it. code_of a then it) (one_is b i)
+
+  effect_is : HasNoNull names → (types : ℕ → Option ValueTy) (i : Instr) (stack : List S.Pushed) (now : S.Setting)
+      → B.effect (own_types types) (read (token_of names i)) (map pushed_of stack) (map set_of now)
+        ≡ option_map state_of (S.effect types i stack now)
+  effect_is no_null types i [] now = grind (value_is now)
+  effect_is no_null types i ((ty, a) ∷ []) now = grind (value_is now, one_is a i)
+  effect_is no_null types i ((right, b) ∷ (left, a) ∷ stack) now =
+      grind (value_is now, one_is b i, two_is a b i, divisor_is no_null b)
+
+  after_is : (types : ℕ → Option ValueTy) (rest : List Instr) (it : Option S.State)
+      → ((stack : List S.Pushed) (now : S.Setting)
+          → B.effects (own_types types) (code_of rest) (map pushed_of stack) (map set_of now)
+            ≡ option_map (map set_of) (S.effects types rest stack now))
+      → bind (option_map state_of it) (λ next. B.effects (own_types types) (code_of rest) next.0 next.1)
+        ≡ option_map (map set_of) (bind it (λ next. S.effects types rest next.0 next.1))
+  after_is _ _ none _ = refl
+  after_is _ _ (some next) later = later next.0 next.1
+
+  effects_is : HasNoNull names → (types : ℕ → Option ValueTy) (code : List Instr) (stack : List S.Pushed) (now : S.Setting)
+      → B.effects (own_types types) (code_of code) (map pushed_of stack) (map set_of now)
+        ≡ option_map (map set_of) (S.effects types code stack now)
+  unfolding B.effects
+  effects_is _ types [] [] now = refl
+  effects_is _ types [] (_ ∷ _) now = refl
+  effects_is no_null types (i ∷ rest) stack now =
+      rw (effect_is no_null types i stack now)
+        (after_is types rest (S.effect types i stack now) (effects_is no_null types rest))
+
+  all_set_is : (setting : S.Setting) (seen : List ℕ) → B.all_set (map set_of setting) seen ≡ S.all_set setting seen
+  unfolding B.all_set
+  all_set_is [] _ = refl
+  all_set_is ((x, _) ∷ rest) seen = all_set_is rest (cond (any (eqb x) seen) seen (x ∷ seen))
+
+  selects_is : (test : List Instr) (a b : S.Setting) (order : List ℕ) (sets : List Instr)
+      → code_of (S.selects test a b order sets)
+        ≡ (B.selects (code_of test) (map set_of a) (map set_of b) order then code_of sets)
+  unfolding B.selects
+  selects_is _ _ _ [] _ = refl
+  selects_is test a b (x ∷ rest) sets = grind
+      (value_is a x, value_is b x, code_of-then, then-assoc, selects_is test a b rest (Instr.LocalSet x ∷ sets))
+
+  steps_is : (code : List Instr) → B.steps (code_of code) ≡ length code
+  unfolding B.steps
+  steps_is [] = refl
+  steps_is (_ ∷ rest) = ap suc (steps_is rest)
+
+  short_is : (n : ℕ) (code : List Instr) → B.is_short n (code_of code) ≡ leb (length code) n
+  unfolding B.is_short
+  short_is zero [] = refl
+  short_is (suc _) [] = grind
+  short_is zero (_ ∷ rest) = grind
+  short_is (suc n) (_ ∷ rest) = grind (short_is n rest)
+
+  abbrev has_open : Code → Bool
+  has_open done = false
+  has_open (j ⨾ more) = opens j || has_open more
+
+  local_flat : (test : List Instr) → S.is_local test ≡ true → flat test ≡ true
+  local_flat test is = grind is
+
+  local_shut : (it : Code) → B.is_local it ≡ true → has_open it ≡ false
+  local_shut it is = grind is
+
+  local_is : (test : List Instr) → B.is_local (code_of test) ≡ S.is_local test
+  local_is [] = refl
+  local_is (i ∷ []) = grind
+  local_is (i ∷ j ∷ rest) = grind
+
+  -- ---- Code that has none inside is all that the list can stand for
+
+  unique : (code : List Instr) (it : Code) → flat code ≡ true → IsCode names code it → it ≡ code_of code
+  unique [] done _ _ = refl
+  unique [] (j ⨾ more) _ is = by_head (opens j) refl
+    where
+      by_head : (whether : Bool) → opens j ≡ whether → j ⨾ more ≡ done
+      by_head true opened = let (_, _, at, _) = begins j opened in absurd (grind (is, at))
+      by_head false shut = absurd (grind (is, single_is j shut))
+  unique (i ∷ rest) done _ is = absurd (cc is)
+  unique (i ∷ rest) (j ⨾ more) all_flat is = by_head (opens j) refl (unique rest more)
+    where
+      by_head : (whether : Bool)
+          → opens j ≡ whether
+          → (flat rest ≡ true → IsCode names rest more → more ≡ code_of rest)
+          → j ⨾ more ≡ code_of (i ∷ rest)
+      by_head true opened _ = let (_, _, at, other) = begins j opened in absurd (grind (is, at, other, all_flat))
+      by_head false shut later = grind (is, single_is j shut, all_flat, later)
+
+  opened : (code : List Instr) (it : Code) → flat code ≡ false → IsCode names code it → has_open it ≡ true
+  opened [] _ never _ = absurd (cc never)
+  opened (i ∷ rest) done _ is = absurd (cc is)
+  opened (i ∷ rest) (j ⨾ more) not_flat is = by_head (opens j) refl (opened rest more)
+    where
+      by_head : (whether : Bool)
+          → opens j ≡ whether
+          → (flat rest ≡ false → IsCode names rest more → has_open more ≡ true)
+          → has_open (j ⨾ more) ≡ true
+      by_head true is_open _ = rw is_open refl
+      by_head false shut later = grind (is, single_is j shut, not_flat, later)
+
+  bind_none : {X Y : Type 0} (it : Option X) {f : X → Option Y} → ((x : X) → f x ≡ none) → bind it f ≡ none
+  bind_none none _ = refl
+  bind_none (some x) each = each x
+
+  open_gives_none : (types : ℕ → Option W.ValueTy) (it : Code) (stack : List B.Pushed) (now : B.Setting)
+      → has_open it ≡ true
+      → B.effects types it stack now ≡ none
+  unfolding B.effects
+  open_gives_none types done _ _ never = absurd (cc never)
+  open_gives_none types (W.block _ _ ⨾ _) _ _ _ = refl
+  open_gives_none types (W.loop _ _ ⨾ _) _ _ _ = refl
+  open_gives_none types (W.if _ _ _ ⨾ _) _ _ _ = refl
+  open_gives_none types (j ⨾ more) stack now is = by_head (opens j) refl (open_gives_none types more)
+    where
+      by_head : (whether : Bool)
+          → opens j ≡ whether
+          → ((stack : List B.Pushed) (now : B.Setting) → has_open more ≡ true → B.effects types more stack now ≡ none)
+          → bind (B.effect types j stack now) (λ next. B.effects types more next.0 next.1) ≡ none
+      by_head true is_open _ = grind is_open
+      by_head false shut later =
+          bind_none (B.effect types j stack now) (λ next. later next.0 next.1 (grind (is, shut)))
+
+  not_flat_gives_none : (types : ℕ → Option ValueTy) (code : List Instr) (stack : List S.Pushed) (now : S.Setting)
+      → flat code ≡ false
+      → S.effects types code stack now ≡ none
+  not_flat_gives_none types [] _ _ never = absurd (cc never)
+  not_flat_gives_none types (i ∷ rest) stack now is = by_head (alone (token_of names i)) refl (not_flat_gives_none types rest)
+    where
+      by_head : (whether : Bool)
+          → alone (token_of names i) ≡ whether
+          → ((stack : List S.Pushed) (now : S.Setting) → flat rest ≡ false → S.effects types rest stack now ≡ none)
+          → bind (S.effect types i stack now) (λ next. S.effects types rest next.0 next.1) ≡ none
+      by_head false other _ = rw (shuts i other types stack now) refl
+      by_head true stands later =
+          bind_none (S.effect types i stack now) (λ next. later next.0 next.1 (grind (is, stands)))
+
+  -- ---- What the selects push has no code inside
+
+  flat_code : (code : List Instr) → flat code ≡ true → IsCode names code (code_of code)
+  flat_code [] _ = refl
+  flat_code (i ∷ rest) is = grind (is, flat_code rest, one_token i (code_of rest))
+
+  flat-then : (a b : List Instr) → flat a ≡ true → flat b ≡ true → flat (a ++ b) ≡ true
+  flat-then [] _ _ is = is
+  flat-then (i ∷ a) b first is = grind (first, flat-then a b, is)
+
+  abbrev all_flat : {K : Type 0} → List (K × List Instr) → Bool
+  all_flat [] = true
+  all_flat (it ∷ rest) = flat it.1 && all_flat rest
+
+  abbrev flat_state : Option S.State → Bool
+  flat_state none = true
+  flat_state (some it) = all_flat it.0 && all_flat it.1
+
+  abbrev flat_setting : Option S.Setting → Bool
+  flat_setting none = true
+  flat_setting (some it) = all_flat it
+
+  flat_value : (now : S.Setting) (x : ℕ) → all_flat now ≡ true → flat (S.value_in now x) ≡ true
+  flat_value [] x _ = refl
+  flat_value ((y, a) ∷ rest) x is = grind (is, flat_value rest x)
+
+  flat_effect : (types : ℕ → Option ValueTy) (i : Instr) (stack : List S.Pushed) (now : S.Setting)
+      → alone (token_of names i) ≡ true
+      → all_flat stack ≡ true
+      → all_flat now ≡ true
+      → flat_state (S.effect types i stack now) ≡ true
+  flat_effect types i [] now single_one first is = grind (single_one, is, flat_value now)
+  flat_effect types i ((ty, a) ∷ []) now single_one first is =
+      grind (single_one, first, is, flat_value now, flat-then a [ i ])
+  flat_effect types i ((right, b) ∷ (left, a) ∷ stack) now single_one first is =
+      grind (single_one, first, is, flat_value now, flat-then b [ i ], flat-then a (b ++ [ i ]))
+
+  flat_effects : (types : ℕ → Option ValueTy) (code : List Instr) (stack : List S.Pushed) (now : S.Setting)
+      → flat code ≡ true
+      → all_flat stack ≡ true
+      → all_flat now ≡ true
+      → flat_setting (S.effects types code stack now) ≡ true
+  flat_effects types [] [] now _ _ is = is
+  flat_effects types [] (_ ∷ _) now _ _ _ = refl
+  flat_effects types (i ∷ rest) stack now code first is =
+      after (S.effect types i stack now) (flat_effect types i stack now (grind code) first is)
+        (λ next. flat_effects types rest next.0 next.1 (grind code))
+    where
+      after : (it : Option S.State)
+          → flat_state it ≡ true
+          → ((next : S.State) → all_flat next.0 ≡ true → all_flat next.1 ≡ true
+              → flat_setting (S.effects types rest next.0 next.1) ≡ true)
+          → flat_setting (bind it (λ next. S.effects types rest next.0 next.1)) ≡ true
+      after none _ _ = refl
+      after (some next) fits later = later next (grind fits) (grind fits)
+
+  flat_selects : (test : List Instr) (a b : S.Setting) (order : List ℕ) (sets : List Instr)
+      → flat test ≡ true
+      → all_flat a ≡ true
+      → all_flat b ≡ true
+      → flat sets ≡ true
+      → flat (S.selects test a b order sets) ≡ true
+  flat_selects _ _ _ [] _ _ _ _ is = is
+  flat_selects test a b (x ∷ rest) sets is_test is_a is_b is =
+      let ending = [ Instr.Eqz Ty.I64, Instr.Select ] in
+      flat-then (S.picks test a b x) (S.selects test a b rest (Instr.LocalSet x ∷ sets))
+        (flat-then (S.value_in b x) (S.value_in a x ++ (test ++ ending)) (flat_value b x is_b)
+          (flat-then (S.value_in a x) (test ++ ending) (flat_value a x is_a) (flat-then test ending is_test refl)))
+        (flat_selects test a b rest (Instr.LocalSet x ∷ sets) is_test is_a is_b is)
+
+  -- ---- An `if` as selects
+
+  type_is : (promoted : List Promoted) (x : ℕ)
+      → B.local_type (map promoted_of promoted) x ≡ own_types (S.local_type promoted) x
+  unfolding B.local_type
+  type_is [] x = grind
+  type_is (p ∷ rest) x = grind (type_is rest x)
+
+  types_are : (promoted : List Promoted) → B.local_type (map promoted_of promoted) ≡ own_types (S.local_type promoted)
+  types_are promoted i x = type_is promoted x i
+
+  -- The answer for code that has none inside, from the two arms' settings.
+  chosen : (test on_true on_false : List Instr) (a b : Option S.Setting)
+      → flat test ≡ true
+      → flat_setting a ≡ true
+      → flat_setting b ≡ true
+      → GivesCode names
+          (bind a λ a. bind b λ b.
+            let code = S.selects test a b (S.all_set a (S.all_set b [])) [] in
+            only_if (leb (S.cost code) S.most_cost && (leb (length on_true) (length code) && leb (length on_false) (length code)))
+              code)
+          (bind (option_map (map set_of) a) λ a. bind (option_map (map set_of) b) λ b.
+            let code = B.selects (code_of test) a b (B.all_set a (B.all_set b [])) in
+            only_if
+              (leb (B.cost code) B.most_cost
+                && (leb (B.steps (code_of on_true)) (B.steps code) && leb (B.steps (code_of on_false)) (B.steps code)))
+              code)
+  chosen _ _ _ none _ _ _ _ = tt
+  chosen _ _ _ (some _) none _ _ _ = tt
+  chosen test on_true on_false (some a) (some b) is_test is_a is_b =
+      let order = S.all_set a (S.all_set b []) in
+      let code = S.selects test a b order [] in
+      let same : B.selects (code_of test) (map set_of a) (map set_of b) order ≡ code_of code =
+        sym (selects_is test a b order [] ∙ then-done _) in
+      rw (all_set_is b [], all_set_is a (S.all_set b []), same, cost_is code, steps_is code, steps_is on_true, steps_is on_false)
+        (given (leb (S.cost code) S.most_cost && (leb (length on_true) (length code) && leb (length on_false) (length code)))
+          code (flat_selects test a b order [] is_test is_a is_b refl))
+    where
+      given : (whether : Bool) (code : List Instr)
+          → flat code ≡ true
+          → GivesCode names (only_if whether code) (only_if whether (code_of code))
+      given true code is = flat_code code is
+      given false _ _ = tt
+
+  local_test : (test : List Instr) (it : Code) → IsCode names test it → B.is_local it ≡ S.is_local test
+  local_test test it is = by_flat (flat test) refl
+    where
+      by_flat : (whether : Bool) → flat test ≡ whether → B.is_local it ≡ S.is_local test
+      by_flat true all = rw (unique test it all is) (local_is test)
+      by_flat false inside = grind (local_flat test, opened test it inside is, local_shut it, inside)
+
+  no_code : {own : Option (List Instr)} {its : Option Code} → own ≡ none → its ≡ none → GivesCode names own its
+  no_code is_none none_too = rw (is_none, none_too) tt
+
+  mod _ (no_null : HasNoNull names) (promoted : List Promoted) where
+    selected : (test on_true on_false : List Instr)
+        → flat test ≡ true
+        → flat on_true ≡ true
+        → flat on_false ≡ true
+        → GivesCode names (S.select_code (S.local_type promoted) test on_true on_false)
+            (B.select_code (B.local_type (map promoted_of promoted)) (code_of test) (code_of on_true) (code_of on_false))
+    selected test on_true on_false is_test is_true is_false =
+        let types = S.local_type promoted in
+        rw (types_are promoted, local_is test, short_is B.longest_arm on_true, short_is B.longest_arm on_false,
+            effects_is no_null types on_true [] [], effects_is no_null types on_false [] [])
+          (tried (S.is_local test && (leb (length on_true) S.longest_arm && leb (length on_false) S.longest_arm))
+            (chosen test on_true on_false (S.effects types on_true [] []) (S.effects types on_false [] []) is_test
+              (flat_effects types on_true [] [] is_true refl refl) (flat_effects types on_false [] [] is_false refl refl)))
+      where
+        tried : (whether : Bool) {own : Option (List Instr)} {its : Option Code}
+            → GivesCode names own its
+            → GivesCode names (bind (only_if whether tt) λ _. own) (bind (only_if whether tt) λ _. its)
+        tried true is = is
+        tried false _ = tt
+
+    pub select_is : (test on_true on_false : List Instr) (t a b : Code)
+        → IsCode names test t
+        → IsCode names on_true a
+        → IsCode names on_false b
+        → GivesCode names (S.select_code (S.local_type promoted) test on_true on_false)
+            (B.select_code (B.local_type (map promoted_of promoted)) t a b)
+    select_is test on_true on_false t a b is_test is_true is_false =
+        by_flat (flat test) (flat on_true) (flat on_false) refl refl refl
+      where
+        types : ℕ → Option ValueTy
+        types = S.local_type promoted
+
+        their : ℕ → Option W.ValueTy
+        their = B.local_type (map promoted_of promoted)
+
+        by_flat : (x y z : Bool)
+            → flat test ≡ x
+            → flat on_true ≡ y
+            → flat on_false ≡ z
+            → GivesCode names (S.select_code types test on_true on_false) (B.select_code their t a b)
+        by_flat true true true x y z =
+            rw (unique test t x is_test, unique on_true a y is_true, unique on_false b z is_false)
+              (selected test on_true on_false x y z)
+        by_flat false _ _ x _ _ =
+            let own : S.is_local test ≡ false = grind (local_flat test, x) in
+            no_code (rw own refl) (rw (local_test test t is_test, own) refl)
+        by_flat true false _ _ y _ =
+            no_code
+              (bind_none (only_if (S.is_local test && (leb (length on_true) S.longest_arm && leb (length on_false) S.longest_arm)) tt)
+                (λ _. rw (not_flat_gives_none types on_true [] [] y) refl))
+              (bind_none (only_if (B.is_local t && (B.is_short B.longest_arm a && B.is_short B.longest_arm b)) tt)
+                (λ _. rw (open_gives_none their a [] [] (opened on_true a y is_true)) refl))
+        by_flat true true false _ _ z =
+            no_code
+              (bind_none (only_if (S.is_local test && (leb (length on_true) S.longest_arm && leb (length on_false) S.longest_arm)) tt)
+                (λ _. bind_none (S.effects types on_true [] []) (λ _. rw (not_flat_gives_none types on_false [] [] z) refl)))
+              (bind_none (only_if (B.is_local t && (B.is_short B.longest_arm a && B.is_short B.longest_arm b)) tt)
+                (λ _. bind_none (B.effects their a [] []) (λ _. rw (open_gives_none their b [] [] (opened on_false b z is_false)) refl)))
+
+    pub branch_is : (test on_true on_false : List Instr) (t a b : Code)
+        → IsCode names test t
+        → IsCode names on_true a
+        → IsCode names on_false b
+        → IsCode names (S.branch_code (S.local_type promoted) test on_true on_false)
+            (B.branch_code (map promoted_of promoted) t a b)
+    branch_is test on_true on_false t a b is_test is_true is_false =
+        by_selects (S.select_code (S.local_type promoted) test on_true on_false)
+          (B.select_code (B.local_type (map promoted_of promoted)) t a b)
+          (select_is test on_true on_false t a b is_test is_true is_false)
+      where
+        by_selects : (own : Option (List Instr)) (its : Option Code)
+            → GivesCode names own its
+            → IsCode names
+                (elim own [
+                  | some code ↦ code
+                  | none ↦ test ++ (Instr.Eqz Ty.I64 ∷ if_else nothing on_false on_true)
+                ])
+                (elim its [ some code ↦ code | none ↦ t then W.eqz W.i64 ⨾ W.if W.plain b a ⨾ done ])
+        by_selects (some _) (some _) is = is
+        by_selects none none _ =
+            then_is names test (Instr.Eqz Ty.I64 ∷ if_else nothing on_false on_true) t (W.eqz W.i64 ⨾ W.if W.plain b a ⨾ done)
+              is_test
+              (then_is names [ Instr.Eqz Ty.I64 ] (if_else nothing on_false on_true) (W.eqz W.i64 ⨾ done)
+                (W.if W.plain b a ⨾ done) refl (if_is names nothing on_false on_true b a is_false is_true))
+        by_selects (some _) none never = absurd never
+        by_selects none (some _) never = absurd never

@@ -4,19 +4,41 @@
 //! Words and 128-bit numbers, without what a zero operand makes needless. The counterpart of
 //! `RattleMini.Arithmetic.Terms`.
 
+ghost { from Rattle.layout.specs.Handles use Meaning };
+ghost { use Rattle.wasm32.specs.Held as held };
+ghost { from Rattle.wasm32.specs.Held use number_of, word_of };
+ghost { use Rattle.wasm_theory.specs.Mini.Arithmetic.Terms as T };
+ghost { use Rattle.wasm_theory.specs.Mini.Words as M };
+ghost { from std.Bool use false, true };
+
 use crate::mini::words::{Binary, Half, Number, Word, binary, choose};
 use std::rc::Rc;
 
-pub const ZERO: Word = Word::Number(0);
+pub fn zero() -> Word
+    ensures { result ≡ held.number 0 }
+{
+    Word::Number(0)
+}
 
-pub const ALL_ONES: Word = Word::Number(0xffff_ffff_ffff_ffff);
+pub fn all_ones() -> Word
+    ensures { (m : Meaning) → word_of m result ≡ T.all_ones }
+{
+    Word::Number(0xffff_ffff_ffff_ffff)
+}
 
-pub fn is_zero(word: &Word) -> bool {
+pub fn is_zero(word: &Word) -> bool
+    ensures { (m : Meaning) → result ≡ T.is_zero (word_of m word.now) }
+{
     matches!(word, Word::Number(0))
 }
 
 /// For an operator that gives the other operand if one is zero.
-fn unless_zero(op: Binary, a: &Word, b: &Word) -> Word {
+fn unless_zero(op: Binary, a: &Word, b: &Word) -> Word
+    ensures {
+        (m : Meaning)
+        → word_of m result ≡ T.unless_zero (word_of m a.now) (word_of m b.now) (word_of m (held.binary op a.now b.now))
+    }
+{
     if is_zero(b) {
         a.clone()
     } else if is_zero(a) {
@@ -27,19 +49,28 @@ fn unless_zero(op: Binary, a: &Word, b: &Word) -> Word {
 }
 
 /// For an operator that gives zero if either operand is.
-fn zero_with(op: Binary, a: &Word, b: &Word) -> Word {
+fn zero_with(op: Binary, a: &Word, b: &Word) -> Word
+    ensures {
+        (m : Meaning)
+        → word_of m result ≡ T.zero_with (word_of m a.now) (word_of m b.now) (word_of m (held.binary op a.now b.now))
+    }
+{
     if is_zero(b) || is_zero(a) {
-        ZERO
+        zero()
     } else {
         binary(op, a, b)
     }
 }
 
-pub fn plus(a: &Word, b: &Word) -> Word {
+pub fn plus(a: &Word, b: &Word) -> Word
+    ensures { (m : Meaning) → word_of m result ≡ T.plus (word_of m a.now) (word_of m b.now) }
+{
     unless_zero(Binary::Add, a, b)
 }
 
-pub fn minus(a: &Word, b: &Word) -> Word {
+pub fn minus(a: &Word, b: &Word) -> Word
+    ensures { (m : Meaning) → word_of m result ≡ T.minus (word_of m a.now) (word_of m b.now) }
+{
     if is_zero(b) {
         a.clone()
     } else {
@@ -47,23 +78,33 @@ pub fn minus(a: &Word, b: &Word) -> Word {
     }
 }
 
-pub fn times(a: &Word, b: &Word) -> Word {
+pub fn times(a: &Word, b: &Word) -> Word
+    ensures { (m : Meaning) → word_of m result ≡ T.times (word_of m a.now) (word_of m b.now) }
+{
     zero_with(Binary::Multiply, a, b)
 }
 
-pub fn both(a: &Word, b: &Word) -> Word {
+pub fn both(a: &Word, b: &Word) -> Word
+    ensures { (m : Meaning) → word_of m result ≡ T.both (word_of m a.now) (word_of m b.now) }
+{
     zero_with(Binary::And, a, b)
 }
 
-pub fn either(a: &Word, b: &Word) -> Word {
+pub fn either(a: &Word, b: &Word) -> Word
+    ensures { (m : Meaning) → word_of m result ≡ T.either (word_of m a.now) (word_of m b.now) }
+{
     unless_zero(Binary::Or, a, b)
 }
 
-pub fn differ(a: &Word, b: &Word) -> Word {
+pub fn differ(a: &Word, b: &Word) -> Word
+    ensures { (m : Meaning) → word_of m result ≡ T.differ (word_of m a.now) (word_of m b.now) }
+{
     unless_zero(Binary::Xor, a, b)
 }
 
-pub fn pick(test: &Word, a: &Word, b: &Word) -> Word {
+pub fn pick(test: &Word, a: &Word, b: &Word) -> Word
+    ensures { (m : Meaning) → word_of m result ≡ T.pick (word_of m test.now) (word_of m a.now) (word_of m b.now) }
+{
     if is_zero(test) {
         b.clone()
     } else {
@@ -72,29 +113,39 @@ pub fn pick(test: &Word, a: &Word, b: &Word) -> Word {
 }
 
 /// Of a test.
-pub fn opposite(test: &Word) -> Word {
+pub fn opposite(test: &Word) -> Word
+    ensures { (m : Meaning) → word_of m result ≡ T.opposite (word_of m test.now) }
+{
     differ(test, &Word::Number(1))
 }
 
 // ---- Numbers of 128 bits
 
-pub fn pair(low: Word, high: Word) -> Number {
+pub fn pair(low: Word, high: Word) -> Number
+    ensures { result ≡ record { low = low; high = high } }
+{
     Number { low, high }
 }
 
-pub fn sum(a: &Number, b: &Number) -> Number {
+pub fn sum(a: &Number, b: &Number) -> Number
+    ensures { (m : Meaning) → number_of m result ≡ T.sum (number_of m a.now) (number_of m b.now) }
+{
     let first = plus(&a.low, &b.low);
     let carry = binary(Binary::IsBelow, &first, &a.low);
     let high = plus(&plus(&a.high, &b.high), &carry);
     pair(first, high)
 }
 
-pub fn difference(a: &Number, b: &Number) -> Number {
+pub fn difference(a: &Number, b: &Number) -> Number
+    ensures { (m : Meaning) → number_of m result ≡ T.difference (number_of m a.now) (number_of m b.now) }
+{
     let borrow = binary(Binary::IsBelow, &a.low, &b.low);
     pair(minus(&a.low, &b.low), minus(&minus(&a.high, &b.high), &borrow))
 }
 
-pub fn product(a: &Number, b: &Number) -> Number {
+pub fn product(a: &Number, b: &Number) -> Number
+    ensures { (m : Meaning) → number_of m result ≡ T.product (number_of m a.now) (number_of m b.now) }
+{
     let carried = binary(Binary::MultiplyHigh, &a.low, &b.low);
     let high = plus(
         &plus(&carried, &times(&a.low, &b.high)),
@@ -103,18 +154,24 @@ pub fn product(a: &Number, b: &Number) -> Number {
     pair(times(&a.low, &b.low), high)
 }
 
-pub fn picked(test: &Word, a: &Number, b: &Number) -> Number {
+pub fn picked(test: &Word, a: &Number, b: &Number) -> Number
+    ensures { (m : Meaning) → number_of m result ≡ T.picked (word_of m test.now) (number_of m a.now) (number_of m b.now) }
+{
     pair(pick(test, &a.low, &b.low), pick(test, &a.high, &b.high))
 }
 
-pub fn are_equal(a: &Number, b: &Number) -> Word {
+pub fn are_equal(a: &Number, b: &Number) -> Word
+    ensures { (m : Meaning) → word_of m result ≡ T.are_equal (number_of m a.now) (number_of m b.now) }
+{
     both(
         &binary(Binary::IsEqual, &a.low, &b.low),
         &binary(Binary::IsEqual, &a.high, &b.high),
     )
 }
 
-pub fn is_before(is_signed: bool, a: &Number, b: &Number) -> Word {
+pub fn is_before(is_signed: bool, a: &Number, b: &Number) -> Word
+    ensures { (m : Meaning) → word_of m result ≡ T.is_before is_signed (number_of m a.now) (number_of m b.now) }
+{
     let op = if is_signed { Binary::IsLess } else { Binary::IsBelow };
     pick(
         &binary(Binary::IsEqual, &a.high, &b.high),
@@ -124,7 +181,9 @@ pub fn is_before(is_signed: bool, a: &Number, b: &Number) -> Word {
 }
 
 /// The amount of these two is below 128.
-pub fn shifted_left(a: &Number, amount: &Word) -> Number {
+pub fn shifted_left(a: &Number, amount: &Word) -> Number
+    ensures { (m : Meaning) → number_of m result ≡ T.shifted_left (number_of m a.now) (word_of m amount.now) }
+{
     let moved = binary(Binary::ShiftLeft, &a.low, amount);
     let carried = binary(
         Binary::ShiftRight,
@@ -134,18 +193,20 @@ pub fn shifted_left(a: &Number, amount: &Word) -> Number {
     let high = either(&binary(Binary::ShiftLeft, &a.high, amount), &carried);
     picked(
         &both(amount, &Word::Number(64)),
-        &pair(ZERO, moved.clone()),
+        &pair(zero(), moved.clone()),
         &pair(moved, high),
     )
 }
 
-pub fn shifted_right(is_signed: bool, a: &Number, amount: &Word) -> Number {
+pub fn shifted_right(is_signed: bool, a: &Number, amount: &Word) -> Number
+    ensures { (m : Meaning) → number_of m result ≡ T.shifted_right is_signed (number_of m a.now) (word_of m amount.now) }
+{
     let op = if is_signed { Binary::ShiftRightSigned } else { Binary::ShiftRight };
     let moved = binary(op, &a.high, amount);
     let sign = if is_signed {
         binary(Binary::ShiftRightSigned, &a.high, &Word::Number(63))
     } else {
-        ZERO
+        zero()
     };
     let carried = binary(
         Binary::ShiftLeft,
@@ -161,11 +222,19 @@ pub fn shifted_right(is_signed: bool, a: &Number, amount: &Word) -> Number {
 }
 
 /// `by_halves long_quotient` or `by_halves long_remainder`.
-pub fn by_halves(is_quotient: bool, a: &Number, b: &Number) -> Number {
+pub fn by_halves(is_quotient: bool, a: &Number, b: &Number) -> Number
+    ensures { (m : Meaning) → number_of m result ≡ T.by_halves (held.long_of is_quotient) (number_of m a.now) (number_of m b.now) }
+{
     pair(half_of(is_quotient, Half::Low, a, b), half_of(is_quotient, Half::High, a, b))
 }
 
-fn half_of(is_quotient: bool, half: Half, a: &Number, b: &Number) -> Word {
+fn half_of(is_quotient: bool, half: Half, a: &Number, b: &Number) -> Word
+    ensures {
+        (m : Meaning) → word_of m result ≡
+            held.long_of is_quotient (held.half_of half) (word_of m a.now.low) (word_of m a.now.high) (word_of m b.now.low)
+              (word_of m b.now.high)
+    }
+{
     let (first, second) = (Rc::new(a.low.clone()), Rc::new(a.high.clone()));
     let (third, fourth) = (Rc::new(b.low.clone()), Rc::new(b.high.clone()));
     if is_quotient {
@@ -175,12 +244,16 @@ fn half_of(is_quotient: bool, half: Half, a: &Number, b: &Number) -> Word {
     }
 }
 
-fn is_nonzero(word: &Word) -> Word {
-    binary(Binary::IsBelow, &ZERO, word)
+fn is_nonzero(word: &Word) -> Word
+    ensures { (m : Meaning) → word_of m result ≡ M.binary M.is_below (M.number 0) (word_of m word.now) }
+{
+    binary(Binary::IsBelow, &zero(), word)
 }
 
 /// Whether the product of two unsigned numbers takes more than 128 bits.
-pub fn product_is_long(a: &Number, b: &Number) -> Word {
+pub fn product_is_long(a: &Number, b: &Number) -> Word
+    ensures { (m : Meaning) → word_of m result ≡ T.product_is_long (number_of m a.now) (number_of m b.now) }
+{
     let middle = plus(&times(&a.low, &b.high), &times(&a.high, &b.low));
     let highs = either(
         &both(&is_nonzero(&a.high), &is_nonzero(&b.high)),

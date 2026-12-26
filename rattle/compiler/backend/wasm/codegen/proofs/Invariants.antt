@@ -9,7 +9,9 @@ from Rattle.wasm32.crate.given use
     encoder-encoded_as_importing-given, encoder-impl-Encoded-code-given,
     encoder-impl-Encoded-of-given, encoder-impl-Encoded-type_number-given,
     encoder-impl-Types-of-given, encoder-impl-Types-type_index-given, encoder-runs_of-given,
-    encoder-tys-given, leb-signed_leb-given, leb-unsigned_leb-given
+    encoder-tys-given, leb-signed_leb-given, leb-unsigned_leb-given, selecting-all_set-given,
+    selecting-effects-given, selecting-is_worth_it-given, selecting-local_type-given, selecting-select_code-given,
+    selecting-value_in-given
 from Rattle.wasm32.specs.Closing use all_inside, ends_from
 from Rattle.wasm32.specs.Emitted use Names, function_type_of, value_ty_of
 from Rattle.wasm32.specs.Encoded use
@@ -19,10 +21,13 @@ from Rattle.wasm32.specs.Runs use into
 from Rattle.wasm32.specs.Whole use
     AllHaveHoles, ListsTypes, adding_all, all_types, body_types, closings, function_exports,
     own_types, segment_of, type_numbers, types_named, types_of
+from Rattle.wasm32.specs.Reversed use reversed
+use Rattle.wasm32.specs.Selecting as S
 from RattleLemmas.Quantifiers use All
 use Wasm.Encoder as E
 use Wasm.Leb as L
 use Wasm.Syntax as W
+from native.Bool use leb
 from native.List use drop, length
 from std.List use [], map, reverse, ◌++◌
 from std.Option use some
@@ -226,4 +231,40 @@ encoder-encoded_as_importing = record {
       × (length all < 2 ^ 32
           → now.elements ++ E.joined (E.elements now.start (map some now.x-iterator))
             ≡ E.joined (E.elements 0 (map some all)));
+}
+
+-- What is left gives what all give.
+abbrev pub selecting-local_type {𝓁} : selecting-local_type-given {𝓁, 0}
+selecting-local_type = record {
+  loop-p = λ at. S.local_type at.p-iterator at.args.x ≡ S.local_type at.args.promoted.now at.args.x;
+}
+
+abbrev pub selecting-value_in {𝓁} : selecting-value_in-given {𝓁, 0}
+selecting-value_in = record {
+  loop-y = λ at. S.value_in at.y-iterator at.args.x ≡ S.value_in at.args.setting.now at.args.x;
+}
+
+abbrev pub selecting-effects {𝓁} : selecting-effects-given {𝓁, 0}
+selecting-effects = record {
+  loop-it = λ at.
+      S.effects (S.local_type at.args.promoted.now) at.it-iterator (reversed at.stack) at.now
+      ≡ S.effects (S.local_type at.args.promoted.now) at.args.code.now [] [];
+}
+
+abbrev pub selecting-all_set {𝓁} : selecting-all_set-given {𝓁, 0}
+selecting-all_set = record {
+  loop-x = λ at. S.all_set at.x-iterator at.seen.old ≡ S.all_set at.args.setting.now at.args.seen.old;
+}
+
+abbrev pub selecting-is_worth_it {𝓁} : selecting-is_worth_it-given {𝓁, 0}
+selecting-is_worth_it = record {
+  loop-it = λ at. leb (S.cost at.it-iterator) at.left ≡ leb (S.cost at.args.code.now) S.most_cost;
+}
+
+-- What is written, and then what is left, is the whole code.
+abbrev pub selecting-select_code {𝓁} : selecting-select_code-given {𝓁, 0}
+selecting-select_code = record {
+  loop-x = λ at.
+      at.code ++ S.selects at.args.test.now at.a at.b at.x-iterator at.sets
+      ≡ S.selects at.args.test.now at.a at.b at.order [];
 }

@@ -1,0 +1,111 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a clause sees of a `Word`: the same tree, without the `Rc`s, whose types are still handles. And what it stands
+-- for in the AnTT backend, once the handles have a meaning.
+
+from Prim.Native.Nat use ℕ
+use Rattle.assembler.specs.Instructions as A
+from Rattle.layout.specs.Handles use Meaning, value_of
+from Rattle.wasm32.types use
+    mini-words-Binary as Binary, mini-words-Callee as Callee, mini-words-Half as Half, mini-words-Item as Item,
+    mini-words-Number as Number, mini-words-Unary as Unary, syntax-Width as Width
+use Rattle.wasm_theory.specs.Mini.Item as I
+use Rattle.wasm_theory.specs.Mini.Numbers as N
+use Rattle.wasm_theory.specs.Mini.Words as M
+from RattleLanguage.Value use Callee as TheCallee
+from std.Bool use Bool, false, true
+from std.List use map
+from std.Logic use inl, inr, ◌⊎◌
+
+pub data Word : Type 0 where
+  number below above : ℕ → Word
+  address_of : Item → Word
+  thread_pointer : Word
+  load : Width → Word → Word
+  unary : Unary → Word → Word
+  binary : Binary → Word → Word → Word
+  choose : Word → Word → Word → Word
+  long_quotient long_remainder : Half → Word → Word → Word → Word → Word
+  compare_bytes : Word → Word → Word → Word
+
+-- The fields, as a derive reads them back.
+abbrev pub fields : Word → (ℕ × Unit {0}) ⊎ ((ℕ × Unit {0}) ⊎ ((ℕ × Unit {0}) ⊎ ((Item × Unit {0}) ⊎ ((Unit {0}) ⊎ ((Width × (Word × Unit {0})) ⊎ ((Unary × (Word × Unit {0})) ⊎ ((Binary × (Word × (Word × Unit {0}))) ⊎ ((Word × (Word × (Word × Unit {0}))) ⊎ ((Half × (Word × (Word × (Word × (Word × Unit {0}))))) ⊎ ((Half × (Word × (Word × (Word × (Word × Unit {0}))))) ⊎ ((Word × (Word × (Word × Unit {0}))) ⊎ (⊥))))))))))))
+fields (number n) = inl (n, tt)
+fields (below n) = inr (inl (n, tt))
+fields (above n) = inr (inr (inl (n, tt)))
+fields (address_of it) = inr (inr (inr (inl (it, tt))))
+fields thread_pointer = inr (inr (inr (inr (inl tt))))
+fields (load w a) = inr (inr (inr (inr (inr (inl (w, (a, tt)))))))
+fields (unary op a) = inr (inr (inr (inr (inr (inr (inl (op, (a, tt))))))))
+fields (binary op a b) = inr (inr (inr (inr (inr (inr (inr (inl (op, (a, (b, tt))))))))))
+fields (choose test a b) = inr (inr (inr (inr (inr (inr (inr (inr (inl (test, (a, (b, tt)))))))))))
+fields (long_quotient h a b c d) = inr (inr (inr (inr (inr (inr (inr (inr (inr (inl (h, (a, (b, (c, (d, tt))))))))))))))
+fields (long_remainder h a b c d) = inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl (h, (a, (b, (c, (d, tt)))))))))))))))
+fields (compare_bytes a b c) = inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl (a, (b, (c, tt))))))))))))))
+
+abbrev pub width_of : Width → A.Width
+width_of Width.Bits8 = A.Bits8
+width_of Width.Bits16 = A.Bits16
+width_of Width.Bits32 = A.Bits32
+width_of Width.Bits64 = A.Bits64
+
+abbrev pub unary_of : Unary → M.Unary
+unary_of (Unary.ZeroExtend w) = M.zero_extend (width_of w)
+unary_of (Unary.SignExtendFrom w) = M.sign_extend_from (width_of w)
+unary_of Unary.LeadingZeros = M.leading_zeros
+unary_of Unary.TrailingZeros = M.trailing_zeros
+unary_of Unary.CountOnes = M.count_ones
+
+abbrev pub binary_of : Binary → M.Binary
+binary_of Binary.Add = M.add
+binary_of Binary.Subtract = M.subtract
+binary_of Binary.Multiply = M.multiply
+binary_of Binary.MultiplyHigh = M.multiply_high
+binary_of Binary.Divide = M.divide
+binary_of Binary.Remainder = M.remainder
+binary_of Binary.And = M.and
+binary_of Binary.Or = M.or
+binary_of Binary.Xor = M.xor
+binary_of Binary.ShiftLeft = M.shift_left
+binary_of Binary.ShiftRight = M.shift_right
+binary_of Binary.ShiftRightSigned = M.shift_right_signed
+binary_of Binary.IsEqual = M.is_equal
+binary_of Binary.IsBelow = M.is_below
+binary_of Binary.IsLess = M.is_less
+
+abbrev pub half_of : Half → M.Half
+half_of Half.Low = M.low
+half_of Half.High = M.high
+
+abbrev pub long_of : (is_quotient : Bool) → M.Half → (a b c d : M.Word) → M.Word
+long_of true = M.long_quotient
+long_of false = M.long_remainder
+
+mod _ (m : Meaning) where
+  abbrev pub callee_of : Callee → TheCallee
+  callee_of it = record { id = it.id; generic_args = map (value_of m) it.generic_args }
+
+  abbrev pub item_of : Item → I.Item
+  item_of (Item.Function it) = I.function_item (callee_of it)
+  item_of (Item.Descriptor it) = I.descriptor_item (callee_of it)
+  item_of (Item.Table ty) = I.table_item (value_of m ty)
+  item_of (Item.Static id) = I.static_item id
+  item_of (Item.Local id) = I.local_item id
+
+  abbrev pub word_of : Word → M.Word
+  word_of (number n) = M.number n
+  word_of (below n) = M.below n
+  word_of (above n) = M.above n
+  word_of (address_of it) = M.address_of (item_of it)
+  word_of thread_pointer = M.thread_pointer
+  word_of (load w a) = M.load (width_of w) (word_of a)
+  word_of (unary op a) = M.unary (unary_of op) (word_of a)
+  word_of (binary op a b) = M.binary (binary_of op) (word_of a) (word_of b)
+  word_of (choose test a b) = M.choose (word_of test) (word_of a) (word_of b)
+  word_of (long_quotient half a b c d) = M.long_quotient (half_of half) (word_of a) (word_of b) (word_of c) (word_of d)
+  word_of (long_remainder half a b c d) = M.long_remainder (half_of half) (word_of a) (word_of b) (word_of c) (word_of d)
+  word_of (compare_bytes a b c) = M.compare_bytes (word_of a) (word_of b) (word_of c)
+
+  abbrev pub number_of : Number Word → N.Number
+  number_of it = record { low = word_of it.low; high = word_of it.high }

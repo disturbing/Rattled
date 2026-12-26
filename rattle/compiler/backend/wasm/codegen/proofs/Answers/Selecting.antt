@@ -1,0 +1,251 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `selecting.rt` computes what `specs/Selecting.antt` says.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Selecting {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Sequences.Search use HasAny
+from Rattle.core.specs.Traits.Clone use all_equal
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use popped, usual
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.crate.proofs.Same {𝓁} use same_instr, value_ty_eq
+from Rattle.wasm32.crate.proofs.Selects use branch_is, select_is
+from Rattle.wasm32.specs.Emitted use Names
+from Rattle.wasm32.specs.Joining use if_else, nothing
+from Rattle.wasm32.specs.Reversed use reversed
+from Rattle.wasm32.specs.Same use GivesCode, HasNoNull, IsCode, promoted_of
+use Rattle.wasm32.specs.Selecting as S
+from Rattle.wasm32.types use syntax-Instr as Instr, syntax-Ty as Ty, words-Promoted as Promoted
+use Rattle.wasm_theory.specs.Backend.Selecting as B
+from Wasm.Syntax use Code
+from RattleLanguage.Options use any
+from native.Bool use eqb
+from std.Bool use Bool, false, true
+from std.List use List, [], append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {A : Type 0} where
+  reversed_push : (rest : List A) (a : A) → reversed (rest ++ [ a ]) ≡ a ∷ reversed rest
+  reversed_push [] _ = refl
+  reversed_push (first ∷ rest) a = ap (λ it. it ++ [ first ]) (reversed_push rest a)
+
+  -- What is on a stack's top.
+  top_is : {old new : List A} {a : A} → old ≡ new ++ [ a ] → reversed old ≡ a ∷ reversed new
+  top_is {new = new} {a = a} is = ap reversed is ∙ reversed_push new a
+
+pub selecting-value_in-returns-then-y-x : goal.selecting-value_in-returns-then-y-x-goal
+selecting-value_in-returns-then-y-x known =
+    let copy : known.clone.result ≡ known.in-Some.field-0.now.1 = all_equal same_instr _ _ known.clone.ensures.value in
+    grind (usual, copy, known.loop-y.invariant)
+
+pub selecting-on_one-returns-then-not-eq : goal.selecting-on_one-returns-then-not-eq-goal
+selecting-on_one-returns-then-not-eq known =
+    let (ty, a) = known.in_ok-ty.field-0 in
+    let top : reversed known.args.stack.old ≡ (ty, a) ∷ reversed known.borrow-pop.new =
+      top_is (popped known.args.stack.old (sym known.in_ok-ty.is ∙ known.pop-ty.ensures.last) known.pop-ty.ensures.rest) in
+    let differ : S.same_ty ty known.args.from ≡ false =
+      sym (value_ty_eq ty known.args.from) ∙ sym known.eq.ensures.value ∙ known.if-not-eq.is in
+    rw (top, differ) refl
+
+pub selecting-on_one-returns : goal.selecting-on_one-returns-goal
+selecting-on_one-returns known =
+    let (ty, a) = known.in_ok-ty.field-0 in
+    let top : reversed known.args.stack.old ≡ (ty, a) ∷ reversed known.borrow-pop.new =
+      top_is (popped known.args.stack.old (sym known.in_ok-ty.is ∙ known.pop-ty.ensures.last) known.pop-ty.ensures.rest) in
+    let same : S.same_ty ty known.args.from ≡ true =
+      sym (value_ty_eq ty known.args.from) ∙ sym known.eq.ensures.value ∙ known.if-not-eq.is in
+    let copy : known.clone.result ≡ known.args.it.now = same_instr _ _ known.clone.ensures.value in
+    let pushed : reversed known.args.stack.new ≡ (known.args.to, a ++ [ known.args.it.now ]) ∷ reversed known.borrow-pop.new =
+      top_is {new = known.borrow-pop.new}
+        (known.push-2.ensures.value
+          ∙ ap (λ it. known.borrow-pop.new ++ [ (known.args.to, it) ]) (known.push.ensures.value ∙ ap (λ it. a ++ [ it ]) copy)) in
+    rw (top, same, pushed) refl
+
+-- The two values on a stack's top.
+two_are : {old between new : List S.Pushed} {right left : S.Pushed}
+    → old ≡ between ++ [ right ]
+    → between ≡ new ++ [ left ]
+    → reversed old ≡ right ∷ left ∷ reversed new
+two_are {right = right} first second = top_is first ∙ ap (λ it. right ∷ it) (top_is second)
+
+pub selecting-on_two-returns-then-not-eq : goal.selecting-on_two-returns-then-not-eq-goal
+selecting-on_two-returns-then-not-eq known =
+    let (right, b) = known.in_ok-right.field-0 in
+    let (left, a) = known.in_ok-left.field-0 in
+    let top : reversed known.args.stack.old ≡ (right, b) ∷ (left, a) ∷ reversed known.borrow-pop-2.new =
+      two_are
+        (popped known.args.stack.old (sym known.in_ok-right.is ∙ known.pop-right.ensures.last) known.pop-right.ensures.rest)
+        (popped known.borrow-pop.new (sym known.in_ok-left.is ∙ known.pop-left.ensures.last) known.pop-left.ensures.rest) in
+    elim known.after-if-not-eq-2.branch [
+      | inl way ↦
+          let differ : S.same_ty right S.word ≡ false =
+            sym (value_ty_eq right S.word) ∙ sym known.eq.ensures.value ∙ way.if-not-eq.is in
+          rw (top, differ) refl
+      | inr way ↦
+          let same : S.same_ty right S.word ≡ true =
+            sym (value_ty_eq right S.word) ∙ sym known.eq.ensures.value ∙ way.if-not-eq.is in
+          let differ : S.same_ty left S.word ≡ false =
+            sym (value_ty_eq left S.word) ∙ sym way.eq-else-not-eq.ensures.value ∙ way.if-not-eq-else-not-eq.is in
+          rw (top, same, differ) refl
+    ]
+
+pub selecting-on_two-returns-then-not-never_traps : goal.selecting-on_two-returns-then-not-never_traps-goal
+selecting-on_two-returns-then-not-never_traps known =
+    let (right, b) = known.in_ok-right.field-0 in
+    let (left, a) = known.in_ok-left.field-0 in
+    let top : reversed known.args.stack.old ≡ (right, b) ∷ (left, a) ∷ reversed known.borrow-pop-2.new =
+      two_are
+        (popped known.args.stack.old (sym known.in_ok-right.is ∙ known.pop-right.ensures.last) known.pop-right.ensures.rest)
+        (popped known.borrow-pop.new (sym known.in_ok-left.is ∙ known.pop-left.ensures.last) known.pop-left.ensures.rest) in
+    let same : S.same_ty right S.word ≡ true =
+      sym (value_ty_eq right S.word) ∙ sym known.eq.ensures.value ∙ known.if-not-eq.is in
+    let same_left : S.same_ty left S.word ≡ true =
+      sym (value_ty_eq left S.word) ∙ sym known.eq-else-not-eq.ensures.value ∙ known.if-not-eq-else-not-eq.is in
+    let traps : S.may_run known.args.it.now b ≡ false =
+      ap (λ it. S.may_run it b) known.in-Binary.is ∙ sym known.never_traps.ensures.value ∙ known.if-not-never_traps.is in
+    rw (top, same, same_left, traps) refl
+
+pub selecting-on_two-returns : goal.selecting-on_two-returns-goal
+selecting-on_two-returns known =
+    let (right, b) = known.in_ok-right.field-0 in
+    let (left, a) = known.in_ok-left.field-0 in
+    let it = known.args.it.now in
+    let top : reversed known.args.stack.old ≡ (right, b) ∷ (left, a) ∷ reversed known.borrow-pop-2.new =
+      two_are
+        (popped known.args.stack.old (sym known.in_ok-right.is ∙ known.pop-right.ensures.last) known.pop-right.ensures.rest)
+        (popped known.borrow-pop.new (sym known.in_ok-left.is ∙ known.pop-left.ensures.last) known.pop-left.ensures.rest) in
+    let same : S.same_ty right S.word ≡ true =
+      sym (value_ty_eq right S.word) ∙ sym known.eq.ensures.value ∙ known.if-not-eq.is in
+    let same_left : S.same_ty left S.word ≡ true =
+      sym (value_ty_eq left S.word) ∙ sym known.eq-else-not-eq.ensures.value ∙ known.if-not-eq-else-not-eq.is in
+    let runs : S.may_run it b ≡ true = grind usual in
+    let copy : known.clone.result ≡ it = same_instr _ _ known.clone.ensures.value in
+    let code : known.borrow-push.new ≡ a ++ (b ++ [ it ]) =
+      rw (known.push.ensures.value, known.append.ensures.elements, copy) (append_assoc a b [ it ]) in
+    let pushed : reversed known.args.stack.new ≡ (known.args.to, a ++ (b ++ [ it ])) ∷ reversed known.borrow-pop-2.new =
+      top_is {new = known.borrow-pop-2.new}
+        (known.push-2.ensures.value ∙ ap (λ it. known.borrow-pop-2.new ++ [ (known.args.to, it) ]) code) in
+    rw (top, same, same_left, runs, pushed) refl
+
+-- Whether a list has a number, both ways.
+has_any : (x : ℕ) (seen : List ℕ) → HasAny (λ y. eqb y x) seen → any (eqb x) seen ≡ true
+has_any x [] (_, _, at, _) = absurd (cc at)
+has_any x (first ∷ rest) (zero, y, at, is) = grind (at, is)
+has_any x (first ∷ rest) (suc i, y, at, is) = grind (has_any x rest (i, y, at, is))
+
+any_from : (x first : ℕ) (rest : List ℕ) (here : Bool)
+    → (any (eqb x) rest ≡ true → HasAny (λ y. eqb y x) rest)
+    → eqb x first ≡ here
+    → any (eqb x) (first ∷ rest) ≡ true
+    → HasAny (λ y. eqb y x) (first ∷ rest)
+any_from x first rest true _ same _ = (0, first, refl, grind same)
+any_from x first rest false later other is =
+    let (i, y, at, found) = later (grind (is, other)) in (suc i, y, at, found)
+
+any_has : (x : ℕ) (seen : List ℕ) → any (eqb x) seen ≡ true → HasAny (λ y. eqb y x) seen
+any_has x [] is = absurd (cc is)
+any_has x (first ∷ rest) is = any_from x first rest (eqb x first) (any_has x rest) refl is
+
+pub selecting-all_set-loop-x-preserved : goal.selecting-all_set-loop-x-preserved-goal
+selecting-all_set-loop-x-preserved known =
+    let x = known.in-Some.field-0.now.0 in
+    let seen = known.loop-x.seen in
+    grind (usual, known.loop-x.invariant, has_any x seen, any_has x seen)
+
+-- What a round of the loop adds, and what is left, in one.
+round_is : (code b a test rest : List Instr) (i j : Instr)
+    → ((((code ++ b) ++ a) ++ test) ++ [ i ]) ++ [ j ] ++ rest ≡ code ++ ((b ++ (a ++ (test ++ [ i, j ]))) ++ rest)
+round_is code b a test rest i j = grind append_assoc
+
+pub selecting-select_code-loop-x-preserved : goal.selecting-select_code-loop-x-preserved-goal
+selecting-select_code-loop-x-preserved known =
+    let test = known.args.test.now in
+    let x = known.in-Some.field-0.now in
+    let on_false = S.value_in known.in_ok-b.field-0 x in
+    let on_true = S.value_in known.in_ok-a.field-0 x in
+    let rest = S.selects test known.in_ok-a.field-0 known.in_ok-b.field-0 known.borrow-next.new
+      (Instr.LocalSet x ∷ known.loop-x.sets) in
+    let (clones, are, is) = known.extend_from_slice.ensures.value in
+    let grown : known.borrow-extend_from_slice.new ≡ known.borrow-append-4.new ++ test =
+      is ∙ ap (λ it. known.borrow-append-4.new ++ it) (all_equal same_instr test clones are) in
+    let whole = round_is known.loop-x.code on_false on_true test rest (Instr.Eqz Ty.I64) Instr.Select in
+    grind (usual, known.loop-x.invariant, grown, whole)
+
+added_is : (old test rest : List Instr) (i : Instr) → ((old ++ test) ++ [ i ]) ++ rest ≡ old ++ (test ++ (i ∷ rest))
+added_is old test rest i = grind append_assoc
+
+pub selecting-branch_code-returns : goal.selecting-branch_code-returns-goal
+selecting-branch_code-returns known =
+    let test = known.args.test.old in
+    let is : S.branch_code (S.local_type known.args.promoted.now) test known.args.on_true known.args.on_false
+        ≡ test ++ (Instr.Eqz Ty.I64 ∷ if_else nothing known.args.on_false known.args.on_true) =
+      grind usual in
+    rw (known.push_if.ensures.value, known.push.ensures.value, known.append-2.ensures.elements, known.plain.ensures.value, is)
+      (added_is known.args.out.old test (if_else nothing known.args.on_false known.args.on_true) (Instr.Eqz Ty.I64))
+
+pub selecting-effect-returns-then-not-eq : goal.selecting-effect-returns-then-not-eq-goal
+selecting-effect-returns-then-not-eq known =
+    let (ty, a) = known.in_ok-ty.field-0 in
+    let own = known.in_ok-local_type-2.field-0 in
+    let top : reversed known.args.stack.old ≡ (ty, a) ∷ reversed known.args.stack.new =
+      top_is (popped known.args.stack.old (sym known.in_ok-ty.is ∙ known.pop-ty.ensures.last) known.pop-ty.ensures.rest) in
+    grind (usual, top, value_ty_eq own ty)
+
+pub selecting-effect-returns-2 : goal.selecting-effect-returns-2-goal
+selecting-effect-returns-2 known =
+    let push = reversed_push known.args.stack.old in
+    elim known.after-match-it.branch [
+      | inl way ↦ grind (usual, same_instr _ _ way.«vec!clone».ensures.value, push)
+      | inr (inl way) ↦ grind (usual, same_instr _ _ way.«vec!clone-in-Address».ensures.value, push)
+      | inr (inr (inl way)) ↦ grind (usual, push)
+      | inr (inr (inr (inl way))) ↦
+          let (ty, a) = way.in_ok-ty.field-0 in
+          let own = way.in_ok-local_type-2.field-0 in
+          let top : reversed known.args.stack.old ≡ (ty, a) ∷ reversed known.args.stack.new =
+            top_is (popped known.args.stack.old (sym way.in_ok-ty.is ∙ way.pop-ty.ensures.last) way.pop-ty.ensures.rest) in
+          grind (usual, top, value_ty_eq own ty)
+      | inr (inr (inr (inr way))) ↦ grind usual
+    ]
+
+-- ---- And that is what the AnTT backend gives
+
+as_theirs : (promoted : List Promoted) (test on_true on_false : List Instr) {result : Option (List Instr)}
+    → result ≡ S.select_code (S.local_type promoted) test on_true on_false
+    → (names : Names) (t a b : Code)
+    → HasNoNull names
+    → IsCode names test t
+    → IsCode names on_true a
+    → IsCode names on_false b
+    → GivesCode names result (B.select_code (B.local_type (map promoted_of promoted)) t a b)
+as_theirs promoted test on_true on_false is names t a b no_null is_test is_true is_false =
+    subst (λ it. GivesCode names it (B.select_code (B.local_type (map promoted_of promoted)) t a b)) (sym is)
+      (select_is names no_null promoted test on_true on_false t a b is_test is_true is_false)
+
+pub selecting-select_code-returns-then-len-gt24-clause-same : goal.selecting-select_code-returns-then-len-gt24-clause-same-goal
+selecting-select_code-returns-then-len-gt24-clause-same known =
+    as_theirs known.args.promoted.now known.args.test.now known.args.on_true.now known.args.on_false.now {result = none}
+      (grind usual)
+
+pub selecting-select_code-returns-in_err-a-clause-same : goal.selecting-select_code-returns-in_err-a-clause-same-goal
+selecting-select_code-returns-in_err-a-clause-same known =
+    as_theirs known.args.promoted.now known.args.test.now known.args.on_true.now known.args.on_false.now {result = none}
+      (grind usual)
+
+pub selecting-select_code-returns-in_err-b-clause-same : goal.selecting-select_code-returns-in_err-b-clause-same-goal
+selecting-select_code-returns-in_err-b-clause-same known =
+    as_theirs known.args.promoted.now known.args.test.now known.args.on_true.now known.args.on_false.now {result = none}
+      (grind usual)
+
+pub selecting-select_code-returns-clause-same : goal.selecting-select_code-returns-clause-same-goal
+selecting-select_code-returns-clause-same known =
+    as_theirs known.args.promoted.now known.args.test.now known.args.on_true.now known.args.on_false.now
+      {result = known.after-if-is_worth_it.value} (grind usual)
+
+pub selecting-branch_code-returns-clause-same : goal.selecting-branch_code-returns-clause-same-goal
+selecting-branch_code-returns-clause-same known names t a b no_null is_test is_true is_false =
+    branch_is names no_null known.args.promoted.now known.args.test.old known.args.on_true known.args.on_false t a b is_test
+      is_true is_false
