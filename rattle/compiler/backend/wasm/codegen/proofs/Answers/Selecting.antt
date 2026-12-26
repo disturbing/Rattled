@@ -11,16 +11,22 @@ from Rattle.core.specs.Traits.Clone use all_equal
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use popped, usual
 use Rattle.wasm32.crate.needs {𝓁} as goal
 from Rattle.wasm32.crate.proofs.Same {𝓁} use same_instr, value_ty_eq
+from Rattle.wasm32.crate.proofs.Selects use branch_is, select_is
+from Rattle.wasm32.specs.Emitted use Names
 from Rattle.wasm32.specs.Joining use if_else, nothing
 from Rattle.wasm32.specs.Reversed use reversed
+from Rattle.wasm32.specs.Same use GivesCode, HasNoNull, IsCode, promoted_of
 use Rattle.wasm32.specs.Selecting as S
-from Rattle.wasm32.types use syntax-Instr as Instr, syntax-Ty as Ty, syntax-ValueTy as ValueTy
+from Rattle.wasm32.types use syntax-Instr as Instr, syntax-Ty as Ty, words-Promoted as Promoted
+use Rattle.wasm_theory.specs.Backend.Selecting as B
+from Wasm.Syntax use Code
 from RattleLanguage.Options use any
 from native.Bool use eqb
 from std.Bool use Bool, false, true
-from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.List use List, [], append_assoc, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Option use Option, none
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 mod _ {A : Type 0} where
   reversed_push : (rest : List A) (a : A) → reversed (rest ++ [ a ]) ≡ a ∷ reversed rest
@@ -204,3 +210,42 @@ selecting-effect-returns-2 known =
           grind (usual, top, value_ty_eq own ty)
       | inr (inr (inr (inr way))) ↦ grind usual
     ]
+
+-- ---- And that is what the AnTT backend gives
+
+as_theirs : (promoted : List Promoted) (test on_true on_false : List Instr) {result : Option (List Instr)}
+    → result ≡ S.select_code (S.local_type promoted) test on_true on_false
+    → (names : Names) (t a b : Code)
+    → HasNoNull names
+    → IsCode names test t
+    → IsCode names on_true a
+    → IsCode names on_false b
+    → GivesCode names result (B.select_code (B.local_type (map promoted_of promoted)) t a b)
+as_theirs promoted test on_true on_false is names t a b no_null is_test is_true is_false =
+    subst (λ it. GivesCode names it (B.select_code (B.local_type (map promoted_of promoted)) t a b)) (sym is)
+      (select_is names no_null promoted test on_true on_false t a b is_test is_true is_false)
+
+pub selecting-select_code-returns-then-len-gt24-clause-same : goal.selecting-select_code-returns-then-len-gt24-clause-same-goal
+selecting-select_code-returns-then-len-gt24-clause-same known =
+    as_theirs known.args.promoted.now known.args.test.now known.args.on_true.now known.args.on_false.now {result = none}
+      (grind usual)
+
+pub selecting-select_code-returns-in_err-a-clause-same : goal.selecting-select_code-returns-in_err-a-clause-same-goal
+selecting-select_code-returns-in_err-a-clause-same known =
+    as_theirs known.args.promoted.now known.args.test.now known.args.on_true.now known.args.on_false.now {result = none}
+      (grind usual)
+
+pub selecting-select_code-returns-in_err-b-clause-same : goal.selecting-select_code-returns-in_err-b-clause-same-goal
+selecting-select_code-returns-in_err-b-clause-same known =
+    as_theirs known.args.promoted.now known.args.test.now known.args.on_true.now known.args.on_false.now {result = none}
+      (grind usual)
+
+pub selecting-select_code-returns-clause-same : goal.selecting-select_code-returns-clause-same-goal
+selecting-select_code-returns-clause-same known =
+    as_theirs known.args.promoted.now known.args.test.now known.args.on_true.now known.args.on_false.now
+      {result = known.after-if-is_worth_it.value} (grind usual)
+
+pub selecting-branch_code-returns-clause-same : goal.selecting-branch_code-returns-clause-same-goal
+selecting-branch_code-returns-clause-same known names t a b no_null is_test is_true is_false =
+    branch_is names no_null known.args.promoted.now known.args.test.old known.args.on_true known.args.on_false t a b is_test
+      is_true is_false

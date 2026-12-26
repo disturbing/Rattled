@@ -6,7 +6,11 @@
 ghost { from Rattle.wasm32.specs.Reversed use reversed };
 ghost { use Rattle.wasm32.specs.Selecting as S };
 ghost { from native.Bool use leb };
-ghost { from std.List use [], ◌++◌ };
+ghost { from std.List use [], map, ◌++◌ };
+ghost { from Rattle.wasm32.specs.Emitted use Names };
+ghost { from Rattle.wasm32.specs.Same use GivesCode, HasNoNull, IsCode, promoted_of };
+ghost { use Rattle.wasm_theory.specs.Backend.Selecting as B };
+ghost { from Wasm.Syntax use Code };
 ghost { from std.Option use map as option_map };
 
 use crate::syntax::{
@@ -191,7 +195,15 @@ pub fn select_code(
     on_true: &[Instr],
     on_false: &[Instr],
 ) -> Option<Code>
-    ensures { result ≡ S.select_code (S.local_type promoted.now) test.now on_true.now on_false.now }
+    ensures value { result ≡ S.select_code (S.local_type promoted.now) test.now on_true.now on_false.now }
+    ensures same {
+        (names : Names) (t a b : Code)
+        → HasNoNull names
+        → IsCode names test.now t
+        → IsCode names on_true.now a
+        → IsCode names on_false.now b
+        → GivesCode names result (B.select_code (B.local_type (map promoted_of promoted.now)) t a b)
+    }
 {
     let [Instr::LocalGet(_)] = test else {
         return None;
@@ -231,7 +243,16 @@ pub fn branch_code(
     on_true: Code,
     on_false: Code,
 )
-    ensures { out.new ≡ out.old ++ S.branch_code (S.local_type promoted.now) test.old on_true on_false }
+    ensures value { out.new ≡ out.old ++ S.branch_code (S.local_type promoted.now) test.old on_true on_false }
+    ensures same {
+        (names : Names) (t a b : Code)
+        → HasNoNull names
+        → IsCode names test.old t
+        → IsCode names on_true a
+        → IsCode names on_false b
+        → IsCode names (S.branch_code (S.local_type promoted.now) test.old on_true on_false)
+            (B.branch_code (map promoted_of promoted.now) t a b)
+    }
 {
     if let Some(mut code) = select_code(promoted, test, &on_true, &on_false) {
         out.append(&mut code);

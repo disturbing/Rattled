@@ -3,10 +3,14 @@
 
 -- When code and functions of `codegen` are those that the AnTT backend gives.
 
+from Prim.Native.Nat use ℕ
 from Rattle.wasm32.specs.Emitted use Names, function_type_of, token_of, tokens, value_ty_of
-from Rattle.wasm32.types use syntax-Function as Function, syntax-Instr as Instr
+from Rattle.wasm32.specs.Held use width_of
+from Rattle.wasm32.types use syntax-Function as Function, syntax-Instr as Instr, words-Promoted as Promoted
+use Rattle.wasm_theory.specs.Backend.Words as B
 use Wasm.Syntax as W
 from std.List use List, map
+from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
 abbrev pub IsCode : Names → List Instr → W.Code → Type 0
@@ -15,3 +19,16 @@ IsCode names code it = map (token_of names) code ≡ tokens it
 abbrev pub IsSame : Names → Function → W.Function → Type 0
 IsSame names f it =
     (function_type_of f.ty ≡ it.type) × (map value_ty_of f.locals ≡ it.locals) × IsCode names f.body it.body
+
+-- `None` stands for no code.
+abbrev pub GivesCode : Names → Option (List Instr) → Option W.Code → Type 0
+GivesCode names (some code) (some it) = IsCode names code it
+GivesCode _ none none = Unit {0}
+GivesCode _ _ _ = ⊥
+
+-- No name's address is 0, which an instruction that divides by it would trap on.
+abbrev pub HasNoNull : Names → Type 0
+HasNoNull names = (name : ℕ) → ¬ (names.address name ≡ 0)
+
+abbrev pub promoted_of : Promoted → B.Promoted
+promoted_of p = record { depth = p.depth; index = p.index; width = width_of p.width; float = p.float; }
