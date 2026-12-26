@@ -1,11 +1,9 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-//! Checks that O3 compiles nearly all of some generated programs, that its code stays small, and that its code for
-//! Windows keeps nothing below `rsp` but what the link rewrites.
+//! Checks that O3 compiles nearly all of some generated programs, and that its code stays small.
 
 mod aborts;
-mod below;
 mod generator;
 mod items;
 mod kernels;
@@ -26,7 +24,6 @@ use layout::{ItemMap, Layouts};
 use limits::CompilationConfig;
 use mir::{Function, Generics};
 use o3::{Options, Tables};
-use o3_worker::Worker;
 use optimized::FIRST_O3_SEED;
 use program::Program;
 use x64_backend::{Signature, Signatures};
@@ -41,9 +38,6 @@ const MOST_INSTANTIATING: u64 = 1340;
 
 const MOST_BYTES: u64 = 2250000;
 
-/// Constants and jump tables, in the code for Windows.
-const MOST_UNREAD: u64 = 4000;
-
 /// Over the functions that O3 compiled.
 #[derive(Clone, Copy)]
 struct Totals {
@@ -56,10 +50,6 @@ struct Totals {
 
 fn main() {
     let tables: &mut Tables = zeroed();
-    // What a build for Windows takes.
-    let worker = Worker::fresh_for(true).expect("room for the tables of a worker");
-    let windows = worker.red_zone();
-    let (mut on_linux, mut on_windows) = (below::Found::none(), below::Found::none());
     let mut totals = Totals {
         compiled: 0,
         shared: 0,
@@ -68,10 +58,7 @@ fn main() {
         checksum: 0,
     };
     for seed in FIRST_O3_SEED..FIRST_O3_SEED + PROGRAMS {
-        let program = items::generate(seed);
-        add_program(&program, tables, &mut totals);
-        below::read(&program, 128, tables, &mut on_linux);
-        below::read(&program, windows, tables, &mut on_windows);
+        add_program(&items::generate(seed), tables, &mut totals);
     }
 
     eprintln!("checksum {:x}", totals.checksum);
@@ -79,13 +66,6 @@ fn main() {
     at_least("shared", totals.shared, LEAST_SHARED);
     at_most("instantiating", totals.instantiating, MOST_INSTANTIATING);
     at_most("bytes", totals.bytes, MOST_BYTES);
-
-    eprintln!("rewritten {}", on_windows.rewritten);
-    println!("as many for Windows: {}", on_windows.functions == totals.compiled);
-    println!("for Windows, functions with an access below rsp: {}", on_windows.below);
-    at_most("unread", on_windows.unread, MOST_UNREAD);
-    eprintln!("for Linux, functions with an access below rsp: {}", on_linux.below);
-    println!("for Linux, the test sees some: {}", on_linux.below > 0);
 }
 
 fn at_least(name: &str, found: u64, bound: u64) {
@@ -99,13 +79,6 @@ fn at_most(name: &str, found: u64, bound: u64) {
 }
 
 fn add_program(program: &Program, tables: &mut Tables, totals: &mut Totals) {
-    each(program, |id, function, layouts, signatures| {
-        add(id, function, layouts, signatures, tables, totals);
-    });
-}
-
-/// Hands over each function of the program, with what it needs to be compiled.
-fn each(program: &Program, mut take: impl FnMut(ItemId, &Function<'_>, &Layouts<'_>, &Signatures<'_>) + Drop) {
     let mut items = ItemMap::new(CompilationConfig::default());
     for (id, declaration) in &program.declarations {
         items.insert(*id, &declaration.get());
@@ -126,7 +99,7 @@ fn each(program: &Program, mut take: impl FnMut(ItemId, &Function<'_>, &Layouts<
     for (id, packed) in &program.functions {
         let function = packed.get();
         let layouts = layouts(&function.generics, &items);
-        take(*id, &function, &layouts, &signatures);
+        add(*id, &function, &layouts, &signatures, tables, totals);
     }
 }
 

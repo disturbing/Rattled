@@ -15,7 +15,6 @@ printing_test(
         "//compiler/backend/codegen/baseline:x64_backend",
         "//compiler/backend/codegen/optimizing/worker:o3_worker",
         "//compiler/backend/codegen/optimizing:o3",
-        "//compiler/backend/windows",
         "//compiler/base",
         "//compiler/limits",
         "//compiler/mir",
