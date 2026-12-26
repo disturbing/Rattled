@@ -48,7 +48,8 @@
 //! - A name below a file is `ENOENT`, not `ENOTDIR`. `O_RDONLY | O_TRUNC` is `EINVAL`.
 //! - A read of a pipe's end and a write to it with no bytes do nothing and are not sent to Windows.
 //!
-//! Reading and writing of descriptors 0 to 2 is `standard.rt`, the one place that needs the part `streams`.
+//! Reading and writing of descriptors 0 to 2, and of a console by any other descriptor, is `standard.rt`, the one place
+//! that needs the part `streams`.
 
 mod control;
 mod descriptors;
@@ -66,7 +67,7 @@ pub use control::{chmod, fchmod, fdatasync, flock, fsync, ftruncate, utimensat};
 pub use descriptors::{fcntl_dupfd_cloexec, pipe2};
 pub use io::{close, lseek, read, write};
 pub use open::openat;
-pub use query::{final_path, handle_for};
+pub use query::{final_path, handle_for, handle_unless_socket};
 pub use positional::{pread64, pwrite64};
 pub use stat::{fstat, lstat, newfstatat, statx};
 pub use vectored::{preadv, preadv2, pwritev, pwritev2, readv, writev};

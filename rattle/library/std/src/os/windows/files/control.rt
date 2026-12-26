@@ -13,7 +13,7 @@
 //! |---|---|---|
 //! | `fsync`, `fdatasync` | `FlushFileBuffers` (one kind of flush for both) | `fileapi/nf-fileapi-flushfilebuffers`: "The file handle must have the GENERIC_WRITE access right." |
 //! | `ftruncate` | `SetFileInformationByHandle`, `FileEndOfFileInfo` | `fileapi/nf-fileapi-setendoffile`: "If the file is extended, the contents of the file between the old end of the file and the new end of the file are not defined." |
-//! | `flock` | `LockFileEx` and `UnlockFileEx` over the whole file | `fileapi/nf-fileapi-lockfileex` |
+//! | `flock` | `LockFileEx` and `UnlockFileEx` of one byte that no file has | `fileapi/nf-fileapi-lockfileex` |
 //! | `fchmod`, `chmod` | the read-only attribute, `SetFileInformationByHandle`, `FileBasicInfo` | `fileapi/nf-fileapi-setfileinformationbyhandle` |
 //! | `utimensat` | `SetFileTime` | `fileapi/nf-fileapi-setfiletime`: "The handle must have been created using the CreateFile function with the FILE_WRITE_ATTRIBUTES access right." |
 //!
@@ -163,25 +163,32 @@ pub unsafe fn ftruncate(file: u32, size: usize) -> isize {
 
 // ---- Locks
 
-/// `flock(file, operation)`: a lock on the whole file (`LockFileEx`, bytes 0 to 2^64 - 1). `operation` is `LOCK_SH`,
-/// `LOCK_EX` or `LOCK_UN`, with `LOCK_NB` to fail with `EAGAIN` instead of waiting; anything else is `EINVAL`.
+/// The low and the high half of the offset 2^63 - 2, the one byte that `flock` locks. A file's size is a signed number,
+/// so this is above what any file system holds, and no read or write reaches it.
+const LOCKED_BYTE: (u32, u32) = (0xFFFF_FFFE, 0x7FFF_FFFF);
+
+/// `flock(file, operation)`: a lock on the file (`LockFileEx`). `operation` is `LOCK_SH`, `LOCK_EX` or `LOCK_UN`, with
+/// `LOCK_NB` to fail with `EAGAIN` instead of waiting; anything else is `EINVAL`.
 ///
-/// What differs from Linux, all from the `LockFileEx` page:
+/// Windows refuses reads and writes of locked bytes, to other handles and partly to the holder's own, where Linux's
+/// lock only stops another `flock`. So this locks a byte that is no file's ([`LOCKED_BYTE`]). The page of `LockFileEx`:
+/// "Locking a region that goes beyond the current end-of-file position is not an error." A program that locks all bytes
+/// of the file, as Rust's `std` does, is still kept out, and keeps this one out. One that locks only bytes that the
+/// file has is not, and its lock makes `read` and `write` here answer `EAGAIN`.
+///
+/// What else to know, from the `LockFileEx` page:
 ///
 /// - The lock belongs to the handle, and a duplicate of the handle shares it, as `flock`'s belongs to the open file.
 ///   A second `openat` of the same file in this process is a different owner: it waits or gets `EAGAIN`, as on
 ///   Linux.
-/// - It is mandatory. A byte range that is locked exclusively cannot be read or written through any other handle
-///   (`read` and `write` answer `EAGAIN`), and a shared lock denies writes through every handle, "including the process
-///   that first locks the region": after `LOCK_SH`, `write` on the same descriptor fails with `EAGAIN`.
 /// - A lock is held once per handle. A call that converts (`LOCK_SH` to `LOCK_EX`) first lets go of the old lock, as
 ///   Linux's manual says it may, so a `LOCK_NB` conversion that fails has lost the old lock on both.
 /// - `LOCK_UN` of a file that is not locked is 0.
 /// - A directory handle cannot be locked: `EINVAL`.
 /// - The page asks for a handle with `GENERIC_READ` or `GENERIC_WRITE`. A descriptor that can only append has neither
-///   (`pure.rt`), so a lock of it probably fails (from the page, not measured).
-/// - `pread64`, `pwrite64` and the vector calls at an offset use a second handle of the file, so under the descriptor's
-///   own lock they probably answer `EAGAIN` (from the page, not measured; `positional.rt`).
+///   (`pure.rt`), so every operation on it is `EACCES`, `LOCK_UN` too (measured on Server 2025), where Linux locks it.
+///   Open the file to read and append instead. Rust's `std` has the same limit on Windows. With the right to read, the
+///   descriptor would read where Linux says `EBADF`, and a file that may only be written could not be opened.
 #[partial]
 #[unconfined]
 pub unsafe fn flock(file: u32, operation: u32) -> isize {
@@ -198,8 +205,9 @@ pub unsafe fn flock(file: u32, operation: u32) -> isize {
     {
         return -(EINVAL as isize);
     }
-    let mut range = Overlapped { internal: 0, internal_high: 0, offset: 0, offset_high: 0, event: 0 };
-    if unsafe { UnlockFileEx(handle, 0, 0xFFFF_FFFF, 0xFFFF_FFFF, &mut range as *mut Overlapped) } == 0 {
+    let (offset, offset_high) = LOCKED_BYTE;
+    let mut range = Overlapped { internal: 0, internal_high: 0, offset, offset_high, event: 0 };
+    if unsafe { UnlockFileEx(handle, 0, 1, 0, &mut range as *mut Overlapped) } == 0 {
         let code = unsafe { GetLastError() };
         if code != ERROR_NOT_LOCKED {
             return -(errno_of(code) as isize);
@@ -215,8 +223,8 @@ pub unsafe fn flock(file: u32, operation: u32) -> isize {
     if operation & LOCK_NB != 0 {
         flags |= LOCKFILE_FAIL_IMMEDIATELY;
     }
-    let mut range = Overlapped { internal: 0, internal_high: 0, offset: 0, offset_high: 0, event: 0 };
-    if unsafe { LockFileEx(handle, flags, 0, 0xFFFF_FFFF, 0xFFFF_FFFF, &mut range as *mut Overlapped) } == 0 {
+    let mut range = Overlapped { internal: 0, internal_high: 0, offset, offset_high, event: 0 };
+    if unsafe { LockFileEx(handle, flags, 0, 1, 0, &mut range as *mut Overlapped) } == 0 {
         return -(errno_of(unsafe { GetLastError() }) as isize);
     }
     0

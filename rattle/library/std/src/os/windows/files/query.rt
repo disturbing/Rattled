@@ -41,7 +41,7 @@ pub(super) fn base_of(file: u32) -> Result<Option<Handle>, u16> {
 /// Windows: it is not a handle (`net/descriptor.rt`).
 #[partial]
 #[unconfined]
-pub(super) fn handle_unless_socket(file: u32, errno: u16) -> Result<Handle, u16> {
+pub fn handle_unless_socket(file: u32, errno: u16) -> Result<Handle, u16> {
     if net::is_socket(file) {
         open_socket(file)?;
         return Err(errno);
