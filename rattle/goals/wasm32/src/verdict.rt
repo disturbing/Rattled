@@ -1,0 +1,17 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! `rattle verdict --target wasm32` writes a module. Step 12 of `PROOF.md`.
+//!
+//! Goes into `compiler/cli/rattle` and `compiler/proving/prover`. Uses `file`, `input` and `claim`.
+//!
+//! The statement isn't clear yet. It should be like that of `proved::executable`, which is about x86-64: if the file is
+//! written, its bytes keep the claim of the verdict's crates. `IsBuiltFrom` there can't say it, as a module needs a host.
+//! Its record for WebAssembly needs `claim` first. A person has to review it, as it is what users are promised.
+//!
+//! The test doesn't exist yet and comes with the part: a proved program gets a module without `--unproved`, and one with
+//! an open goal, a function without code or `--wasm-library` doesn't.
+#[total]
+pub fn tested() {
+    todo!("//tests/unproved:wasm32_verdict_test")
+}

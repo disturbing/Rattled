@@ -1,0 +1,25 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Drops the tests that an earlier test decides. Goes into `checks.rt` of `compiler/backend/wasm/codegen`. Uses no
+//! other part. Step 9 of `PROOF.md`.
+
+ghost { from Rattle.mir.specs.Items use function_of };
+ghost { from Rattle.mir.types use item-Entry as Entry };
+ghost { from Rattle.wasm_theory.specs.Backend.Checks use check_function };
+ghost { from RattleLemmas.Options use MatchOption };
+
+use mir::PackedFunction;
+
+/// `None` if the function stays as it is. A coroutine comes here only as `resumed` gives it.
+#[total]
+pub fn check_function(function: &PackedFunction) -> Option<PackedFunction>
+    ensures {
+        function.now.entry ≡ Entry.Start
+        → MatchOption result
+            (check_function (function_of function.now) ≡ function_of function.now)
+            (λ it. (it.entry ≡ Entry.Start) × (function_of it ≡ check_function (function_of function.now)))
+    }
+{
+    todo!("checks")
+}

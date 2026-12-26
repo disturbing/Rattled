@@ -1,0 +1,15 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The data of a module: statics, tables of a `dyn`, descriptors, thread locals, and the statics that Linux's loader adds.
+//! The first half of step 8 of `PROOF.md`.
+//!
+//! Goes into `mini/data.rt`, `loading.rt` and `table.rt` of `compiler/backend/wasm/codegen`. Uses no other part, but the
+//! contracts of `mini/program.rt` and `mini/operands.rt` are shared with `commands`: whoever comes second takes them over.
+//!
+//! `static_datum`, `table_datum` and `local_datum` give what `datum_of` in `WasmBackend.Program` gives. `input_statics`
+//! gives `input_statics no_inputs`. Each number in `Table` stands for one item, also after `take_in`.
+#[total]
+pub fn tested() {
+    todo!("//compiler/backend/wasm/codegen:wasm32_test")
+}

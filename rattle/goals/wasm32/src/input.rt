@@ -1,0 +1,18 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! What is pruned and optimized before `codegen` stands for the program. Step 11 of `PROOF.md`.
+//!
+//! Goes into `units` in `compiler/backend/wasm/input`. Uses `claim`, for the names of its statement.
+//!
+//! The statement is clear, but nothing here can name it yet. If `units(program, is_o3, pool)` gives `new`, then
+//! `ArePassed main (link x86_64 limits linux_calls old) (link x86_64 limits linux_calls new)`, where `old` and `new` are the
+//! `code_of` each crate. `ArePassed` is in `WasmBackend.Proof.PlatformOptimized`, which `wasm_theory` leaves out. Once
+//! `claim` has it there, propose a contract in place of this test.
+//!
+//! `pruning` and the optimizer have contracts of their own, but `optimized_mir` in `compiler/backend/build` has none.
+//! Whether those contracts give `ArePassed` as they are hasn't been tried.
+#[total]
+pub fn tested() {
+    todo!("//compiler/backend/wasm/input:wasm32_input_test")
+}
