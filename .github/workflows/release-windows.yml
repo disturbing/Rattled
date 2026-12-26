@@ -274,7 +274,8 @@ jobs:
         shell: powershell
         run: |
           $bad = 0
-          Get-ChildItem rattle -Recurse -Filter *.ps1 | ForEach-Object {
+          # install.ps1 doesn't parse before package.py fills it in. test_install.ps1 runs it filled in.
+          Get-ChildItem rattle -Recurse -Filter *.ps1 | Where-Object Name -ne 'install.ps1' | ForEach-Object {
             $tokens = $null; $errors = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors)
             foreach ($e in $errors) { Write-Host "$($_.FullName): $e"; $bad++ }
