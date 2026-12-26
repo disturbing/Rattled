@@ -178,7 +178,7 @@ stay as a condition for users: the theorem in step 10 has none of them.
 | The thread pointer is 0 (`Stands`) | the same | step 8 | `module_of` gives 0 to every function's frame. |
 | A frame has the homes that AnTT's has (`Stands`) | the same | step 7 | It is about one function, and both take the homes of the same choice. |
 | The helpers have the numbers 6, 7 and 8, as in AnTT (`Stands`) | the same | step 8, for programs | It is about these three. `IN_A_PROGRAM` gives each its own number. |
-| No sum reaches 2^64 | `padded`, `round_up`, `storage_at` | step 5, for the plan of a frame | It is about the sizes in one frame, and a type has at most 2^63 - 1 bytes. **A program with two locals of that size doesn't meet it.** Its frame fits no stack, so step 5 has to deal with it apart: refuse it, or show that both stop there. |
+| No sum reaches 2^64 | `padded`, `round_up`, `storage_at` | step 5, for the plan of a frame | It is about the sizes in one frame, and a type has at most 2^63 - 1 bytes. Two locals of that size go past it, but both backends refuse a frame of 2^30 bytes or more (`plan_with` in `RattleMini.Control`), and a sum that stops is far above that. Step 5 shows that the two then agree, so the premise stays inside `plan_for`. |
 | A local's number is below 2^32 | `spare_depth` | step 5 | It counts the words that one function passes, and its text is far shorter. |
 | The first local that a command may use, and the two after it, have numbers below 2^64 | `command_code`, `copy_code` | step 7 | It counts one function's locals. |
 | The bytes that a `Spread` fills are fewer than 2^64 (`SpreadsFit`) | `command_code` | step 4 | It is about one command. Only `fill_array` makes one, for an array that has a layout, and a layout bounds the size. |

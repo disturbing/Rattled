@@ -30,7 +30,8 @@ from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use refl, ◌≡◌
 
--- An address stops at the largest `u64`, so nothing is at 0 unless the image starts there. Only `image` has to be shown.
+-- An address stops at the largest `u64`, so nothing is at 0 unless the image starts there. Only `image` has to be
+-- shown.
 pub has_no_null : (m : Module) (piece : Piece) → ¬ (m.image ≡ 0) → HasNoNull (names_in m piece)
 has_no_null m piece starts name = omega starts
 

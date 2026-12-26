@@ -63,8 +63,8 @@ abbrev pub written_by : Names → List Instr → List Token
 written_by names = map (token_of names)
 
 -- What a frame, with these names, is in the AnTT backend. `B.Frame` has the places of the whole program, and `Frame`
--- numbers only the items that this function's code names, so `items` is about those. The thread pointer is 0, since there is one thread, and the
--- helpers have the numbers that they have there.
+-- numbers only the items that this function's code names, so `items` is about those. The thread pointer is 0, since
+-- there is one thread, and the helpers have the numbers that they have there.
 pub record Stands (m : Meaning) (names : Names) (own : Frame) (frame : B.Frame) : Type 0 where
   pub promoted : frame.promoted ≡ map promoted_of own.promoted.now
   pub thread : frame.thread ≡ 0
