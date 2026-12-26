@@ -95,7 +95,9 @@ jobs:
           [ "$found" = ".github/workflows/release-check.yml main $GITHUB_REPOSITORY success" ]
           job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs" \
             --jq '.jobs[] | select(.name == "may-be-published" and .conclusion == "success") | .id')
-          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" > "$RUNNER_TEMP/log"
+          # Not with gh, which refuses a log with colors in it. curl sends the token to no other host that it is sent on to.
+          curl --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" \
+            --output "$RUNNER_TEMP/log" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs"
           grep --extended-regexp "^[^ ]+ A full build and every test and proof passed at $COMMIT," "$RUNNER_TEMP/log"
 
       - name: Checkout

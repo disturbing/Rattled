@@ -160,6 +160,9 @@ function Read-Answer($session) {
     if ($line.Wait(60000)) { $line.Result } else { 'none' }
 }
 $utf8 = New-Object Text.UTF8Encoding $false
+# Windows PowerShell starts what it sends to a program with this encoding's byte order mark, and --serve takes it for a wrong
+# request. This one has none.
+[Console]::InputEncoding = $utf8
 $first = "#[unconfined]`nfn main() {`n    println!(`"one`");`n}`n"
 $edits = @(
     @('another text', $first.Replace('one', 'two')),
