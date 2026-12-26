@@ -1,0 +1,120 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the contracts of `words.rt` and `selecting.rt` ask for can be met by a program with more than one function: here
+-- one names a static, and another function names another. So neither `Stands` nor `HasNoNull` is empty.
+
+from RattleGenerated.Prelude use ThisTarget, ⊤
+mod Standing {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+from Rattle.layout.specs.Handles use Meaning
+use Rattle.wasm32.contracts {𝓁} as contracts
+from Rattle.wasm32.specs.Emitted use Names, Token, single, token_of
+from Rattle.wasm32.specs.Encoded use names_in
+use Rattle.wasm32.specs.Held as held
+from Rattle.wasm32.specs.Noted use WordNoted
+from Rattle.wasm32.specs.Placed use number_in
+from Rattle.wasm32.specs.Same use HasNoNull
+from Rattle.wasm32.specs.Walk use Stands, written_by
+from Rattle.wasm32.types use
+    encoder-Encoded as Encoded, encoder-Module as Module, encoder-Piece as Piece, mini-words-Item as Item,
+    syntax-Instr as Instr, syntax-Width as Width, words-Frame as Frame
+use Rattle.wasm_theory.specs.Backend.Program as P
+use Rattle.wasm_theory.specs.Backend.Words as B
+use Rattle.wasm_theory.specs.Mini.Item as I
+from Rattle.wasm_theory.specs.Mini.Linker.Directory use compare_items, hash, same_item
+from RattleDescriptions.Calls use ThisCall
+use Wasm.Syntax as W
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, ◌≡◌
+
+-- An address stops at the largest `u64`, so nothing is at 0 unless the image starts there. Only `image` has to be shown.
+pub has_no_null : (m : Module) (piece : Piece) → ¬ (m.image ≡ 0) → HasNoNull (names_in m piece)
+has_no_null m piece starts name = omega (starts)
+
+abbrev mine : Item
+mine = Item.Static 3
+
+abbrev other : Item
+other = Item.Static 5
+
+-- What this function numbers: its own item, and not the other function's.
+abbrev own : Frame
+own = record {
+  places = record { now = record { numbers = [ (mine, 0) ]; noted = [ mine ] } };
+  promoted = record { now = [] };
+}
+
+abbrev tree : P.Tree
+tree = P.insert (hash (I.static_item 5)) (I.static_item 5) 64
+  (P.insert (hash (I.static_item 3)) (I.static_item 3) 8 P.leaf)
+
+abbrev frame : B.Frame
+frame = record { places = P.places_in tree; image = P.image; thread = 0; promoted = [] }
+
+other_is_placed : frame.places (I.static_item 5) ≡ some 64
+unfolding P.insert P.find hash same_item compare_items
+other_is_placed = refl
+
+other_has_no_number : number_in own.places.now other ≡ none
+other_has_no_number = refl
+
+mod _ (code : Encoded) where
+  abbrev piece : Piece
+  piece = record { code = record { now = code }; names = record { now = [ 0 ] } }
+
+  abbrev together : Module
+  together = record {
+    imports = [];
+    functions = [ piece ];
+    places = record { now = [ 8, 64 ] };
+    image = P.image;
+    first_own = 9;
+    own = record { now = [ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 ] };
+    table = [];
+    pages = 2;
+    max_pages = 3;
+    data_segments = [];
+  }
+
+  abbrev names : Names
+  names = names_in together piece
+
+  pub nothing_at_null : HasNoNull names
+  nothing_at_null = has_no_null together piece (omega only)
+
+  only_mine : (item : Item) (number : ℕ) → number_in own.places.now item ≡ some number
+      → (item ≡ mine) × (number ≡ 0)
+  only_mine item number is = grind (usual, is)
+
+  pub stands : (m : Meaning) → Stands m names own frame
+  unfolding P.insert P.find hash same_item compare_items
+  stands m = record {
+    promoted = refl;
+    thread = refl;
+    items = λ item number is. let (it, at) = only_mine item number is in rw (it, at) refl;
+    multiply_high = refl;
+    long_division = refl;
+    compare_bytes = refl;
+  }
+
+  abbrev word : held.Word
+  word = held.load Width.Bits64 (held.address_of mine)
+
+  noted : WordNoted own.places.now word
+  noted = tt
+
+  -- What the contract of `word_code` says of it: there is code, and it is this.
+  pub loads_mine : (m : Meaning) (call : ThisCall) (result : Option ⊤) (before after : List Instr)
+      → contracts.words-impl-Frame-f-word_code-ensures-as-written tt call (record { now = own })
+          (record { old = before; new = after }) (record { now = word }) result
+      → (result ≡ some tt)
+        × (written_by names after
+          ≡ written_by names before
+            ++ [ single (W.const (W.i64_of (P.image + 8))), single (W.change W.wrap_i64),
+              single (W.load W.i64 W.bits64 W.unsigned 0) ])
+  unfolding P.insert P.find hash same_item compare_items B.word_code
+  loads_mine m call (some tt) before after said = (refl, said m names frame (stands m) noted)
+  loads_mine m call none before after said = absurd (said m names frame (stands m) noted)
