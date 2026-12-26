@@ -1,0 +1,108 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A copy in pieces, from the last piece on, and a pattern that is doubled.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.assembler.specs.Machine use byte_count
+from Rattle.wasm32.specs.Waiting use total_of
+use Rattle.wasm_theory.specs.Backend.Words as B
+from Rattle.wasm_theory.specs.Backend.Words use ◌>>◌
+use Rattle.wasm_theory.specs.Mini.Words as M
+use Wasm.Syntax as W
+from Wasm.Syntax use done, ◌then◌, ◌⨾◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+then_assoc : (a b c : W.Code) → ((a then b) then c) ≡ (a then (b then c))
+then_assoc done _ _ = refl
+then_assoc (it ⨾ rest) b c = ap (λ rest. it ⨾ rest) (then_assoc rest b c)
+
+pub seq_assoc : (a b c : Option W.Code) → ((a >> b) >> c) ≡ (a >> (b >> c))
+seq_assoc (some a) (some b) (some c) = ap some (then_assoc a b c)
+seq_assoc (some _) (some _) none = refl
+seq_assoc (some _) none _ = refl
+seq_assoc none _ _ = refl
+
+then_done : (a : W.Code) → (a then done) ≡ a
+then_done done = refl
+then_done (it ⨾ rest) = ap (λ rest. it ⨾ rest) (then_done rest)
+
+pub nothing_after : (a : Option W.Code) → (a >> some done) ≡ a
+nothing_after (some a) = ap some (then_done a)
+nothing_after none = refl
+
+pub nothing_before : (a : Option W.Code) → (some done >> a) ≡ a
+nothing_before (some _) = refl
+nothing_before none = refl
+
+pub bytes_join : (first rest : List W.Width) → total_of (first ++ rest) ≡ total_of first + total_of rest
+bytes_join [] _ = omega
+bytes_join (w ∷ first) rest = grind (bytes_join first rest)
+
+mod _ (frame : B.Frame) (to : M.Word) where
+  -- The last piece is stored first.
+  pub last_store : (at : ℕ) (first : List W.Width) (w : W.Width)
+      → B.part_stores frame to at (first ++ [ w ])
+        ≡ (B.part_store frame to (B.own_width w) (at + total_of first) >> B.part_stores frame to at first)
+  unfolding B.part_stores
+  last_store at [] w =
+      let there : at + 0 ≡ at = omega in
+      rw there (nothing_before (B.part_store frame to (B.own_width w) at)
+        ∙ sym (nothing_after (B.part_store frame to (B.own_width w) at)))
+  last_store at (v ∷ first) w =
+      let next = at + byte_count (B.own_width v) in
+      let later = last_store next first w in
+      let there : next + total_of first ≡ at + (byte_count (B.own_width v) + total_of first) = omega in
+      rw (later, there)
+        (seq_assoc (B.part_store frame to (B.own_width w) (at + (byte_count (B.own_width v) + total_of first)))
+          (B.part_stores frame to next first) (B.part_store frame to (B.own_width v) at))
+
+-- The pieces have all the bytes.
+pub all_bytes : (fuel left : ℕ) → left ≤ fuel → total_of (B.pieces fuel left) ≡ left
+unfolding B.pieces
+all_bytes zero left few = grind few
+all_bytes (suc fuel) left few =
+    grind (few, all_bytes fuel (left - 8), all_bytes fuel (left - 4), all_bytes fuel (left - 2), all_bytes fuel (left - 1))
+
+-- ---- A pattern that is doubled
+
+pub doubled_end : (fuel t total have : ℕ) → total ≤ have → B.doubled fuel t total have ≡ done
+unfolding B.doubled
+doubled_end zero _ _ _ _ = refl
+doubled_end (suc _) _ _ _ less = grind less
+
+pub part_is : (total have : ℕ) → ¬ (have ≡ 0) → have < total
+    → (1 ≤ B.next_part total have) × (have + B.next_part total have ≤ total)
+part_is total have some_have less = grind (some_have, less)
+
+split : (total have : ℕ) → (total ≤ have) ⊎ (have < total)
+split total have = omega
+
+-- More fuel than bytes changes nothing.
+pub more_fuel : (one other t total have : ℕ) → ¬ (have ≡ 0) → total - have ≤ one → total - have ≤ other
+    → B.doubled one t total have ≡ B.doubled other t total have
+unfolding B.doubled
+more_fuel zero other t total have _ few _ = sym (doubled_end other t total have omega)
+more_fuel (suc one) zero t total have _ _ few = doubled_end (suc one) t total have omega
+more_fuel (suc one) (suc other) t total have some_have few less = elim (split total have) [
+  | inl ended ↦ grind ended
+  | inr goes_on ↦
+      let part = B.next_part total have in
+      let (some_part, _) = part_is total have some_have goes_on in
+      let later = more_fuel one other t total (have + part) omega omega omega in
+      grind (goes_on, later)
+]
+
+pub doubled_step : (t total have : ℕ) → ¬ (have ≡ 0) → have < total
+    → B.doubled total t total have
+      ≡ (B.copy_on t have (B.next_part total have) then B.doubled total t total (have + B.next_part total have))
+unfolding B.doubled
+doubled_step _ zero _ _ less = absurd (grind less)
+doubled_step t (suc one) have some_have less =
+    let part = B.next_part (suc one) have in
+    let (some_part, _) = part_is (suc one) have some_have less in
+    let later = more_fuel one (suc one) t (suc one) (have + part) omega omega omega in
+    grind (less, later)

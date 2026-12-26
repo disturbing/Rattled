@@ -158,6 +158,23 @@ tokens of AnTT's nested code (`IsCode` in `codegen/specs/Same.antt`).
 - **`selecting.rt` is proved in two steps**: it computes what `codegen/specs/Selecting.antt` says of lists, and
   `codegen/proofs/Selects.antt` proves that this is what `WasmBackend.Selecting` says of the code that they stand for.
 
+## What the last theorem still has to discharge
+
+The parts are proved one by one, and a contract may ask for something that only a later part can show. None of these may
+stay as a condition for users: the theorem in step 10 has none of them.
+
+| Premise | Who asks | Who has to show it |
+|---|---|---|
+| No name's address is 0 (`HasNoNull`) | `select_code`, `branch_code` | step 8: nothing is placed at 0, and names that the code doesn't have get another number than the 0 of `place_in` |
+| No sum reaches 2^64 | `padded`, `round_up`, `storage_at` | step 5, for the plan of a frame |
+| A local's number is below 2^32 | `spare_depth` | step 5 |
+| The helpers have the numbers 6, 7 and 8, as in AnTT (`Stands`) | `word_code`, and all that writes words | step 8, for programs |
+| A name's address is what AnTT's `Places` say of the item, modulo 2^64, and the thread pointer is 0 (`Stands`) | the same | step 8 |
+| Holes that name something, constants below 2^32, a file below 2^32 bytes, sums that stop | the encoder | see "What the encoder's proof says, and leaves" |
+
+A library build leaves out the helpers that it doesn't call, and gives the others new numbers. AnTT's theorem isn't about
+libraries, so the last theorem may leave them out, if it says so.
+
 ## Each function, and what it has to equal
 
 `tests/proof_list.py` checks that each function of `codegen` is here. A name with nothing after it is that of the

@@ -4,11 +4,12 @@
 -- When what `words.rt` appends to code is what the AnTT backend gives.
 
 from Prim.Native.Nat use ℕ
-from Rattle.wasm32.specs.Emitted use Names, token_of, tokens
-from Rattle.wasm32.types use syntax-Instr as Instr, words-Access as Access
+from Rattle.wasm32.specs.Emitted use Names, token_of, tokens, width_of
+from Rattle.wasm32.types use syntax-Instr as Instr, syntax-Width as Width, words-Access as Access
 use Rattle.wasm_theory.specs.Backend.Words as B
 use Wasm.Syntax as W
-from Wasm.Syntax use ◌then◌, ◌⨾◌
+from Wasm.Syntax use done, ◌then◌, ◌⨾◌
+from std.Bool use Bool, false, true
 from std.List use List, map, ◌++◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -32,3 +33,15 @@ access_of (Access.InLocal index float) = B.in_local index float
 access_of (Access.InLow index) = B.in_low index
 access_of Access.InMemory = B.in_memory
 access_of Access.Refused = B.refused
+
+-- A float's copy, from the second local to the first.
+abbrev pub moved : ℕ × ℕ → W.Code
+moved (to, from) = W.local_get from ⨾ (W.local_set to ⨾ done)
+
+-- A piece of a copy, whose width is WebAssembly's own there.
+abbrev pub piece_of : Width → W.Width
+piece_of = width_of
+
+abbrev pub Tells : {A : Type 0} → Option A → Bool → Type 0
+Tells (some _) whether = whether ≡ true
+Tells none whether = whether ≡ false

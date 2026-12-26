@@ -11,8 +11,8 @@ from Rattle.wasm32.specs.Held use Word
 from Rattle.wasm32.specs.Pushed use SameCode
 from Rattle.wasm32.specs.Reversed use reversed
 from Rattle.wasm32.specs.Walk use
-    State, Step, code, end_arms, first_arm, if_test, run, second_arm, step_of, steps_of, written_by
-from Rattle.wasm32.types use syntax-Instr as Instr, words-Pushing as Pushing
+    AllDoable, Doable, State, Step, code, doing_of, doings_of, end_arms, first_arm, if_test, run, second_arm, step_of, steps_of, written_by
+from Rattle.wasm32.types use syntax-Instr as Instr, words-Doing as Doing, words-Pushing as Pushing
 use Rattle.wasm_theory.specs.Backend.Words as B
 from Rattle.wasm_theory.specs.Backend.Words use ◌>>◌
 from RattleLanguage.Options use bind
@@ -65,7 +65,7 @@ drop_all [] b = refl
 drop_all (x ∷ a) b = drop_all a b
 
 mod _ {A : Type 0} where
-  reversed_push : (rest : List A) (a : A) → reversed (rest ++ [ a ]) ≡ a ∷ reversed rest
+  pub reversed_push : (rest : List A) (a : A) → reversed (rest ++ [ a ]) ≡ a ∷ reversed rest
   reversed_push [] _ = refl
   reversed_push (first ∷ rest) a = ap (λ it. it ++ [ first ]) (reversed_push rest a)
 
@@ -85,6 +85,21 @@ steps_join m names frame [] more = sym (append-nil (steps_of m names frame more)
 steps_join m names frame (first ∷ rest) more =
     ap (λ it. it ++ [ step_of m names frame first ]) (steps_join m names frame rest more)
     ∙ append_assoc (steps_of m names frame more) (steps_of m names frame rest) [ step_of m names frame first ]
+
+pub doings_push : (m : Meaning) (names : Names) (frame : B.Frame) (t : ℕ) (rest : List (Doing Word)) (a : Doing Word)
+    → doings_of m names frame t (rest ++ [ a ]) ≡ doing_of m names frame t a ∷ doings_of m names frame t rest
+doings_push m names frame t [] _ = refl
+doings_push m names frame t (first ∷ rest) a =
+    ap (λ it. it ++ [ doing_of m names frame t first ]) (doings_push m names frame t rest a)
+
+pub doable_push : (rest : List (Doing Word)) (a : Doing Word) → AllDoable rest → Doable a → AllDoable (rest ++ [ a ])
+doable_push [] a _ it = (it, tt)
+doable_push (_ ∷ rest) a (first, others) it = (first, doable_push rest a others it)
+
+pub doable_pop : (rest : List (Doing Word)) (a : Doing Word) → AllDoable (rest ++ [ a ]) → AllDoable rest × Doable a
+doable_pop [] a (it, _) = (tt, it)
+doable_pop (_ ∷ rest) a (first, others) =
+    let (left, it) = doable_pop rest a others in ((first, left), it)
 
 pub taken : {A B : Type 0} (f : A → B) (n : ℕ) (all : List A) → map f (take n all) ≡ take n (map f all)
 taken f zero _ = refl

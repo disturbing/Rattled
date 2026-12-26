@@ -4,15 +4,16 @@
 -- What the loops of `words.rt` still have to do, as steps that write tokens. An `if`'s first arm is compiled first,
 -- but comes last: it is cut out when the second starts, and put back when that ends.
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌^◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌<◌, ◌^◌
 from Rattle.layout.specs.Handles use Meaning
 from Rattle.wasm32.specs.Emitted use
     Names, Token, ends, if_begins, otherwise, single, token_of, tokens
-from Rattle.wasm32.specs.Held use Word, binary_of, item_of, unary_of, width_of, word_of
+from Rattle.wasm32.specs.Held use Word, binary_of, command_of, item_of, unary_of, width_of, word_of
 from Rattle.wasm32.specs.Placed use number_in
 from Rattle.wasm32.specs.Same use promoted_of
 from Rattle.wasm32.types use
-    mini-words-Item as Item, syntax-Instr as Instr, words-Frame as Frame, words-Pushing as Pushing
+    mini-words-Command as Command, mini-words-Item as Item, syntax-Instr as Instr, words-Doing as Doing, words-Frame as Frame,
+    words-Pushing as Pushing
 use Rattle.wasm_theory.specs.Backend.Words as B
 use Wasm.Syntax as W
 from Wasm.Syntax use done, ◌then◌
@@ -99,3 +100,36 @@ mod _ (m : Meaning) (names : Names) (frame : B.Frame) where
 abbrev pub GoesOn : {A : Type 0} → Option A → (before after : Option (List Token)) → Type 0
 GoesOn (some _) before after = before ≡ after
 GoesOn none before _ = before ≡ none
+
+-- ---- Commands
+
+-- A command that has no others in it.
+abbrev pub IsSingle : Command Word → Type 0
+IsSingle (Command.Then _ _) = ⊥
+IsSingle (Command.Branch _ _ _) = ⊥
+IsSingle _ = Unit {0}
+
+-- The bytes that a `spread` fills can be counted.
+abbrev pub SpreadsFit : Command Word → Type 0
+SpreadsFit (Command.Then a b) = SpreadsFit a × SpreadsFit b
+SpreadsFit (Command.Branch _ a b) = SpreadsFit a × SpreadsFit b
+SpreadsFit (Command.Spread _ size count) = size * count < 2 ^ 64
+SpreadsFit _ = Unit {0}
+
+abbrev pub Doable : Doing Word → Type 0
+Doable (Doing.Command command) = SpreadsFit command.now
+Doable _ = Unit {0}
+
+abbrev pub AllDoable : List (Doing Word) → Type 0
+AllDoable [] = Unit {0}
+AllDoable (it ∷ rest) = Doable it × AllDoable rest
+
+mod _ (m : Meaning) (names : Names) (frame : B.Frame) (t : ℕ) where
+  abbrev pub doing_of : Doing Word → Step
+  doing_of (Doing.Command command) = code (B.command_code frame t (command_of m command.now))
+  doing_of Doing.SecondArm = second_arm W.plain
+  doing_of Doing.EndArms = end_arms
+
+  abbrev pub doings_of : List (Doing Word) → List Step
+  doings_of [] = []
+  doings_of (it ∷ later) = doings_of later ++ [ doing_of it ]

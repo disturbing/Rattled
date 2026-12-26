@@ -8,7 +8,7 @@ from Prim.Native.Nat use ℕ
 use Rattle.assembler.specs.Instructions as A
 from Rattle.layout.specs.Handles use Meaning, value_of
 from Rattle.wasm32.types use
-    mini-words-Binary as Binary, mini-words-Callee as Callee, mini-words-Half as Half, mini-words-Item as Item,
+    mini-words-Binary as Binary, mini-words-Command as Command, mini-words-Callee as Callee, mini-words-Half as Half, mini-words-Item as Item,
     mini-words-Number as Number, mini-words-Unary as Unary, syntax-Width as Width
 use Rattle.wasm_theory.specs.Mini.Arithmetic.Terms as T
 use Rattle.wasm_theory.specs.Mini.Item as I
@@ -121,6 +121,17 @@ mod _ (m : Meaning) where
   word_of (long_quotient half a b c d) = M.long_quotient (half_of half) (word_of a) (word_of b) (word_of c) (word_of d)
   word_of (long_remainder half a b c d) = M.long_remainder (half_of half) (word_of a) (word_of b) (word_of c) (word_of d)
   word_of (compare_bytes a b c) = M.compare_bytes (word_of a) (word_of b) (word_of c)
+
+  abbrev pub command_of : Command Word → M.Command
+  command_of Command.Skip = M.skip
+  command_of (Command.Then a b) = M.then (command_of a) (command_of b)
+  command_of (Command.Branch test a b) = M.branch (word_of test) (command_of a) (command_of b)
+  command_of (Command.Store w to a) = M.store (width_of w) (word_of to) (word_of a)
+  command_of (Command.StoreLong to a b) = M.store_long (word_of to) (word_of a) (word_of b)
+  command_of (Command.Copy size to from) = M.copy size (word_of to) (word_of from)
+  command_of (Command.MoveBytes to from count) = M.move_bytes (word_of to) (word_of from) (word_of count)
+  command_of (Command.FillBytes to byte count) = M.fill_bytes (word_of to) (word_of byte) (word_of count)
+  command_of (Command.Spread to size count) = M.spread (word_of to) size count
 
   abbrev pub number_of : Number Word → N.Number
   number_of it = record { low = word_of it.low; high = word_of it.high }
