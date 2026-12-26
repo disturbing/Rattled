@@ -84,7 +84,7 @@ impl Error {
                 name.as_str()
             )),
             Error::BelowStackPointer(name) => Some(format!(
-                "the code of `{}` may keep something below `rsp`, which Windows may change, or has an instruction that this link doesn't know: compile it with `--baseline`",
+                "the code of `{}` may keep something below `rsp`, which Windows may change, or has an instruction, a jump or data that this link doesn't know: compile it with `--baseline`",
                 name.as_str()
             )),
             Error::Alignment(name, align) => Some(format!(

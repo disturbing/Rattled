@@ -7,7 +7,9 @@ use assembler::Source::{Imm, Mem, Reg};
 use assembler::{Address, AluOp, Assembler, Instruction, Width};
 use limits::CompilationConfig;
 use base::{ItemId, Name};
-use object::{Contents, Data, Declaration, Definition, Object, Symbol};
+use codegen::program::declare_main;
+use object::{Code, Contents, Data, Declaration, Definition, Field, Object, Relocation, Symbol};
+use pool::Pool;
 use windows::{program, routines, stack, table_runtime};
 
 const fn at(base: assembler::Register, offset: i32) -> Address {
@@ -20,6 +22,11 @@ fn bytes(all: &[Instruction]) -> Vec<u8> {
         asm.emit(*instruction);
     }
     asm.finish_short().bytes().to_vec()
+}
+
+/// What the link makes of code with no relocations.
+fn raise(code: &[u8]) -> Option<Vec<u8>> {
+    Some(stack::raise(&Code::new(code.to_vec(), Vec::new()))?.bytes)
 }
 
 const OPEN: [Instruction; 2] = [Store(Width::Bits64, at(Rsp, -8), Rbp), Lea(Rbp, at(Rsp, -8))];
@@ -36,7 +43,7 @@ fn function(body: &[Instruction]) -> Vec<u8> {
 fn the_frame_opens_and_closes_above_rsp_in_the_same_size() {
     for frame in [Lea(Rax, at(Rbp, -80)), Lea(Rsp, at(Rbp, -80)), Lea(Rax, at(Rbp, -4096))] {
         let before = function(&[frame]);
-        let after = stack::raise(&before).expect("it is known");
+        let after = raise(&before).expect("it is known");
         let end = before.len() - 9;
         assert_eq!(after.len(), before.len());
         // `push rbp; mov rbp, rsp` and a `nop` of six bytes.
@@ -52,7 +59,7 @@ fn a_constant_with_the_same_bytes_is_not_code() {
     // `lea rsp, [rbp + 8]; mov rbp, [rbp]`, as a number.
     let constant = u64::from_le_bytes([0x48, 0x8D, 0x65, 0x08, 0x48, 0x8B, 0x6D, 0x00]);
     let code = bytes(&[MovAbs(Rax, constant), Ret]);
-    assert_eq!(stack::raise(&code), Some(code.clone()));
+    assert_eq!(raise(&code), Some(code.clone()));
 }
 
 #[test]
@@ -65,7 +72,7 @@ fn an_access_below_rsp_is_refused() {
         LoadWide(at(Rsp, -32)),
         StoreWide(at(Rsp, -4096)),
     ] {
-        assert_eq!(stack::raise(&bytes(&[refused, Ret])), None);
+        assert_eq!(raise(&bytes(&[refused, Ret])), None);
     }
     for allowed in [
         Store(Width::Bits64, at(Rsp, 0), Rax),
@@ -77,25 +84,32 @@ fn an_access_below_rsp_is_refused() {
         Mov(Rsp, Reg(Rcx)),
     ] {
         let code = bytes(&[allowed, Ret]);
-        assert_eq!(stack::raise(&code), Some(code.clone()));
+        assert_eq!(raise(&code), Some(code.clone()));
     }
 }
 
 #[test]
 fn half_of_a_frame_is_refused() {
     // Something else than the frame's size comes after the start.
-    assert_eq!(stack::raise(&function(&[Mov(Rax, Mem(at(Rsp, 8)))])), None);
-    assert_eq!(stack::raise(&bytes(&OPEN)), None);
-    assert_eq!(stack::raise(&bytes(&[Lea(Rsp, at(Rbp, 8)), Ret])), None);
+    assert_eq!(raise(&function(&[Mov(Rax, Mem(at(Rsp, 8)))])), None);
+    assert_eq!(raise(&bytes(&OPEN)), None);
+    assert_eq!(raise(&bytes(&[Lea(Rsp, at(Rbp, 8)), Ret])), None);
 }
 
 #[test]
 fn unknown_or_cut_code_is_refused() {
-    // `hlt`, `push rax`, and a `mov eax, 1` that lacks a byte.
-    for code in [vec![0xF4], vec![0x50, 0xC3], vec![0xB8, 1, 0, 0], vec![0x48]] {
-        assert_eq!(stack::raise(&code), None);
+    // `hlt`, `popfq`, `vpgatherdd`, `bts [rdi], rax`, and a `mov eax, 1` that lacks a byte.
+    for code in [
+        vec![0xF4],
+        vec![0x9D, 0xC3],
+        vec![0xC4, 0xE2, 0x75, 0x90, 0x04, 0x07, 0xC3],
+        vec![0x48, 0x0F, 0xAB, 0x07, 0xC3],
+        vec![0xB8, 1, 0, 0],
+        vec![0x48],
+    ] {
+        assert_eq!(raise(&code), None);
     }
-    assert_eq!(stack::raise(&[]), Some(Vec::new()));
+    assert_eq!(raise(&[]), Some(Vec::new()));
 }
 
 #[test]
@@ -104,7 +118,7 @@ fn only_the_new_table_runtime_stays_above_rsp() {
     let mut refused = 0;
     for batch in tables::object(config).batches() {
         for definition in batch.definitions() {
-            if let Contents::Code(code) = definition.contents() && stack::raise(code.bytes()).is_none() {
+            if let Contents::Code(code) = definition.contents() && stack::raise(code).is_none() {
                 refused += 1;
             }
         }
@@ -142,4 +156,370 @@ fn foreign_code_leaves_main_the_least_stack_of_a_thread() {
     assert_eq!(routines::most_foreign_stack((8192 - 256 - 64) << 10), Some(0));
     assert_eq!(routines::most_foreign_stack(((8192 - 256 - 64) << 10) + 1), None);
     assert_eq!(routines::most_foreign_stack(u32::MAX), None);
+}
+
+/// A function as the optimizing generator lays it out, with a `match` on `rdi` and a constant.
+#[derive(Clone)]
+struct Laid {
+    code: Vec<u8>,
+    /// Each goes from the table's start to one of `CASES`.
+    rows: Vec<i32>,
+    filling: u8,
+    constants: Vec<u8>,
+}
+
+/// Where the two blocks of `Laid` start that its table leads to, where its code ends, and where its constants start.
+const CASES: [i32; 2] = [0x10, 0x11];
+const TABLE: i32 = 0x1E;
+const POOL: i32 = 0x30;
+
+/// These bytes are `mov [rsp - 8], rax; ret`, and another number.
+const CONSTANTS: [u8; 16] = [0x48, 0x89, 0x44, 0x24, 0xF8, 0xC3, 0xCC, 0xCC, 0xF8, 0x7F, 0, 0, 0, 0, 0xFF, 0xE0];
+
+impl Laid {
+    fn new() -> Laid {
+        let mut code = vec![0x48, 0x8D, 0x05]; // lea rax, [table]
+        code.extend_from_slice(&(TABLE - 7).to_le_bytes());
+        code.extend_from_slice(&[0x48, 0x63, 0x0C, 0xB8]); // movsxd rcx, dword [rax + 4 * rdi]
+        code.extend_from_slice(&[0x48, 0x03, 0xC8, 0xFF, 0xE1]); // add rcx, rax; jmp rcx
+        code.push(0xC3);
+        code.extend_from_slice(&[0x48, 0x8D, 0x05]); // lea rax, [constants - 16]
+        code.extend_from_slice(&(POOL - 16 - 0x18).to_le_bytes());
+        code.extend_from_slice(&[0xC5, 0xFB, 0x10, 0x40, 0x10, 0xC3]); // vmovsd xmm0, [rax + 16]; ret
+        assert_eq!(code.len(), TABLE as usize);
+        Laid {
+            code,
+            rows: CASES.iter().map(|it| *it - TABLE).collect(),
+            filling: 0xCC,
+            constants: CONSTANTS.to_vec(),
+        }
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        let mut all = self.code.clone();
+        for row in &self.rows {
+            all.extend_from_slice(&row.to_le_bytes());
+        }
+        all.resize(all.len().next_multiple_of(16), self.filling);
+        all.extend_from_slice(&self.constants);
+        all
+    }
+
+    /// The same with other bytes at `at`, in the code.
+    fn with(&self, at: usize, bytes: &[u8]) -> Laid {
+        let mut it = self.clone();
+        for index in 0..bytes.len() {
+            it.code[at + index] = bytes[index];
+        }
+        it
+    }
+
+    fn with_rows(&self, rows: &[i32]) -> Laid {
+        Laid { rows: rows.to_vec(), ..self.clone() }
+    }
+
+    fn is_refused(&self) -> bool {
+        raise(&self.bytes()).is_none()
+    }
+}
+
+#[test]
+fn tables_and_constants_are_passed_over_and_stay_as_they_are() {
+    let code = Laid::new().bytes();
+    let raised = stack::raise(&Code::new(code.clone(), Vec::new())).expect("it is known");
+    assert_eq!(raised.bytes, code);
+    // The constants would be an access below `rsp`, if they were code.
+    assert_eq!(raised.data, code.len() - TABLE as usize);
+    assert_eq!(raise(&CONSTANTS[..6]), None);
+
+    // Without the table, or with nothing but it.
+    let tail = [0x90; 2];
+    let mut alone = vec![0x48, 0x8D, 0x05, 9, 0, 0, 0, 0xC5, 0xFB, 0x10, 0x40, 0x10, 0xC3];
+    alone.extend_from_slice(&tail);
+    alone.push(0xC3);
+    alone.resize(32, 0xCC);
+    alone.extend_from_slice(&CONSTANTS);
+    assert_eq!(raise(&alone), Some(alone.clone()));
+    let it = Laid::new().with(0x11, &[0x90; 12]);
+    let whole = it.bytes();
+    assert_eq!(raise(&whole[..TABLE as usize + 8]), Some(whole[..TABLE as usize + 8].to_vec()));
+}
+
+#[test]
+fn an_access_below_rsp_is_refused_in_code_with_data() {
+    // `mov [rsp - 8], rax` in place of the load of the constant, and `mov [rsp + 8], rax`.
+    assert!(Laid::new().with(0x18, &[0x48, 0x89, 0x44, 0x24, 0xF8]).is_refused());
+    assert!(!Laid::new().with(0x18, &[0x48, 0x89, 0x44, 0x24, 0x08]).is_refused());
+    // With an index it may be an element of an array: `mov [rsp + rcx - 8], eax`, `mov [rsp + r12 - 8], eax`, and
+    // `vmovsd xmm0, [rsp + 8 * r12 - 8]`. The same without one, and with `lea`, which reads nothing.
+    for known in [
+        vec![0x89, 0x44, 0x0C, 0xF8, 0xC3],
+        vec![0x42, 0x89, 0x44, 0x24, 0xF8, 0xC3],
+        vec![0xC4, 0xA1, 0x7B, 0x10, 0x44, 0xE4, 0xF8, 0xC3],
+        vec![0x48, 0x8D, 0x44, 0x24, 0xF8, 0xC3],
+    ] {
+        assert_eq!(raise(&known), Some(known.clone()));
+    }
+    for unknown in [
+        vec![0x89, 0x44, 0x24, 0xF8, 0xC3],
+        vec![0x89, 0x84, 0x24, 0xF8, 0xFF, 0xFF, 0xFF, 0xC3],
+        vec![0xC4, 0xE1, 0x7B, 0x10, 0x44, 0xE4, 0xF8, 0xC3],
+        vec![0xC5, 0xFB, 0x10, 0x44, 0x24, 0xF8, 0xC3],
+    ] {
+        assert_eq!(raise(&unknown), None);
+    }
+    // `push rax; vmovups [rsp - 16], xmm0; pop rax; ret`
+    assert_eq!(raise(&[0x50, 0xC5, 0xF8, 0x11, 0x44, 0x24, 0xF0, 0x58, 0xC3]), None);
+}
+
+#[test]
+fn a_jump_has_to_go_to_an_instruction() {
+    // A jump of five bytes in place of the load of the constant, which ends at 0x1D.
+    let jumping = |to: i32| {
+        let mut jump = vec![0xE9];
+        jump.extend_from_slice(&(to - 0x1D).to_le_bytes());
+        Laid::new().with(0x18, &jump)
+    };
+    for known in [0, 0x10, 0x11, 0x18, 0x1D] {
+        assert!(!jumping(known).is_refused(), "{known}");
+    }
+    // Into the code that jumps through the table, into another instruction, a row, the filling, the constants and
+    // out of the function.
+    for unknown in [7, 0xB, 0xE, 3, 0x12, 0x1E, 0x22, 0x26, 0x2F, 0x30, 0x35, 0x3F, 0x40, 0x1000, -1, -0x1000] {
+        assert!(jumping(unknown).is_refused(), "{unknown}");
+    }
+}
+
+#[test]
+fn a_short_a_conditional_jump_and_a_call_have_to_go_there_too() {
+    for (opcode, is_short) in [(vec![0xEB], true), (vec![0x74], true), (vec![0x0F, 0x84], false), (vec![0xE8], false)] {
+        // `mov rax, rcx`, the jump, and `ret`.
+        let end = 3 + opcode.len() as i32 + if is_short { 1 } else { 4 };
+        for (to, is_known) in [(-1, false), (0, true), (1, false), (2, false), (3, true), (4, false), (end, true), (end + 1, false)] {
+            let mut code = vec![0x48, 0x89, 0xC8];
+            code.extend_from_slice(&opcode);
+            if is_short {
+                code.push((to - end) as i8 as u8);
+            } else {
+                code.extend_from_slice(&(to - end).to_le_bytes());
+            }
+            code.push(0xC3);
+            assert_eq!(raise(&code).is_some(), is_known, "{opcode:?} to {to}");
+        }
+    }
+}
+
+#[test]
+fn only_a_jump_that_nothing_leads_to_may_go_to_the_end() {
+    // `ret; jmp end; ret`, then with `nop` first, and with a jump to the jump.
+    assert!(raise(&[0xC3, 0xEB, 1, 0xC3]).is_some());
+    assert!(raise(&[0xC3, 0xE9, 1, 0, 0, 0, 0xC3]).is_some());
+    assert_eq!(raise(&[0x90, 0xEB, 1, 0xC3]), None);
+    assert_eq!(raise(&[0xEB, 1, 0xC3, 0xEB, 1, 0xC3]).is_some(), false);
+    assert_eq!(raise(&[0x74, 1, 0xC3, 0xC3]).is_some(), true);
+    assert_eq!(raise(&[0xC3, 0x74, 1, 0xC3]), None);
+}
+
+#[test]
+fn an_address_in_the_code_is_that_of_an_instruction() {
+    // `lea r8, [to]; ret; mov rax, rcx`, with `nop` up to a size.
+    let with = |to: i8, size: usize| {
+        let mut code = vec![0x4C, 0x8D, 0x05, (to - 7) as u8, if to < 7 { 0xFF } else { 0 }, if to < 7 { 0xFF } else { 0 }];
+        code.push(if to < 7 { 0xFF } else { 0 });
+        code.extend_from_slice(&[0xC3, 0x48, 0x89, 0xC8]);
+        code.resize(size - 1, 0x90);
+        code.push(0xC3);
+        raise(&code).is_some()
+    };
+    // At 32 and 40 bytes, the place 0 could be that of constants at 16, before which nothing stops.
+    for size in [24, 32, 33, 40] {
+        for known in [0, 7, 8, 11, 12] {
+            assert!(with(known, size), "{known} of {size}");
+        }
+        for unknown in [1, 3, 9, 10] {
+            assert!(!with(unknown, size), "{unknown} of {size}");
+        }
+    }
+}
+
+#[test]
+fn a_row_has_to_lead_to_an_instruction() {
+    let it = Laid::new();
+    for known in [0, 0x10, 0x11, 0x18, 0x1D] {
+        assert!(!it.with_rows(&[known - TABLE]).is_refused(), "{known}");
+        assert!(!it.with_rows(&[0x10 - TABLE, 0x10 - TABLE, known - TABLE]).is_refused(), "{known}");
+    }
+    for unknown in [-1, 3, 7, 0xB, 0xE, 0x12, 0x19, TABLE, TABLE + 4, 0x26, POOL, POOL + 5, POOL + 16, 0x7000_0000] {
+        assert!(it.with_rows(&[unknown - TABLE]).is_refused(), "{unknown}");
+        assert!(it.with_rows(&[0x10 - TABLE, unknown - TABLE]).is_refused(), "{unknown}");
+        assert!(it.with_rows(&[unknown - TABLE, 0x10 - TABLE]).is_refused(), "{unknown}");
+    }
+    // A table with no row, and one that is cut.
+    assert!(it.with_rows(&[]).is_refused());
+    let whole = it.with(0x11, &[0x90; 12]).bytes();
+    for size in [TABLE, TABLE + 1, TABLE + 3, TABLE + 6] {
+        assert_eq!(raise(&whole[..size as usize]), None);
+    }
+}
+
+/// Two tables, whose rows count from their own starts, and no constants.
+#[test]
+fn each_table_counts_from_its_own_start() {
+    let block = |table: i32, end: i32| {
+        let mut code = vec![0x48, 0x8D, 0x05];
+        code.extend_from_slice(&(table - end).to_le_bytes());
+        code.extend_from_slice(&[0x48, 0x63, 0x0C, 0xB8, 0x48, 0x03, 0xC8, 0xFF, 0xE1]);
+        code
+    };
+    let with = |second: [i32; 2]| {
+        let mut code = block(0x20, 7);
+        code.append(&mut block(0x24, 0x17));
+        for row in [0x10 - 0x20, second[0], second[1]] {
+            code.extend_from_slice(&row.to_le_bytes());
+        }
+        raise(&code).is_some()
+    };
+    assert!(with([-0x24, 0x10 - 0x24]));
+    // From the first table's start, these would be right.
+    assert!(!with([0x10 - 0x24, -0x20]));
+}
+
+#[test]
+fn code_with_data_must_not_go_on_into_it() {
+    let it = Laid::new();
+    // `ret`, `jmp` and `ud2` at the end, and `nop`, a call, a conditional jump and `call rax`.
+    for (end, is_known) in [
+        (vec![0xC3], true),
+        (vec![0xEB, 0xE2], true),
+        (vec![0x0F, 0x0B], true),
+        (vec![0xCC], true),
+        (vec![0x90], false),
+        (vec![0xE8, 0xE2, 0xFF, 0xFF, 0xFF], false),
+        (vec![0x74, 0xE2], false),
+        (vec![0xFF, 0xD0], false),
+    ] {
+        let mut whole = it.with(0x18, &[0x90; 6]);
+        let at = TABLE as usize - end.len();
+        for index in 0..end.len() {
+            whole.code[at + index] = end[index];
+        }
+        assert_eq!(whole.is_refused(), !is_known, "{end:?}");
+    }
+}
+
+#[test]
+fn only_int3_fills_up_to_the_constants() {
+    let it = Laid::new();
+    assert!(Laid { filling: 0x90, ..it.clone() }.is_refused());
+    assert!(Laid { filling: 0, ..it.clone() }.is_refused());
+    // The constants are of eight bytes each, and there are some.
+    for size in [0, 4, 9, 15] {
+        assert!(Laid { constants: CONSTANTS[..size].to_vec(), ..it.clone() }.is_refused(), "{size}");
+    }
+    // The code takes another address: too low, too high, no multiple of 16, or 16 lower.
+    for off in [-16, 16, -1, 8, 0x100, -0x100] {
+        let distance = (POOL - 16 - 0x18 + off).to_le_bytes();
+        assert!(it.with(0x14, &distance).is_refused(), "{off}");
+    }
+}
+
+#[test]
+fn no_relocation_lies_in_the_data() {
+    let bytes = Laid::new().bytes();
+    let it = Symbol::Function(ItemId::root("it"));
+    let with = |offset: i32| {
+        let code = Code::new(bytes.clone(), vec![Relocation::new(offset as u32, Field::Near, it)]);
+        stack::raise(&code).is_some()
+    };
+    assert!(with(0x19));
+    for offset in [TABLE - 3, TABLE, TABLE + 8, POOL, POOL + 12] {
+        assert!(!with(offset), "{offset}");
+    }
+}
+
+#[test]
+fn a_relocation_lets_a_jump_leave_the_function() {
+    let it = Symbol::Function(ItemId::root("it"));
+    for opcode in [0xE8, 0xE9] {
+        // Its distance isn't known yet, and would lead into the jump.
+        let code = vec![opcode, 0xFC, 0xFF, 0xFF, 0xFF, 0xC3];
+        assert_eq!(raise(&code), None);
+        assert!(stack::raise(&Code::new(code, vec![Relocation::new(1, Field::Near, it)])).is_some());
+    }
+}
+
+#[test]
+fn a_jump_through_a_register_is_one_of_those_that_are_known() {
+    let it = Laid::new();
+    // `movsxd rcx, [rax + 8 * rdi]`, `[rcx + 4 * rdi]`, `[rax + 4 * rdi + 4]`; `add rcx, rdx`, `sub rcx, rax`; `jmp rax`.
+    for (at, other) in [
+        (0xA, vec![0xF8]),
+        (0xA, vec![0xB9]),
+        (0xD, vec![0xCA]),
+        (0xC, vec![0x2B]),
+        (0xF, vec![0xE0]),
+    ] {
+        assert!(it.with(at, &other).is_refused(), "{at} {other:?}");
+    }
+    // The same with `r13` and `r12`, which have to be written in another way: `lea r13, [table]`,
+    // `movsxd r12, [r13 + 4 * r14 + 0]`, `add r12, r13`, `jmp r12`, and a row.
+    let mut high = vec![0x4C, 0x8D, 0x2D, 11, 0, 0, 0, 0x4F, 0x63, 0x64, 0xB5, 0, 0x4D, 0x03, 0xE5, 0x41, 0xFF, 0xE4];
+    high.extend_from_slice(&(-18i32).to_le_bytes());
+    assert_eq!(raise(&high), Some(high.clone()));
+    high[11] = 4;
+    assert_eq!(raise(&high), None);
+
+    // A call in place of a return, by a descriptor and by an address.
+    for known in [vec![0x49, 0x8B, 0x42, 0xF8, 0xFF, 0xE0], vec![0x41, 0xFF, 0xE2]] {
+        assert_eq!(raise(&known), Some(known.clone()));
+    }
+    // `jmp rax`, `jmp [rax]`, and the first of those with another offset or register.
+    for unknown in [vec![0xFF, 0xE0], vec![0xFF, 0x20], vec![0x49, 0x8B, 0x42, 0xF0, 0xFF, 0xE0], vec![0x49, 0x8B, 0x42, 0xF8, 0xFF, 0xE1]] {
+        assert_eq!(raise(&unknown), None);
+    }
+}
+
+#[test]
+fn the_baseline_generators_match_is_known() {
+    // `lea rcx, [table]; imul rax, rax, 5; add rax, rcx; jmp rax`, two rows, and `ret`.
+    let code = vec![
+        0x48, 0x8D, 0x0D, 9, 0, 0, 0, 0x48, 0x6B, 0xC0, 0x05, 0x48, 0x03, 0xC1, 0xFF, 0xE0, 0xE9, 5, 0, 0, 0, 0xE9, 0,
+        0, 0, 0, 0xC3,
+    ];
+    assert_eq!(raise(&code), Some(code.clone()));
+    // Its table is elsewhere, a row isn't a jump, or leads into another instruction.
+    for (at, other) in [(3, 14), (16, 0x90), (17, 6), (22, 0xFF)] {
+        let mut changed = code.clone();
+        changed[at] = other;
+        assert_eq!(raise(&changed), None, "{at}");
+    }
+}
+
+/// A program with no library, whose `main` has this code.
+fn link(code: Vec<u8>) -> Result<(), windows::Error> {
+    let main = Definition::new(declare_main("app"), Contents::Code(Code::new(code, Vec::new())));
+    let object = Object::new(vec![main], Vec::new());
+    let (limits, config) = (CompilationConfig::default(), codegen::runtime_config());
+    let foreign_stack = limits::DEFAULT_FOREIGN_STACK_BYTES;
+    match windows::link_imports(vec![object], "app", limits, config, None, foreign_stack, &Pool::new(1)) {
+        Ok(program) => {
+            std::mem::forget(program);
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
+#[test]
+fn the_link_refuses_a_planted_access_below_rsp() {
+    let it = Laid::new();
+    assert!(link(it.bytes()).is_ok());
+    // `mov [rsp - 8], rax`, and a jump to the same bytes among the constants.
+    for planted in [vec![0x48, 0x89, 0x44, 0x24, 0xF8], vec![0xE9, (POOL - 0x1D) as u8, 0, 0, 0]] {
+        match link(it.with(0x18, &planted).bytes()) {
+            Err(windows::Error::BelowStackPointer(name)) => assert_eq!(name.as_str(), "app::main"),
+            Err(_) => panic!("refused for another reason"),
+            Ok(()) => panic!("linked {planted:?}"),
+        }
+    }
 }
