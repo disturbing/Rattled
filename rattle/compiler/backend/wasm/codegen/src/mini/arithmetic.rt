@@ -4,6 +4,19 @@
 //! Integer operators. The counterpart of `RattleMini.Arithmetic`. An operand is extended to 128 bits as its
 //! type's sign says, and a result has only its own bits right.
 
+ghost { from Prim.Native.Nat use ◌%◌, ◌^◌ };
+ghost { from RattleIntegers.Integer use modulo };
+ghost { from Rattle.mir.specs.Meaning use binary_op_of, int_ty_of, mode_of, unary_op_of, wide_op_of };
+ghost { from Rattle.wasm32.specs.Groups use IsGrouped };
+ghost { use Rattle.wasm32.specs.Held as held };
+ghost { use Rattle.wasm_theory.specs.Mini.Arithmetic as A };
+ghost { use Rattle.wasm_theory.specs.Mini.Arithmetic.Terms as T };
+ghost { from Rattle.layout.specs.Handles use Meaning };
+ghost { from std.List use map };
+ghost { from std.Option use map as option_map };
+ghost { use RattleLanguage.Syntax as Syntax };
+ghost { from RattleLanguage.Value use from_bits, is_signed, max_value, min_value, to_bits, unsigned_of, width };
+
 use crate::mini::terms::{
     all_ones, are_equal, both, by_halves, differ, difference, either, is_before, minus, opposite, pair, pick,
     picked, plus, product, product_is_long, shifted_left, shifted_right, sum, zero,
@@ -12,15 +25,21 @@ use crate::mini::words::{Binary, Number, Unary, Width, Word, binary as word_bina
 use mir::{BinaryOp, IntTy, Mode, UnaryOp, WideOp};
 
 /// It takes both words.
-pub fn is_long(ty: IntTy) -> bool {
+pub fn is_long(ty: IntTy) -> bool
+    ensures { result ≡ A.is_long (int_ty_of ty) }
+{
     matches!(ty, IntTy::U128 | IntTy::I128)
 }
 
-pub fn is_word(ty: IntTy) -> bool {
+pub fn is_word(ty: IntTy) -> bool
+    ensures { result ≡ A.is_word (int_ty_of ty) }
+{
     matches!(ty, IntTy::U64 | IntTy::I64)
 }
 
-pub fn unsigned_of(ty: IntTy) -> IntTy {
+pub fn unsigned_of(ty: IntTy) -> IntTy
+    ensures { int_ty_of result ≡ unsigned_of (int_ty_of ty) }
+{
     match ty {
         IntTy::I8 => IntTy::U8,
         IntTy::I16 => IntTy::U16,
@@ -31,46 +50,64 @@ pub fn unsigned_of(ty: IntTy) -> IntTy {
     }
 }
 
-pub fn width(ty: IntTy) -> u64 {
+pub fn width(ty: IntTy) -> u64
+    ensures { result ≡ width (int_ty_of ty) }
+{
     ty.width() as u64
 }
 
 /// 2^n, or 0 for 2^128.
-fn power(n: u64) -> u128 {
+fn power(n: u64) -> u128
+    ensures { result ≡ 2 ^ n % 2 ^ 128 }
+{
     if n >= 128 { 0 } else { 1u128 << n }
 }
 
 /// `to_bits ty (min_value ty)`.
-fn least(ty: IntTy) -> u128 {
+fn least(ty: IntTy) -> u128
+    ensures { result ≡ to_bits (int_ty_of ty) (min_value (int_ty_of ty)) }
+{
     if ty.is_signed() { power(width(ty).saturating_sub(1)) } else { 0 }
 }
 
 /// `to_bits ty (max_value ty)`.
-fn greatest(ty: IntTy) -> u128 {
+fn greatest(ty: IntTy) -> u128
+    ensures { result ≡ to_bits (int_ty_of ty) (max_value (int_ty_of ty)) }
+{
     let above = if ty.is_signed() { power(width(ty).saturating_sub(1)) } else { power(width(ty)) };
     above.wrapping_sub(1)
 }
 
 /// `modulo (from_bits ty bits) (2 ^ 128)`.
-pub fn extended_bits(ty: IntTy, bits: u128) -> u128 {
+pub fn extended_bits(ty: IntTy, bits: u128) -> u128
+    ensures { result ≡ modulo (from_bits (int_ty_of ty) bits) (2 ^ 128) }
+{
     if bits <= greatest(ty) { bits } else { bits.wrapping_sub(power(width(ty))) }
 }
 
-pub fn with_sign(word: Word) -> Number {
+pub fn with_sign(word: Word) -> Number
+    ensures { (m : Meaning) → held.number_of m result ≡ A.with_sign (held.word_of m word) }
+{
     let high = word_binary(Binary::ShiftRightSigned, &word, &Word::Number(63));
     pair(word, high)
 }
 
-fn zero_extended(w: Width, a: &Number) -> Number {
+fn zero_extended(w: Width, a: &Number) -> Number
+    ensures { (m : Meaning) → held.number_of m result ≡ A.zero_extended (held.width_of w) (held.number_of m a.now) }
+{
     of_word(word_unary(Unary::ZeroExtend(w), &a.low))
 }
 
-fn sign_extended(w: Width, a: &Number) -> Number {
+fn sign_extended(w: Width, a: &Number) -> Number
+    ensures { (m : Meaning) → held.number_of m result ≡ A.sign_extended (held.width_of w) (held.number_of m a.now) }
+{
     with_sign(word_unary(Unary::SignExtendFrom(w), &a.low))
 }
 
 /// Makes an operand of a result.
-pub fn extended(ty: IntTy, a: &Number) -> Number {
+pub fn extended(ty: IntTy, a: &Number) -> Number
+    ensures { (m : Meaning) → held.number_of m result ≡ A.extended (int_ty_of ty) (held.number_of m a.now) }
+{
     match ty {
         IntTy::U8 => zero_extended(Width::Bits8, a),
         IntTy::U16 => zero_extended(Width::Bits16, a),
@@ -85,7 +122,13 @@ pub fn extended(ty: IntTy, a: &Number) -> Number {
 }
 
 /// The sum of `count` groups of this many bits, in the opposite order.
-fn reversed(bits: u64, total: u64, a: &Word, count: u64) -> Word {
+fn reversed(bits: u64, total: u64, a: &Word, count: u64) -> Word
+    ensures {
+        IsGrouped bits total count
+        → (m : Meaning)
+        → held.word_of m result ≡ A.reversed bits total (held.word_of m a.now) count
+    }
+{
     let mut sum = zero();
     for i in 0..count {
         let shifted = word_binary(Binary::ShiftRight, a, &Word::Number(i.saturating_mul(bits)));
@@ -96,7 +139,9 @@ fn reversed(bits: u64, total: u64, a: &Word, count: u64) -> Word {
     sum
 }
 
-fn is_negative(ty: IntTy, a: &Number) -> Word {
+fn is_negative(ty: IntTy, a: &Number) -> Word
+    ensures { (m : Meaning) → held.word_of m result ≡ A.is_negative (int_ty_of ty) (held.number_of m a.now) }
+{
     if ty.is_signed() {
         let word = if is_long(ty) { &a.high } else { &a.low };
         word_binary(Binary::IsLess, word, &zero())
@@ -105,11 +150,19 @@ fn is_negative(ty: IntTy, a: &Number) -> Word {
     }
 }
 
-fn equal(ty: IntTy, a: &Number, b: &Number) -> Word {
+fn equal(ty: IntTy, a: &Number, b: &Number) -> Word
+    ensures {
+        (m : Meaning) → held.word_of m result ≡ A.equal (int_ty_of ty) (held.number_of m a.now) (held.number_of m b.now)
+    }
+{
     if is_long(ty) { are_equal(a, b) } else { word_binary(Binary::IsEqual, &a.low, &b.low) }
 }
 
-fn less(ty: IntTy, a: &Number, b: &Number) -> Word {
+fn less(ty: IntTy, a: &Number, b: &Number) -> Word
+    ensures {
+        (m : Meaning) → held.word_of m result ≡ A.less (int_ty_of ty) (held.number_of m a.now) (held.number_of m b.now)
+    }
+{
     if is_long(ty) {
         is_before(ty.is_signed(), a, b)
     } else {
@@ -118,19 +171,33 @@ fn less(ty: IntTy, a: &Number, b: &Number) -> Word {
     }
 }
 
-fn negated_if(test: &Word, a: &Number) -> Number {
+fn negated_if(test: &Word, a: &Number) -> Number
+    ensures {
+        (m : Meaning) (kind : Syntax.IntTy) → held.number_of m result ≡ A.negated_if kind (held.word_of m test.now) (held.number_of m a.now)
+    }
+{
     picked(test, &difference(&literal(0), a), a)
 }
 
-fn magnitude(ty: IntTy, a: &Number) -> Number {
+fn magnitude(ty: IntTy, a: &Number) -> Number
+    ensures { (m : Meaning) → held.number_of m result ≡ A.magnitude (int_ty_of ty) (held.number_of m a.now) }
+{
     negated_if(&is_negative(ty, a), a)
 }
 
-fn signs_differ(ty: IntTy, a: &Number, b: &Number) -> Word {
+fn signs_differ(ty: IntTy, a: &Number, b: &Number) -> Word
+    ensures {
+        (m : Meaning) → held.word_of m result ≡ A.signs_differ (int_ty_of ty) (held.number_of m a.now) (held.number_of m b.now)
+    }
+{
     differ(&is_negative(ty, a), &is_negative(ty, b))
 }
 
-fn quotient(ty: IntTy, a: &Number, b: &Number) -> Number {
+fn quotient(ty: IntTy, a: &Number, b: &Number) -> Number
+    ensures {
+        (m : Meaning) → held.number_of m result ≡ A.quotient (int_ty_of ty) (held.number_of m a.now) (held.number_of m b.now)
+    }
+{
     let (x, y) = (magnitude(ty, a), magnitude(ty, b));
     let found = if is_long(ty) {
         by_halves(true, &x, &y)
@@ -140,7 +207,11 @@ fn quotient(ty: IntTy, a: &Number, b: &Number) -> Number {
     negated_if(&signs_differ(ty, a, b), &found)
 }
 
-fn rest(ty: IntTy, a: &Number, b: &Number) -> Number {
+fn rest(ty: IntTy, a: &Number, b: &Number) -> Number
+    ensures {
+        (m : Meaning) → held.number_of m result ≡ A.rest (int_ty_of ty) (held.number_of m a.now) (held.number_of m b.now)
+    }
+{
     let (x, y) = (magnitude(ty, a), magnitude(ty, b));
     let found = if is_long(ty) {
         by_halves(false, &x, &y)
@@ -151,7 +222,9 @@ fn rest(ty: IntTy, a: &Number, b: &Number) -> Number {
 }
 
 /// Whether a sum, difference or product of numbers of a short type is outside it.
-fn is_outside(ty: IntTy, exact: &Number) -> Word {
+fn is_outside(ty: IntTy, exact: &Number) -> Word
+    ensures { (m : Meaning) → held.word_of m result ≡ A.is_outside (int_ty_of ty) (held.number_of m exact.now) }
+{
     let own = extended(ty, exact);
     opposite(&if is_word(ty) {
         word_binary(Binary::IsEqual, &exact.high, &own.high)
@@ -160,7 +233,11 @@ fn is_outside(ty: IntTy, exact: &Number) -> Word {
     })
 }
 
-fn add_overflows(ty: IntTy, a: &Number, b: &Number) -> Word {
+fn add_overflows(ty: IntTy, a: &Number, b: &Number) -> Word
+    ensures {
+        (m : Meaning) → held.word_of m result ≡ A.add_overflows (int_ty_of ty) (held.number_of m a.now) (held.number_of m b.now)
+    }
+{
     let exact = sum(a, b);
     if is_long(ty) {
         differ(&less(ty, &exact, a), &is_negative(ty, b))
@@ -169,7 +246,11 @@ fn add_overflows(ty: IntTy, a: &Number, b: &Number) -> Word {
     }
 }
 
-fn sub_overflows(ty: IntTy, a: &Number, b: &Number) -> Word {
+fn sub_overflows(ty: IntTy, a: &Number, b: &Number) -> Word
+    ensures {
+        (m : Meaning) → held.word_of m result ≡ A.sub_overflows (int_ty_of ty) (held.number_of m a.now) (held.number_of m b.now)
+    }
+{
     let exact = difference(a, b);
     if is_long(ty) {
         differ(&less(ty, a, &exact), &is_negative(ty, b))
@@ -179,11 +260,17 @@ fn sub_overflows(ty: IntTy, a: &Number, b: &Number) -> Word {
 }
 
 /// The largest magnitude of a number with this sign.
-fn largest(ty: IntTy, is_below_zero: &Word) -> Number {
+fn largest(ty: IntTy, is_below_zero: &Word) -> Number
+    ensures { (m : Meaning) → held.number_of m result ≡ A.largest (int_ty_of ty) (held.word_of m is_below_zero.now) }
+{
     picked(is_below_zero, &literal(least(ty)), &literal(greatest(ty)))
 }
 
-fn mul_overflows(ty: IntTy, a: &Number, b: &Number) -> Word {
+fn mul_overflows(ty: IntTy, a: &Number, b: &Number) -> Word
+    ensures {
+        (m : Meaning) → held.word_of m result ≡ A.mul_overflows (int_ty_of ty) (held.number_of m a.now) (held.number_of m b.now)
+    }
+{
     if is_long(ty) {
         let (x, y) = (magnitude(ty, a), magnitude(ty, b));
         let most = largest(ty, &signs_differ(ty, a, b));
@@ -193,15 +280,25 @@ fn mul_overflows(ty: IntTy, a: &Number, b: &Number) -> Word {
     }
 }
 
-fn saturate(ty: IntTy, overflows: &Word, downward: &Word, result: &Number) -> Number {
-    picked(overflows, &largest(ty, downward), result)
+fn saturate(ty: IntTy, overflows: &Word, downward: &Word, found: &Number) -> Number
+    ensures {
+        (m : Meaning) → held.number_of m result ≡ A.saturate (int_ty_of ty) (held.word_of m overflows.now) (held.word_of m downward.now) (held.number_of m found.now)
+    }
+{
+    picked(overflows, &largest(ty, downward), found)
 }
 
-fn amount_of(ty: IntTy, b: &Number) -> Word {
+fn amount_of(ty: IntTy, b: &Number) -> Word
+    ensures { (m : Meaning) → held.word_of m result ≡ A.amount_of (int_ty_of ty) (held.number_of m b.now) }
+{
     both(&b.low, &Word::Number(width(ty).saturating_sub(1)))
 }
 
-fn moved_left(ty: IntTy, a: &Number, amount: &Word) -> Number {
+fn moved_left(ty: IntTy, a: &Number, amount: &Word) -> Number
+    ensures {
+        (m : Meaning) → held.number_of m result ≡ A.moved_left (int_ty_of ty) (held.number_of m a.now) (held.word_of m amount.now)
+    }
+{
     if is_long(ty) {
         shifted_left(a, amount)
     } else {
@@ -209,7 +306,11 @@ fn moved_left(ty: IntTy, a: &Number, amount: &Word) -> Number {
     }
 }
 
-fn moved_right(ty: IntTy, keeps_sign: bool, a: &Number, amount: &Word) -> Number {
+fn moved_right(ty: IntTy, keeps_sign: bool, a: &Number, amount: &Word) -> Number
+    ensures {
+        (m : Meaning) → held.number_of m result ≡ A.moved_right (int_ty_of ty) keeps_sign (held.number_of m a.now) (held.word_of m amount.now)
+    }
+{
     if is_long(ty) {
         shifted_right(keeps_sign, a, amount)
     } else {
@@ -219,7 +320,11 @@ fn moved_right(ty: IntTy, keeps_sign: bool, a: &Number, amount: &Word) -> Number
 }
 
 /// `each both`, `each either` or `each differ`.
-fn each(op: Binary, a: &Number, b: &Number) -> Number {
+fn each(op: Binary, a: &Number, b: &Number) -> Number
+    ensures {
+        (m : Meaning) → held.number_of m result ≡ T.each (held.each_of op) (held.number_of m a.now) (held.number_of m b.now)
+    }
+{
     match op {
         Binary::And => pair(both(&a.low, &b.low), both(&a.high, &b.high)),
         Binary::Or => pair(either(&a.low, &b.low), either(&a.high, &b.high)),
@@ -227,7 +332,11 @@ fn each(op: Binary, a: &Number, b: &Number) -> Number {
     }
 }
 
-fn rotated(ty: IntTy, a: &Number, to_the_left: &Word, to_the_right: &Word) -> Number {
+fn rotated(ty: IntTy, a: &Number, to_the_left: &Word, to_the_right: &Word) -> Number
+    ensures {
+        (m : Meaning) → held.number_of m result ≡ A.rotated (int_ty_of ty) (held.number_of m a.now) (held.word_of m to_the_left.now) (held.word_of m to_the_right.now)
+    }
+{
     let own = extended(unsigned_of(ty), a);
     each(
         Binary::Or,
@@ -236,15 +345,23 @@ fn rotated(ty: IntTy, a: &Number, to_the_left: &Word, to_the_right: &Word) -> Nu
     )
 }
 
-fn opposite_amount(ty: IntTy, b: &Number) -> Word {
+fn opposite_amount(ty: IntTy, b: &Number) -> Word
+    ensures { (m : Meaning) → held.word_of m result ≡ A.opposite_amount (int_ty_of ty) (held.number_of m b.now) }
+{
     amount_of(ty, &of_word(minus(&zero(), &b.low)))
 }
 
-fn complement(a: &Number) -> Number {
+fn complement(a: &Number) -> Number
+    ensures { (m : Meaning) (kind : Syntax.IntTy) → held.number_of m result ≡ A.complement kind (held.number_of m a.now) }
+{
     each(Binary::Xor, a, &pair(all_ones(), all_ones()))
 }
 
-fn subtracted(ty: IntTy, mode: Mode, a: &Number, b: &Number) -> Number {
+fn subtracted(ty: IntTy, mode: Mode, a: &Number, b: &Number) -> Number
+    ensures {
+        (m : Meaning) → held.number_of m result ≡ A.subtracted (int_ty_of ty) (mode_of mode) (held.number_of m a.now) (held.number_of m b.now)
+    }
+{
     let exact = difference(a, b);
     if let Mode::Saturating = mode {
         let downward = opposite(&is_negative(ty, b));
@@ -255,7 +372,11 @@ fn subtracted(ty: IntTy, mode: Mode, a: &Number, b: &Number) -> Number {
 }
 
 /// Only the least number divided by -1 overflows.
-fn div_overflows(ty: IntTy, a: &Number, b: &Number) -> Word {
+fn div_overflows(ty: IntTy, a: &Number, b: &Number) -> Word
+    ensures {
+        (m : Meaning) → held.word_of m result ≡ A.div_overflows (int_ty_of ty) (held.number_of m a.now) (held.number_of m b.now)
+    }
+{
     if ty.is_signed() {
         both(
             &equal(ty, a, &extended(ty, &literal(least(ty)))),
@@ -266,7 +387,11 @@ fn div_overflows(ty: IntTy, a: &Number, b: &Number) -> Word {
     }
 }
 
-pub fn compared(ty: IntTy, op: BinaryOp, a: &Number, b: &Number) -> Option<Word> {
+pub fn compared(ty: IntTy, op: BinaryOp, a: &Number, b: &Number) -> Option<Word>
+    ensures {
+        (m : Meaning) → option_map (held.word_of m) result ≡ A.compared (int_ty_of ty) (binary_op_of op) (held.number_of m a.now) (held.number_of m b.now)
+    }
+{
     match op {
         BinaryOp::Eq => Some(equal(ty, a, b)),
         BinaryOp::Ne => Some(opposite(&equal(ty, a, b))),
@@ -279,7 +404,11 @@ pub fn compared(ty: IntTy, op: BinaryOp, a: &Number, b: &Number) -> Option<Word>
     }
 }
 
-pub fn binary(ty: IntTy, op: BinaryOp, a: &Number, b: &Number) -> Option<Number> {
+pub fn binary(ty: IntTy, op: BinaryOp, a: &Number, b: &Number) -> Option<Number>
+    ensures {
+        (m : Meaning) → option_map (held.number_of m) result ≡ A.binary (int_ty_of ty) (binary_op_of op) (held.number_of m a.now) (held.number_of m b.now)
+    }
+{
     Some(match op {
         BinaryOp::Add(Mode::Saturating) => {
             saturate(ty, &add_overflows(ty, a, b), &is_negative(ty, b), &sum(a, b))
@@ -309,11 +438,15 @@ pub fn binary(ty: IntTy, op: BinaryOp, a: &Number, b: &Number) -> Option<Number>
     })
 }
 
-pub fn own_bits(ty: IntTy, a: &Number) -> Word {
+pub fn own_bits(ty: IntTy, a: &Number) -> Word
+    ensures { (m : Meaning) → held.word_of m result ≡ A.own_bits (int_ty_of ty) (held.number_of m a.now) }
+{
     extended(unsigned_of(ty), a).low
 }
 
-fn zeros_above(ty: IntTy, a: &Number) -> Word {
+fn zeros_above(ty: IntTy, a: &Number) -> Word
+    ensures { (m : Meaning) → held.word_of m result ≡ A.zeros_above (int_ty_of ty) (held.number_of m a.now) }
+{
     if is_long(ty) {
         pick(
             &a.high,
@@ -327,7 +460,9 @@ fn zeros_above(ty: IntTy, a: &Number) -> Word {
 }
 
 /// A bit just past the number stops the count. In a whole word that bit wraps to zero.
-fn zeros_below(ty: IntTy, a: &Number) -> Word {
+fn zeros_below(ty: IntTy, a: &Number) -> Word
+    ensures { (m : Meaning) → held.word_of m result ≡ A.zeros_below (int_ty_of ty) (held.number_of m a.now) }
+{
     if is_long(ty) {
         pick(
             &a.low,
@@ -340,7 +475,9 @@ fn zeros_below(ty: IntTy, a: &Number) -> Word {
     }
 }
 
-fn ones(ty: IntTy, a: &Number) -> Word {
+fn ones(ty: IntTy, a: &Number) -> Word
+    ensures { (m : Meaning) → held.word_of m result ≡ A.ones (int_ty_of ty) (held.number_of m a.now) }
+{
     if is_long(ty) {
         plus(
             &word_unary(Unary::CountOnes, &a.low),
@@ -352,7 +489,14 @@ fn ones(ty: IntTy, a: &Number) -> Word {
 }
 
 /// The type has `count` groups of bits, and a word has `in_word`.
-fn reverse(ty: IntTy, bits: u64, count: u64, in_word: u64, a: &Number) -> Number {
+fn reverse(ty: IntTy, bits: u64, count: u64, in_word: u64, a: &Number) -> Number
+    ensures {
+        IsGrouped bits count count
+        → IsGrouped bits in_word in_word
+        → (m : Meaning)
+        → held.number_of m result ≡ A.reverse (int_ty_of ty) bits count in_word (held.number_of m a.now)
+    }
+{
     if is_long(ty) {
         pair(reversed(bits, in_word, &a.high, in_word), reversed(bits, in_word, &a.low, in_word))
     } else {
@@ -360,7 +504,11 @@ fn reverse(ty: IntTy, bits: u64, count: u64, in_word: u64, a: &Number) -> Number
     }
 }
 
-pub fn unary(ty: IntTy, op: UnaryOp, a: &Number) -> Option<Number> {
+pub fn unary(ty: IntTy, op: UnaryOp, a: &Number) -> Option<Number>
+    ensures {
+        (m : Meaning) → option_map (held.number_of m) result ≡ A.unary (int_ty_of ty) (unary_op_of op) (held.number_of m a.now)
+    }
+{
     match op {
         UnaryOp::Neg => Some(difference(&literal(0), a)),
         UnaryOp::Not => Some(complement(a)),
@@ -376,7 +524,9 @@ pub fn unary(ty: IntTy, op: UnaryOp, a: &Number) -> Option<Number> {
     }
 }
 
-fn high_half(ty: IntTy, exact: &Number) -> Word {
+fn high_half(ty: IntTy, exact: &Number) -> Word
+    ensures { (m : Meaning) → held.word_of m result ≡ A.high_half (int_ty_of ty) (held.number_of m exact.now) }
+{
     if is_word(ty) {
         exact.high.clone()
     } else {
@@ -384,7 +534,9 @@ fn high_half(ty: IntTy, exact: &Number) -> Word {
     }
 }
 
-fn halves(ty: IntTy, exact: Number) -> Option<(Number, Number)> {
+fn halves(ty: IntTy, exact: Number) -> Option<(Number, Number)>
+    ensures { (m : Meaning) → option_map (held.both_of m) result ≡ A.halves (int_ty_of ty) (held.number_of m exact) }
+{
     if is_long(ty) {
         return None;
     }
@@ -392,7 +544,11 @@ fn halves(ty: IntTy, exact: Number) -> Option<(Number, Number)> {
     Some((exact, high))
 }
 
-pub fn wide(ty: IntTy, op: WideOp, operands: &[Number]) -> Option<(Number, Number)> {
+pub fn wide(ty: IntTy, op: WideOp, operands: &[Number]) -> Option<(Number, Number)>
+    ensures {
+        (m : Meaning) → option_map (held.both_of m) result ≡ A.wide (int_ty_of ty) (wide_op_of op) (map (held.number_of m) operands.now)
+    }
+{
     match (op, operands) {
         (WideOp::OverflowingAdd, [a, b]) => Some((sum(a, b), of_word(add_overflows(ty, a, b)))),
         (WideOp::OverflowingSub, [a, b]) => {
@@ -433,7 +589,11 @@ pub fn funnel(
     high: &Number,
     low: &Number,
     amount: &Number,
-) -> Option<Number> {
+) -> Option<Number>
+    ensures {
+        (m : Meaning) → option_map (held.number_of m) result ≡ A.funnel (int_ty_of ty) to_the_left (held.number_of m high.now) (held.number_of m low.now) (held.number_of m amount.now)
+    }
+{
     if is_long(ty) {
         return None;
     }
@@ -455,7 +615,11 @@ pub fn funnel(
     Some(of_word(word))
 }
 
-pub fn saturating_cast(from: IntTy, to: IntTy, a: &Number) -> Number {
+pub fn saturating_cast(from: IntTy, to: IntTy, a: &Number) -> Number
+    ensures {
+        (m : Meaning) → held.number_of m result ≡ A.saturating_cast (int_ty_of from) (int_ty_of to) (held.number_of m a.now)
+    }
+{
     let kept = extended(to, a);
     let below = is_negative(from, a);
     let overflows = either(
@@ -467,11 +631,17 @@ pub fn saturating_cast(from: IntTy, to: IntTy, a: &Number) -> Number {
 
 // ---- Booleans, which are 0 or 1
 
-pub fn bool_not(a: &Number) -> Number {
+pub fn bool_not(a: &Number) -> Number
+    ensures { (m : Meaning) → held.number_of m result ≡ A.bool_not (held.number_of m a.now) }
+{
     of_word(opposite(&a.low))
 }
 
-pub fn bool_binary(op: BinaryOp, a: &Number, b: &Number) -> Option<Number> {
+pub fn bool_binary(op: BinaryOp, a: &Number, b: &Number) -> Option<Number>
+    ensures {
+        (m : Meaning) → option_map (held.number_of m) result ≡ A.bool_binary (binary_op_of op) (held.number_of m a.now) (held.number_of m b.now)
+    }
+{
     Some(of_word(match op {
         BinaryOp::BitAnd => both(&a.low, &b.low),
         BinaryOp::BitOr => either(&a.low, &b.low),

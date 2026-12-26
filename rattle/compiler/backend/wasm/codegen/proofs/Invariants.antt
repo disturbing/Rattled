@@ -4,18 +4,21 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.layout.specs.Handles use Meaning
 from Rattle.wasm32.crate.given use
     encoder-close-given, encoder-closed-given, encoder-code_and_data-given, encoder-decimal-given,
     encoder-encoded_as_importing-given, encoder-impl-Encoded-code-given,
     encoder-impl-Encoded-of-given, encoder-impl-Encoded-type_number-given,
     encoder-impl-Types-of-given, encoder-impl-Types-type_index-given, encoder-runs_of-given,
-    encoder-tys-given, leb-signed_leb-given, leb-unsigned_leb-given, selecting-all_set-given,
+    encoder-tys-given, leb-signed_leb-given, leb-unsigned_leb-given, mini-arithmetic-reversed-given, selecting-all_set-given,
     selecting-effects-given, selecting-is_worth_it-given, selecting-local_type-given, selecting-select_code-given,
     selecting-value_in-given
 from Rattle.wasm32.specs.Closing use all_inside, ends_from
 from Rattle.wasm32.specs.Emitted use Names, function_type_of, value_ty_of
 from Rattle.wasm32.specs.Encoded use
     Fits, HasHoles, NamesType, TypesFit, bytes_in, bytes_of, filled, index_in, names_in
+from Rattle.wasm32.specs.Groups use IsGrouped
+from Rattle.wasm32.specs.Held use word_of
 from Rattle.wasm32.specs.Holes use InOrder, filled_from
 from Rattle.wasm32.specs.Runs use into
 from Rattle.wasm32.specs.Whole use
@@ -23,6 +26,7 @@ from Rattle.wasm32.specs.Whole use
     own_types, segment_of, type_numbers, types_named, types_of
 from Rattle.wasm32.specs.Reversed use reversed
 use Rattle.wasm32.specs.Selecting as S
+use Rattle.wasm_theory.specs.Mini.Arithmetic as A
 from RattleLemmas.Quantifiers use All
 use Wasm.Encoder as E
 use Wasm.Leb as L
@@ -267,4 +271,13 @@ selecting-select_code = record {
   loop-x = λ at.
       at.code ++ S.selects at.args.test.now at.a at.b at.x-iterator at.sets
       ≡ S.selects at.args.test.now at.a at.b at.order [];
+}
+
+-- The groups so far.
+abbrev pub mini-arithmetic-reversed {𝓁} : mini-arithmetic-reversed-given {𝓁, 0}
+mini-arithmetic-reversed = record {
+  loop-i = λ at.
+      IsGrouped at.args.bits at.args.total at.args.count
+      → (m : Meaning)
+      → word_of m at.sum ≡ A.reversed at.args.bits at.args.total (word_of m at.args.a.now) at.i;
 }
