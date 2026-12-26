@@ -15,5 +15,6 @@ pub mod Selecting
 pub mod Sections
 pub mod Tables
 pub mod Types
+pub mod Walk
 pub mod Whole
 pub mod Words

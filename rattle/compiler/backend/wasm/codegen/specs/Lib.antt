@@ -16,4 +16,5 @@ pub mod Reversed
 pub mod Runs
 pub mod Same
 pub mod Selecting
+pub mod Walk
 pub mod Whole

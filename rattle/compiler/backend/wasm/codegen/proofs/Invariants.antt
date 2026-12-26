@@ -13,13 +13,14 @@ from Rattle.wasm32.crate.given use
     encoder-tys-given, leb-signed_leb-given, leb-unsigned_leb-given, mini-arithmetic-reversed-given, selecting-all_set-given,
     selecting-effects-given, selecting-is_worth_it-given, selecting-local_type-given, selecting-select_code-given,
     selecting-value_in-given, words-apart_all-given, words-fill_code-given, words-flush_code-given,
-    words-home_access-given, words-indexed_below-given, words-inside_homes-given, words-misses_all-given, words-valid-given
+    words-home_access-given, words-impl-Frame-f-word_code-given, words-push_all-given,
+    words-indexed_below-given, words-inside_homes-given, words-misses_all-given, words-valid-given
 from Rattle.wasm32.specs.Closing use all_inside, ends_from
 from Rattle.wasm32.specs.Emitted use Names, function_type_of, token_of, tokens, value_ty_of
 from Rattle.wasm32.specs.Encoded use
     Fits, HasHoles, NamesType, TypesFit, bytes_in, bytes_of, filled, index_in, names_in
 from Rattle.wasm32.specs.Groups use IsGrouped
-from Rattle.wasm32.specs.Held use width_of, word_of
+from Rattle.wasm32.specs.Held use parts_of, width_of, word_of
 from Rattle.wasm32.specs.Holes use InOrder, filled_from
 from Rattle.wasm32.specs.Runs use into
 from Rattle.wasm32.specs.Whole use
@@ -28,6 +29,8 @@ from Rattle.wasm32.specs.Whole use
 from Rattle.wasm32.specs.Reversed use reversed
 from Rattle.wasm32.specs.Same use promoted_of
 use Rattle.wasm32.specs.Selecting as S
+from Rattle.wasm32.specs.Walk use Stands, code, run, steps_of, written_by
+from Rattle.wasm32.types use words-Pushing as Pushing
 use Rattle.wasm_theory.specs.Backend.Words as B
 use Rattle.wasm_theory.specs.Mini.Arithmetic as A
 from RattleLemmas.Quantifiers use All
@@ -36,7 +39,7 @@ use Wasm.Leb as L
 use Wasm.Syntax as W
 from native.Bool use leb
 from native.List use drop, length
-from std.List use [], map, reverse, ◌++◌
+from std.List use [], map, reverse, ◌++◌, ◌∷◌
 from std.Option use some
 from std.Path use ◌≡◌
 
@@ -341,4 +344,27 @@ words-flush_code = record {
   loop-p = λ at. (names : Names)
       → map (token_of names) at.out.old ++ tokens (B.flush_code (map promoted_of at.p-iterator))
         ≡ map (token_of names) at.args.out.old ++ tokens (B.flush_code (map promoted_of at.args.homes.now));
+}
+
+abbrev pub words-push_all {𝓁} : words-push_all-given {𝓁, 0}
+words-push_all = record {
+  loop-it = λ at.
+      at.waiting.old ++ map Pushing.Word at.it-iterator
+      ≡ at.args.waiting.old ++ map Pushing.Word (parts_of at.args.word.now);
+}
+
+-- What is written, and then what waits, is the whole code.
+abbrev pub words-impl-Frame-f-word_code {𝓁} : words-impl-Frame-f-word_code-given {𝓁, 0}
+words-impl-Frame-f-word_code = record {
+  loop-waiting = λ at.
+      (m : Meaning) (names : Names) (frame : B.Frame)
+      → Stands m names at.args.self.now frame
+      → run (steps_of m names frame at.waiting)
+          (record {
+            written = written_by names at.out.old;
+            starts = reversed at.starts;
+            arms = map (written_by names) (reversed at.arms);
+          })
+        ≡ run [ code (B.word_code frame (word_of m at.args.word.now)) ]
+            (record { written = written_by names at.args.out.old; starts = []; arms = [] });
 }

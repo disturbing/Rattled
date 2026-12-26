@@ -157,13 +157,13 @@ unfolding B.indexed_below
 words-indexed_below-returns-then-count-index known = grind usual
 
 -- Only an address below the frame pointer may be in a local.
-access_below : (homes : List B.Promoted) (depth : ℕ) (w : _)
+pub access_below : (homes : List B.Promoted) (depth : ℕ) (w : _)
     → B.access homes (M.below depth) w ≡ B.home_access homes depth w
 unfolding B.home_access
 access_below [] _ _ = refl
 access_below (_ ∷ _) _ _ = refl
 
-access_else : (m : Meaning) (homes : List B.Promoted) (a : Word) (w : _)
+pub access_else : (m : Meaning) (homes : List B.Promoted) (a : Word) (w : _)
     → ((depth : ℕ) → ¬ (a ≡ held.below depth))
     → B.access homes (word_of m a) w ≡ B.in_memory
 access_else m [] a w _ = refl

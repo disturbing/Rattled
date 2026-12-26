@@ -1,0 +1,157 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The steps of a word or a command that has parts do what its code says.
+
+from Prim.Native.Nat use min, suc, zero, ℕ
+from Rattle.layout.specs.Handles use Meaning
+from Rattle.wasm32.crate.proofs.Emitting use tokens-then
+from Rattle.wasm32.specs.Emitted use Names, Token, ends, otherwise, tokens
+from Rattle.wasm32.specs.Held use Word
+from Rattle.wasm32.specs.Pushed use SameCode
+from Rattle.wasm32.specs.Reversed use reversed
+from Rattle.wasm32.specs.Walk use
+    State, Step, code, end_arms, first_arm, if_test, run, second_arm, step_of, steps_of, written_by
+from Rattle.wasm32.types use syntax-Instr as Instr, words-Pushing as Pushing
+use Rattle.wasm_theory.specs.Backend.Words as B
+from Rattle.wasm_theory.specs.Backend.Words use ◌>>◌
+from RattleLanguage.Options use bind
+use Wasm.Syntax as W
+from Wasm.Syntax use done, ◌then◌, ◌⨾◌
+from native.List use drop, length, take
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Option use Option, map as option_map, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Two pieces, one after the other.
+pub run_then : (a b : Option W.Code) (later : List Step) (now : State)
+    → run (code (a >> b) ∷ later) now ≡ run (code a ∷ code b ∷ later) now
+run_then (some a) (some b) later now =
+    ap (λ it. run later (record now { written = it }))
+      (ap (λ it. now.written ++ it) (tokens-then a b) ∙ sym (append_assoc now.written (tokens a) (tokens b)))
+run_then (some _) none _ _ = refl
+run_then none (some _) _ _ = refl
+run_then none none _ _ = refl
+
+pub next_two : (a b c : Option W.Code) (later : List Step) (now : State)
+    → run (code (a >> b >> c) ∷ later) now ≡ run (code a ∷ code b ∷ code c ∷ later) now
+next_two none b c later now = run_then none (b >> c) later now
+next_two (some a) b c later now =
+    run_then (some a) (b >> c) later now
+    ∙ run_then b c later (record now { written = now.written ++ tokens a })
+
+pub next_three : (a b c d : Option W.Code) (later : List Step) (now : State)
+    → run (code (a >> b >> c >> d) ∷ later) now ≡ run (code a ∷ code b ∷ code c ∷ code d ∷ later) now
+next_three none b c d later now = run_then none (b >> c >> d) later now
+next_three (some a) b c d later now =
+    run_then (some a) (b >> c >> d) later now
+    ∙ next_two b c d later (record now { written = now.written ++ tokens a })
+
+pub next_four : (a b c d e : Option W.Code) (later : List Step) (now : State)
+    → run (code (a >> b >> c >> d >> e) ∷ later) now
+      ≡ run (code a ∷ code b ∷ code c ∷ code d ∷ code e ∷ later) now
+next_four none b c d e later now = run_then none (b >> c >> d >> e) later now
+next_four (some a) b c d e later now =
+    run_then (some a) (b >> c >> d >> e) later now
+    ∙ next_three b c d e later (record now { written = now.written ++ tokens a })
+
+take_all : {A : Type 0} (a b : List A) → take (length a) (a ++ b) ≡ a
+take_all [] [] = refl
+take_all [] (_ ∷ _) = refl
+take_all (x ∷ a) b = ap (λ it. x ∷ it) (take_all a b)
+
+drop_all : {A : Type 0} (a b : List A) → drop (length a) (a ++ b) ≡ b
+drop_all [] b = refl
+drop_all (x ∷ a) b = drop_all a b
+
+mod _ {A : Type 0} where
+  reversed_push : (rest : List A) (a : A) → reversed (rest ++ [ a ]) ≡ a ∷ reversed rest
+  reversed_push [] _ = refl
+  reversed_push (first ∷ rest) a = ap (λ it. it ++ [ first ]) (reversed_push rest a)
+
+  -- What is on a stack's top.
+  pub top_is : {old new : List A} {a : A} → old ≡ new ++ [ a ] → reversed old ≡ a ∷ reversed new
+  top_is {new = new} {a = a} is = ap reversed is ∙ reversed_push new a
+
+pub steps_push : (m : Meaning) (names : Names) (frame : B.Frame) (rest : List (Pushing Word)) (a : Pushing Word)
+    → steps_of m names frame (rest ++ [ a ]) ≡ step_of m names frame a ∷ steps_of m names frame rest
+steps_push m names frame [] _ = refl
+steps_push m names frame (first ∷ rest) a =
+    ap (λ it. it ++ [ step_of m names frame first ]) (steps_push m names frame rest a)
+
+pub steps_join : (m : Meaning) (names : Names) (frame : B.Frame) (rest more : List (Pushing Word))
+    → steps_of m names frame (rest ++ more) ≡ steps_of m names frame more ++ steps_of m names frame rest
+steps_join m names frame [] more = sym (append-nil (steps_of m names frame more))
+steps_join m names frame (first ∷ rest) more =
+    ap (λ it. it ++ [ step_of m names frame first ]) (steps_join m names frame rest more)
+    ∙ append_assoc (steps_of m names frame more) (steps_of m names frame rest) [ step_of m names frame first ]
+
+pub taken : {A B : Type 0} (f : A → B) (n : ℕ) (all : List A) → map f (take n all) ≡ take n (map f all)
+taken f zero _ = refl
+taken f (suc _) [] = refl
+taken f (suc n) (first ∷ rest) = ap (λ it. f first ∷ it) (taken f n rest)
+
+pub dropped_of : {A B : Type 0} (f : A → B) (n : ℕ) (all : List A) → map f (drop n all) ≡ drop n (map f all)
+dropped_of f zero _ = refl
+dropped_of f (suc _) [] = refl
+dropped_of f (suc n) (_ ∷ rest) = dropped_of f n rest
+
+-- A cut at the end cuts nothing off, as one further on does.
+pub cut_at : {A : Type 0} (start : ℕ) (all : List A)
+    → (take (min start (length all)) all ≡ take start all) × (drop (min start (length all)) all ≡ drop start all)
+cut_at zero all =
+    let none : min 0 (length all) ≡ 0 = omega in (rw none refl, rw none refl)
+cut_at (suc start) [] =
+    let none : min (suc start) 0 ≡ 0 = omega in (rw none refl, rw none refl)
+cut_at (suc start) (first ∷ rest) =
+    let (one, other) = cut_at start rest in
+    let less : min (suc start) (suc (length rest)) ≡ suc (min start (length rest)) = omega in
+    (rw less (ap (λ it. first ∷ it) one), rw less other)
+
+abbrev pub either_way : W.FunctionType → (test on_true on_false : W.Code) → W.Code
+either_way ty test on_true on_false = test then (W.eqz W.i64 ⨾ (W.if ty on_false on_true ⨾ done))
+
+shape : (old t a b : List Token) (ty : W.FunctionType)
+    → (((old ++ t) ++ if_test ty) ++ b) ++ (otherwise ∷ (a ++ [ ends ]))
+      ≡ old ++ (t ++ (if_test ty ++ (b ++ (otherwise ∷ (a ++ [ ends ])))))
+shape old t a b ty =
+    rw (append_assoc ((old ++ t) ++ if_test ty) b (otherwise ∷ (a ++ [ ends ])),
+        append_assoc (old ++ t) (if_test ty) (b ++ (otherwise ∷ (a ++ [ ends ]))),
+        append_assoc old t (if_test ty ++ (b ++ (otherwise ∷ (a ++ [ ends ]))))) refl
+
+if_tokens : (ty : W.FunctionType) (t a b : W.Code)
+    → tokens (either_way ty t a b)
+      ≡ tokens t ++ (if_test ty ++ (tokens b ++ (otherwise ∷ (tokens a ++ [ ends ]))))
+if_tokens ty t a b =
+    tokens-then t (W.eqz W.i64 ⨾ (W.if ty b a ⨾ done))
+    ∙ grind (append-nil, append_assoc)
+
+-- An `if`, whose arms are written in the other order.
+pub run_if : (ty : W.FunctionType) (t a b : Option W.Code) (later : List Step) (now : State)
+    → run (code (bind t λ t. bind a λ a. bind b λ b. some (either_way ty t a b)) ∷ later) now
+      ≡ run (code t ∷ first_arm ∷ code a ∷ second_arm ty ∷ code b ∷ end_arms ∷ later) now
+run_if ty (some t) (some a) (some b) later now =
+    let begun = now.written ++ tokens t in
+    rw (take_all begun (tokens a), drop_all begun (tokens a))
+      (ap (λ it. run later (record now { written = it }))
+        (ap (λ it. now.written ++ it) (if_tokens ty t a b)
+          ∙ sym (shape now.written (tokens t) (tokens a) (tokens b) ty)))
+run_if ty (some _) (some _) none _ _ = refl
+run_if ty (some _) none (some _) _ _ = refl
+run_if ty (some _) none none _ _ = refl
+run_if ty none _ _ _ _ = refl
+
+-- ---- What the end of a walk says
+
+pub ends_with : (names : Names) (before after : List Instr) (whole : Option W.Code) {A : Type 0} (it : A)
+    → run [ code whole ] (record { written = written_by names before; starts = []; arms = [] })
+      ≡ some (written_by names after)
+    → SameCode names (some it) before after whole
+ends_with names before after (some whole) it is = grind is
+ends_with names before after none it is = absurd (cc is)
+
+pub ends_without : {A : Type 0} (names : Names) (before after : List Instr) (whole : Option W.Code)
+    → run [ code whole ] (record { written = written_by names before; starts = []; arms = [] }) ≡ none
+    → SameCode {A = A} names none before after whole
+ends_without names before after (some whole) is = absurd (cc is)
+ends_without names before after none is = tt

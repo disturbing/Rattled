@@ -11,6 +11,7 @@ pub mod Closing
 pub mod Flat
 pub mod Joining
 pub mod Emitting
+pub mod Walking
 pub mod Same
 pub mod Selects
 pub mod Listing

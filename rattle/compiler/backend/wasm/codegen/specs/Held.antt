@@ -16,7 +16,8 @@ use Rattle.wasm_theory.specs.Mini.Numbers as N
 use Rattle.wasm_theory.specs.Mini.Words as M
 from RattleLanguage.Value use Callee as TheCallee
 from std.Bool use Bool, false, true
-from std.List use map
+from RattleOwnership.References use RefValue
+from std.List use List, [], map, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 
 pub data Word : Type 0 where
@@ -44,6 +45,19 @@ fields (choose test a b) = inr (inr (inr (inr (inr (inr (inr (inr (inl (test, (a
 fields (long_quotient h a b c d) = inr (inr (inr (inr (inr (inr (inr (inr (inr (inl (h, (a, (b, (c, (d, tt))))))))))))))
 fields (long_remainder h a b c d) = inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl (h, (a, (b, (c, (d, tt)))))))))))))))
 fields (compare_bytes a b c) = inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl (a, (b, (c, tt))))))))))))))
+
+-- What a word is made of, the first of them last.
+abbrev pub parts_of : Word → List (RefValue Word)
+parts_of (load _ a) = [ record { now = a } ]
+parts_of (unary _ a) = [ record { now = a } ]
+parts_of (binary _ a b) = [ record { now = b }, record { now = a } ]
+parts_of (choose a b c) = [ record { now = c }, record { now = b }, record { now = a } ]
+parts_of (compare_bytes a b c) = [ record { now = c }, record { now = b }, record { now = a } ]
+parts_of (long_quotient _ a b c d) =
+    [ record { now = d }, record { now = c }, record { now = b }, record { now = a } ]
+parts_of (long_remainder _ a b c d) =
+    [ record { now = d }, record { now = c }, record { now = b }, record { now = a } ]
+parts_of _ = []
 
 abbrev pub width_of : Width → A.Width
 width_of Width.Bits8 = A.Bits8

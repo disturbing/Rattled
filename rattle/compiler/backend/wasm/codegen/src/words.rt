@@ -7,14 +7,20 @@
 //! Each function appends to `out`, and gives `None` where that one has no code. Then `out` may have a part
 //! of it, which the caller drops.
 
+ghost { from Prim.Native.Nat use ℕ };
 ghost { from Rattle.layout.specs.Handles use Meaning };
-ghost { from Rattle.wasm32.specs.Emitted use Names, comparison_of, function_type_of, single, token_of };
-ghost { from Rattle.wasm32.specs.Held use half_of, unary_of, width_of, word_of };
+ghost { from Rattle.wasm32.specs.Emitted use Names, Token, comparison_of, function_type_of, single, token_of };
+ghost { from Rattle.wasm32.specs.Held use binary_of, half_of, item_of, parts_of, unary_of, width_of, word_of };
 ghost { from Rattle.wasm32.specs.Pushed use Emits, SameCode, access_of, framed_address };
 ghost { from Rattle.wasm32.specs.Same use promoted_of };
+ghost { from Rattle.wasm32.specs.Walk use GoesOn, Stands, code, run, steps_of, written_by };
+ghost { from Rattle.wasm32.types use words-Pushing as PushingOf };
 ghost { use Rattle.wasm_theory.specs.Backend.Words as B };
+ghost { use Rattle.wasm_theory.specs.Mini.Words as M };
 ghost { use Wasm.Syntax as W };
-ghost { from std.List use map };
+ghost { from RattleLemmas.Options use IsSomeAnd };
+ghost { from native.List use drop, take };
+ghost { from std.List use List, map, ◌++◌, ◌∷◌ };
 
 use crate::helpers::{COMPARE_BYTES_FUNCTION, LONG_DIVISION_FUNCTION, MULTIPLY_HIGH_FUNCTION};
 use crate::mini::objects::width_for;
@@ -147,7 +153,13 @@ fn test_code(out: &mut Code, c: Comparison)
 }
 
 /// With both operands on the stack.
-fn binary_code(out: &mut Code, op: Binary) {
+fn binary_code(out: &mut Code, op: Binary)
+    ensures {
+        (names : Names)
+        → names.own 6 ≡ 6
+        → IsSomeAnd (B.binary_code (binary_of op)) (Emits names out.old out.new)
+    }
+{
     let own = match op {
         Binary::Add => BinaryOp::Add,
         Binary::Subtract => BinaryOp::Sub,
@@ -494,7 +506,9 @@ fn fits_in(w: Width, word: &Word) -> bool {
 }
 
 /// Takes the code from here on.
-pub fn cut(out: &mut Code, start: usize) -> Code {
+pub fn cut(out: &mut Code, start: usize) -> Code
+    ensures { (out.new ≡ take start out.old) × (result ≡ drop start out.old) }
+{
     out.split_off(start.min(out.len()))
 }
 
@@ -514,7 +528,11 @@ enum Pushing<'w> {
 }
 
 /// The same for the parts of a word.
-fn push_all<'w>(word: &'w Word, waiting: &mut Vec<Pushing<'w>>) {
+fn push_all<'w>(word: &'w Word, waiting: &mut Vec<Pushing<'w>>)
+    ensures {
+        waiting.new ≡ waiting.old ++ map PushingOf.Word (parts_of word.now)
+    }
+{
     let mut parts = Vec::new();
     word.push_parts(&mut parts);
     for it in parts {
@@ -537,7 +555,13 @@ impl<'f> Frame<'f> {
     }
 
     /// The item's address, which stays open. `item_address` has noted the item.
-    fn address_of(&self, out: &mut Code, item: &Item) {
+    fn address_of(&self, out: &mut Code, item: &Item)
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            → Stands m names self.now frame
+            → Emits names out.old out.new (B.number_code (B.address_for frame (item_of m item.now)))
+        }
+    {
         match self.places.find(item) {
             Some(number) => out.push(Instr::Address(number)),
             None => number_code(out, 0),
@@ -545,7 +569,13 @@ impl<'f> Frame<'f> {
     }
 
     /// Of the bytes `depth` below the frame pointer.
-    pub fn load_below(&self, out: &mut Code, depth: u64, w: Width) -> Option<()> {
+    pub fn load_below(&self, out: &mut Code, depth: u64, w: Width) -> Option<()>
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            → Stands m names self.now frame
+            → SameCode names result out.old out.new (B.word_code frame (M.load (width_of w) (M.below depth)))
+        }
+    {
         match home_access(self.promoted, depth, w) {
             Access::InLocal(index, float) => {
                 out.push(Instr::LocalGet(index));
@@ -566,7 +596,13 @@ impl<'f> Frame<'f> {
     }
 
     /// Code that pushes the word.
-    pub fn word_code(&self, out: &mut Code, word: &Word) -> Option<()> {
+    pub fn word_code(&self, out: &mut Code, word: &Word) -> Option<()>
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            → Stands m names self.now frame
+            → SameCode names result out.old out.new (B.word_code frame (word_of m word.now))
+        }
+    {
         let (mut waiting, mut starts, mut arms) = (vec![Pushing::Word(word)], Vec::new(), Vec::new());
         while let Some(next) = waiting.pop() {
             match next {
@@ -602,7 +638,18 @@ impl<'f> Frame<'f> {
     }
 
     /// The code of a word with no parts. Else what is to do for its parts, and then with them on the stack.
-    fn push_word<'w>(&self, out: &mut Code, word: &'w Word, waiting: &mut Vec<Pushing<'w>>) -> Option<()> {
+    fn push_word<'w>(&self, out: &mut Code, word: &'w Word, waiting: &mut Vec<Pushing<'w>>) -> Option<()>
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            (starts : List ℕ) (arms : List (List Token))
+            → Stands m names self.now frame
+            → GoesOn result
+                (run (code (B.word_code frame (word_of m word.now)) ∷ steps_of m names frame waiting.old)
+                  (record { written = written_by names out.old; starts = starts; arms = arms }))
+                (run (steps_of m names frame waiting.new)
+                  (record { written = written_by names out.new; starts = starts; arms = arms }))
+        }
+    {
         match word {
             Word::Number(n) => number_code(out, *n),
             Word::Below(offset) => below_code(out, *offset),
@@ -667,14 +714,27 @@ impl<'f> Frame<'f> {
         Some(())
     }
 
-    pub fn address_code(&self, out: &mut Code, a: &Word) -> Option<()> {
+    pub fn address_code(&self, out: &mut Code, a: &Word) -> Option<()>
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            → Stands m names self.now frame
+            → SameCode names result out.old out.new (B.address_code frame (word_of m a.now))
+        }
+    {
         self.word_code(out, a)?;
         out.push(AS_ADDRESS);
         Some(())
     }
 
     /// The address, where the access needs one.
-    fn under_code(&self, out: &mut Code, address: &Word, to: Access) -> Option<()> {
+    fn under_code(&self, out: &mut Code, address: &Word, to: Access) -> Option<()>
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            → Stands m names self.now frame
+            → SameCode names result out.old out.new
+                (B.under_code (B.address_code frame (word_of m address.now)) (access_of to))
+        }
+    {
         match to {
             Access::InMemory => self.address_code(out, address),
             _ => Some(()),
