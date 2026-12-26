@@ -1,0 +1,549 @@
+# Builds, packs and tests the release for x86-64 Windows on GitHub's own runners, from a commit whose every test has passed.
+# Started by hand. It publishes nothing: a person takes the artifact `windows-release`, which has the archive, install.ps1 and
+# SHA256SUMS. For a release with other systems, put the archive beside theirs and run `package.py finish` on the folder.
+#
+#   tested    release-check.yml: every test passed at this commit. It hands on the Linux compiler that passed
+#   prepare   ubuntu-latest    what the DLL is made from, and what the Linux compiler makes of the tests
+#   host-dll  windows-latest   rattle_host.dll, the compiler's Rust half, with MSVC (bootstrap/image/windows/build.ps1)
+#   pack      ubuntu-latest    rattle.exe (bootstrap/windows.sh) and the notices, packed twice
+#   test      windows-latest   a machine that never had the build installs the archive with install.ps1 and uses it. The tests of
+#                              tests/windows run there too, with the installed compiler
+#
+# No theorem covers a Windows program, so none covers rattle.exe or what it builds for Windows.
+#
+# The commit may be older than this workflow: what NEWER lists and the commit lacks comes from this workflow's own commit.
+# That is only the installer, a text for the notices, and tests. All else in the archive is the commit's.
+#
+# It follows the rules at the top of ci.yml: contents: read, actions pinned to full SHAs, no persisted credentials, no cache
+# kept or shared.
+
+name: release-windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The commit of the release, its whole SHA
+        type: string
+        required: true
+      release_check:
+        description: The number of a run of release-check.yml that passed at this commit. Without it, the check runs again
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  NEWER: |
+    rattle/bootstrap/release/install.ps1
+    rattle/bootstrap/release/notices-windows.md
+    rattle/bootstrap/release/test_install.ps1
+    rattle/bootstrap/release/test_release.ps1
+    rattle/bootstrap/release/wasm_reference.sh
+    rattle/tests/windows/first_run
+
+concurrency:
+  group: release-windows-${{ inputs.commit }}
+  cancel-in-progress: true
+
+jobs:
+  tested:
+    if: inputs.release_check == ''
+    uses: ./.github/workflows/release-check.yml
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    with:
+      commit: ${{ inputs.commit }}
+
+  prepare:
+    name: prepare
+    needs: tested
+    if: ${{ !cancelled() && (needs.tested.result == 'success' || inputs.release_check != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read # for the artifact of the run that `release_check` names
+    steps:
+      - name: Isolate AnTT and Bazel caches
+        run: |
+          set -euo pipefail
+          test -n "${RUNNER_TEMP}"
+          JOB_CACHE_ROOT="${RUNNER_TEMP}/d-rattle/${GITHUB_RUN_ID}/${GITHUB_JOB}"
+          mkdir -p "${JOB_CACHE_ROOT}/antt" "${JOB_CACHE_ROOT}/xdg"
+          {
+            echo "ANTT_CACHE_DIR=${JOB_CACHE_ROOT}/antt"
+            echo "XDG_CACHE_HOME=${JOB_CACHE_ROOT}/xdg"
+          } >> "$GITHUB_ENV"
+
+      # The run's own fields name only the commit that main had then. Its last job says which commit it checked, once all has passed.
+      - name: Did that run of release-check.yml pass, and at this commit?
+        if: inputs.release_check != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ inputs.commit }}
+          RUN: ${{ inputs.release_check }}
+        run: |
+          set -euo pipefail
+          [[ $COMMIT =~ ^[0-9a-f]{40}$ && $RUN =~ ^[0-9]+$ ]]
+          found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" \
+            --jq '"\(.path) \(.head_branch) \(.head_repository.full_name) \(.conclusion)"')
+          echo "$found"
+          [ "$found" = ".github/workflows/release-check.yml main $GITHUB_REPOSITORY success" ]
+          job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs" \
+            --jq '.jobs[] | select(.name == "may-be-published" and .conclusion == "success") | .id')
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" > "$RUNNER_TEMP/log"
+          grep --extended-regexp "^[^ ]+ A full build and every test and proof passed at $COMMIT," "$RUNNER_TEMP/log"
+
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.commit }}
+
+      - name: Take the installer and the tests from this workflow's own commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.workflow_sha }}
+          path: scripts
+          sparse-checkout: ${{ env.NEWER }}
+          sparse-checkout-cone-mode: false
+
+      # Untracked, so package.py still sees the commit's own tree. A file that the commit has stays as it is there.
+      - name: Add those that the release's commit doesn't have
+        shell: bash
+        run: |
+          set -euo pipefail
+          for it in $NEWER; do
+            [ ! -e "$it" ] || continue
+            mkdir -p "$(dirname "$it")"
+            cp -r "scripts/$it" "$it"
+            echo "$it is from ${GITHUB_WORKFLOW_SHA:0:9}" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          rm -rf scripts
+          git diff --exit-code
+
+      - name: Make room for steps that need more memory than the machine has
+        run: |
+          set -euo pipefail
+          sudo fallocate -l 24G /swap-for-rattle
+          sudo chmod 600 /swap-for-rattle
+          sudo mkswap /swap-for-rattle
+          sudo swapon /swap-for-rattle
+
+      - name: Take the compiler that passed
+        if: inputs.release_check == ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tested-compiler
+          path: tested
+
+      - name: Take the compiler that passed in that run
+        if: inputs.release_check != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tested-compiler
+          run-id: ${{ inputs.release_check }}
+          github-token: ${{ github.token }}
+          path: tested
+
+      # What build-rattle.sh leaves for windows.sh, without the build. Only the last lines tell that the compiler is this tree's.
+      - name: Unpack it, and write the generated sources
+        run: |
+          set -euo pipefail
+          mkdir -p rattle/build
+          tar -xf tested/tested-compiler.tar -C rattle/build
+          rm -r tested
+          (cd antt && rustup target add x86_64-unknown-linux-musl)
+          cd rattle
+          source bootstrap/steps.sh
+          # shellcheck disable=SC2154  # cargo.sh sets it.
+          build_antt "${fast_antt[@]}"
+          generate_sources
+          hash=$(grep -oE '[0-9a-f]{16}' build/compiler/cli/source-hash/src/lib.rt)
+          grep --quiet --text --fixed-strings "$hash" build/rattle
+          echo "The compiler has this tree's source hash, $hash" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Write the DLL's source
+        run: |
+          set -euo pipefail
+          mkdir -p out/host
+          rattle/bootstrap/image/windows/write-shims.sh rattle/build/rattle out/shims
+          cp out/shims/antt.shims out/host/
+
+      - name: Write what the Linux compiler makes of the tests
+        run: |
+          set -euo pipefail
+          rattle/tests/windows/compiler/reference.sh out/reference
+          crates=() below=''
+          for crate in core os access heap global alloc std; do
+            crates+=("$crate=$PWD/rattle/library/$crate/src/lib.rt$below")
+            below+=",$crate"
+          done
+          rattle/build/rattle build --unproved --target x86_64-linux --library-crates core,os,access,heap,global,alloc,std \
+            --crate-name watch --output out/watch "${crates[@]}" "watch=$PWD/rattle/tests/windows/first_run/watch.rt$below"
+          mkdir out/files
+          (cd out/files && ../watch) | tee out/reference/watch.txt
+          tar --create --gzip --file out/reference.tar.gz --directory out reference
+
+      - name: Pack what job pack needs
+        run: >-
+          tar --create --gzip --file out/build.tar.gz --directory rattle/build
+          rattle call-table compiler cargo/release/antt
+
+      - name: Hand the DLL's source to job host-dll
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-host-source
+          path: out/host
+          if-no-files-found: error
+          retention-days: 5
+          overwrite: true
+
+      - name: Hand the compiler to job pack
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-build
+          path: out/build.tar.gz
+          if-no-files-found: error
+          retention-days: 5
+          overwrite: true
+
+      - name: Hand the reference to job test
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-reference
+          path: out/reference.tar.gz
+          if-no-files-found: error
+          retention-days: 5
+          overwrite: true
+
+      - name: Discard job caches
+        if: always()
+        run: rm -rf "${RUNNER_TEMP}/d-rattle/${GITHUB_RUN_ID}/${GITHUB_JOB}"
+
+  host-dll:
+    name: host-dll
+    needs: prepare
+    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
+    runs-on: windows-latest
+    # Fat LTO over all of AnTT, which took 25 minutes.
+    timeout-minutes: 180
+    steps:
+      # antt/ is a tree of symlinks, and its sources are hashed, so no line ending may change.
+      - name: Check out symlinks and line endings as they are
+        run: |
+          git config --global core.symlinks true
+          git config --global core.autocrlf false
+
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.commit }}
+
+      - name: Take the installer and the tests from this workflow's own commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.workflow_sha }}
+          path: scripts
+          sparse-checkout: ${{ env.NEWER }}
+          sparse-checkout-cone-mode: false
+
+      # Untracked, so package.py still sees the commit's own tree. A file that the commit has stays as it is there.
+      - name: Add those that the release's commit doesn't have
+        shell: bash
+        run: |
+          set -euo pipefail
+          for it in $NEWER; do
+            [ ! -e "$it" ] || continue
+            mkdir -p "$(dirname "$it")"
+            cp -r "scripts/$it" "$it"
+            echo "$it is from ${GITHUB_WORKFLOW_SHA:0:9}" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          rm -rf scripts
+          git diff --exit-code
+
+      # Now, and not after the build.
+      - name: Every PowerShell script parses
+        shell: powershell
+        run: |
+          $bad = 0
+          # install.ps1 doesn't parse before package.py fills it in. test_install.ps1 runs it filled in.
+          Get-ChildItem rattle -Recurse -Filter *.ps1 | Where-Object Name -ne 'install.ps1' | ForEach-Object {
+            $tokens = $null; $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors)
+            foreach ($e in $errors) { Write-Host "$($_.FullName): $e"; $bad++ }
+          }
+          exit [Math]::Min($bad, 1)
+
+      - name: Take the DLL's source
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-host-source
+          path: host-source
+
+      # It ends with test-host.ps1, which loads the DLL and calls it. windows.sh checks that the DLL has all that rattle.exe imports.
+      - name: Build rattle_host.dll and test it
+        shell: cmd
+        run: >-
+          powershell -NoProfile -ExecutionPolicy Bypass -File rattle\bootstrap\image\windows\build.ps1
+          -Shims host-source\antt.shims -Work "%RUNNER_TEMP%\host"
+
+      - name: Hand the DLL to job pack
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-host-dll
+          path: ${{ runner.temp }}/host/rattle_host.dll
+          if-no-files-found: error
+          retention-days: 5
+          overwrite: true
+
+  pack:
+    name: pack
+    needs: host-dll
+    if: ${{ !cancelled() && needs.host-dll.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.commit }}
+
+      - name: Take the installer and the tests from this workflow's own commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.workflow_sha }}
+          path: scripts
+          sparse-checkout: ${{ env.NEWER }}
+          sparse-checkout-cone-mode: false
+
+      # Untracked, so package.py still sees the commit's own tree. A file that the commit has stays as it is there.
+      - name: Add those that the release's commit doesn't have
+        shell: bash
+        run: |
+          set -euo pipefail
+          for it in $NEWER; do
+            [ ! -e "$it" ] || continue
+            mkdir -p "$(dirname "$it")"
+            cp -r "scripts/$it" "$it"
+            echo "$it is from ${GITHUB_WORKFLOW_SHA:0:9}" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          rm -rf scripts
+          git diff --exit-code
+
+      - name: Make room for steps that need more memory than the machine has
+        run: |
+          set -euo pipefail
+          sudo fallocate -l 24G /swap-for-rattle
+          sudo chmod 600 /swap-for-rattle
+          sudo mkswap /swap-for-rattle
+          sudo swapon /swap-for-rattle
+
+      # First, since it takes the least time and depends on what the crates' authors wrote.
+      - name: Collect the notices of what is in rattle.exe and the DLL
+        run: |
+          set -euo pipefail
+          (cd antt && rustup target add x86_64-pc-windows-msvc)
+          python3 -B rattle/bootstrap/release/package.py notices --system x86_64-windows "$RUNNER_TEMP/notices"
+
+      - name: Take the compiler
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-build
+          path: in
+
+      - name: Take the DLL
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-host-dll
+          path: in
+
+      - name: Build rattle.exe
+        run: |
+          set -euo pipefail
+          mkdir -p rattle/build
+          tar --extract --gzip --file in/build.tar.gz --directory rattle/build
+          OUT=windows rattle/bootstrap/windows.sh in/rattle_host.dll
+
+      - name: Pack it twice
+        run: |
+          set -euo pipefail
+          for folder in dist again; do
+            python3 -B rattle/bootstrap/release/package.py pack --system x86_64-windows --compiler windows/rattle.exe \
+              --library-compiler rattle/build/rattle --notices "$RUNNER_TEMP/notices" "$folder"
+          done
+          cmp dist/*.zip again/*.zip
+          python3 -B rattle/bootstrap/release/package.py finish dist
+          { echo 'Packed, not published:'; echo '```'; cat dist/SHA256SUMS; ls -l dist; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: See what is in it, and make the test's modules with the Linux compiler
+        run: |
+          set -euo pipefail
+          unzip -q dist/*.zip -d unpacked
+          folder=$(echo unpacked/rattle-*)
+          for it in bin/rattle.exe bin/rattle_host.dll library/std/src/lib.rt logic.hashes wasm/run.mjs LICENSE NOTICE \
+            notices/README.md notices/toolchain/COPYRIGHT-library.html \
+            lib/{x86_64-windows,x86_64-linux,aarch64-linux,arm64-macos,wasm32,wasm32-library}/std.rti; do
+            [ -s "$folder/$it" ] || { echo "::error::The archive has no $it"; exit 1; }
+          done
+          # Windows' older functions take paths of at most 259 characters. A user's folder and the installer's own take up to 70.
+          longest=$(find unpacked -type f -printf '%P\n' | awk 'length > n { n = length } END { print n }')
+          echo "The longest path has $longest characters"
+          [ "$longest" -lt 180 ]
+          newest=$(find "$RUNNER_TOOL_CACHE/node" -path '*/bin/node' | sort -V | tail -1)
+          [ -z "$newest" ] || export PATH="${newest%/node}:$PATH"
+          node --version
+          rattle/bootstrap/release/wasm_reference.sh rattle/build/rattle "$folder" wasm-reference
+
+      - name: Hand on the archive, the installer and the checksums
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-release
+          path: dist
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
+      - name: Hand the modules to job test
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-wasm-reference
+          path: wasm-reference
+          if-no-files-found: error
+          retention-days: 5
+          overwrite: true
+
+  test:
+    name: test
+    needs: pack
+    if: ${{ !cancelled() && needs.pack.result == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out line endings as they are
+        run: git config --global core.autocrlf false
+
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.commit }}
+
+      - name: Take the installer and the tests from this workflow's own commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.workflow_sha }}
+          path: scripts
+          sparse-checkout: ${{ env.NEWER }}
+          sparse-checkout-cone-mode: false
+
+      # Untracked, so package.py still sees the commit's own tree. A file that the commit has stays as it is there.
+      - name: Add those that the release's commit doesn't have
+        shell: bash
+        run: |
+          set -euo pipefail
+          for it in $NEWER; do
+            [ ! -e "$it" ] || continue
+            mkdir -p "$(dirname "$it")"
+            cp -r "scripts/$it" "$it"
+            echo "$it is from ${GITHUB_WORKFLOW_SHA:0:9}" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          rm -rf scripts
+          git diff --exit-code
+
+      - name: Take the release
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-release
+          path: dist
+
+      - name: Take the reference
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-reference
+          path: in
+
+      - name: Take the modules
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-wasm-reference
+          path: wasm-reference
+
+      # Windows has its own tar, which knows drive letters. Git's doesn't.
+      - name: Unpack the reference
+        shell: cmd
+        run: '"%SystemRoot%\System32\tar.exe" -xzf in\reference.tar.gz'
+
+      - name: The installer's own tests, in Windows PowerShell 5.1
+        if: ${{ !cancelled() }}
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File rattle\bootstrap\release\test_install.ps1
+
+      - name: The installer's own tests, in PowerShell 7
+        if: ${{ !cancelled() }}
+        shell: cmd
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File rattle\bootstrap\release\test_install.ps1
+
+      - name: Install the archive and use it
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          # WebAssembly needs a recent Node, which the runner keeps beside its default one.
+          $node = Get-ChildItem "$env:RUNNER_TOOL_CACHE\node\*\x64\node.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          & $node.FullName --version
+          $windows = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+          "On $((Get-CimInstance Win32_OperatingSystem).Caption), build $($windows.CurrentBuild).$($windows.UBR)" | Tee-Object system.txt
+          powershell -NoProfile -ExecutionPolicy Bypass -File rattle\bootstrap\release\test_release.ps1 -Dist dist -Reference wasm-reference -Work "$env:RUNNER_TEMP\release" -Node $node.FullName | Tee-Object test.log
+          $status = $LASTEXITCODE
+          Get-Content system.txt | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          '```' | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          Select-String '^(ok|FAILED|\d+ failed)' test.log | ForEach-Object Line | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          '```' | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          exit $status
+
+      # From here on with the compiler and the library that were just installed: test_release.ps1 has put them into release\build.
+      - name: The programs of tests/windows, files, the console, and the stack of a thread
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File rattle\tests\windows\first_run\first_run.ps1 -Build "$env:RUNNER_TEMP\release\build" -Expected reference\watch.txt -Work "$env:RUNNER_TEMP\first-run" | Tee-Object first_run.log
+          $status = $LASTEXITCODE
+          '```' | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          Get-Content first_run.log | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          '```' | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          exit $status
+
+      # Its steps 4 and 5 prove a true claim and compare the verdict with the Linux compiler's. Step 6 has a false claim refused.
+      - name: rattle.exe against the Linux compiler, with one proof accepted and one refused
+        if: ${{ !cancelled() }}
+        shell: cmd
+        run: >-
+          rattle\tests\windows\compiler\run.cmd -Build "%RUNNER_TEMP%\release\build" -Reference reference -Work "%RUNNER_TEMP%\compiler"
+
+      - name: rattle.exe build
+        if: ${{ !cancelled() }}
+        shell: cmd
+        run: >-
+          rattle\tests\windows\build\run.cmd -Build "%RUNNER_TEMP%\release\build" -Programs reference\progs -Work "%RUNNER_TEMP%\build"
+
+      # The host's own test of the protocol, with the library's sources as they were installed.
+      - name: rattle.exe build --serve
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          $env:PYTHONUTF8 = '1'
+          $folder = (Get-ChildItem "$env:RUNNER_TEMP\release\a home\Rattle" -Directory).FullName
+          $env:RATTLE_LIBRARY = "$folder\library"
+          New-Item -ItemType Directory "$env:RUNNER_TEMP\serve" | Out-Null
+          python rattle\compiler\backend\wasm\tests\serve.py "$folder\bin\rattle.exe" "$env:RUNNER_TEMP\serve"
+          exit $LASTEXITCODE

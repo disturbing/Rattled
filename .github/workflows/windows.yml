@@ -16,6 +16,7 @@ on:
       - rattle/compiler/antt-facade/**
       - rattle/bootstrap/image/**
       - rattle/tests/windows/**
+      - rattle/bootstrap/release/*.ps1
       - .github/workflows/windows.yml
   pull_request:
     paths:
@@ -23,6 +24,7 @@ on:
       - rattle/compiler/antt-facade/**
       - rattle/bootstrap/image/**
       - rattle/tests/windows/**
+      - rattle/bootstrap/release/*.ps1
       - .github/workflows/windows.yml
   workflow_dispatch:
 
@@ -72,7 +74,8 @@ jobs:
         shell: powershell
         run: |
           $bad = 0
-          Get-ChildItem rattle -Recurse -Filter *.ps1 | ForEach-Object {
+          # install.ps1 doesn't parse before package.py fills it in. test_install.ps1 runs it filled in.
+          Get-ChildItem rattle -Recurse -Filter *.ps1 | Where-Object Name -ne 'install.ps1' | ForEach-Object {
             $tokens = $null; $errors = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors)
             foreach ($e in $errors) { Write-Host "$($_.FullName): $e"; $bad++ }
@@ -111,6 +114,26 @@ jobs:
       - name: Discard job caches
         if: always()
         run: rm -rf "${RUNNER_TEMP}/d-rattle/${GITHUB_RUN_ID}/${GITHUB_JOB}"
+
+  # With a stand-in for the archive. release-windows.yml does it again, and installs the real one.
+  installer:
+    name: installer
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Test install.ps1 in Windows PowerShell 5.1
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File rattle\bootstrap\release\test_install.ps1
+
+      - name: Test install.ps1 in PowerShell 7
+        if: ${{ !cancelled() }}
+        shell: cmd
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File rattle\bootstrap\release\test_install.ps1
 
   # The terms, the values, the checker's front and the elaborator, whose memory or files Windows handles in another way.
   # Each has its own job, so that antt-elab's thousands of tests hold up no other.
