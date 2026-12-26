@@ -65,7 +65,8 @@ pub all_bytes : (fuel left : ℕ) → left ≤ fuel → total_of (B.pieces fuel 
 unfolding B.pieces
 all_bytes zero left few = grind few
 all_bytes (suc fuel) left few =
-    grind (few, all_bytes fuel (left - 8), all_bytes fuel (left - 4), all_bytes fuel (left - 2), all_bytes fuel (left - 1))
+    grind (few, all_bytes fuel (left - 8), all_bytes fuel (left - 4), all_bytes fuel (left - 2),
+          all_bytes fuel (left - 1))
 
 -- ---- A pattern that is doubled
 

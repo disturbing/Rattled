@@ -163,4 +163,5 @@ words-pieces-returns known = grind (usual, known.loop-w.invariant, none_left, ap
 pub words-pieces-loop-w-2-preserved : goal.words-pieces-loop-w-2-preserved-goal
 words-pieces-loop-w-2-preserved known =
     let left = known.loop-w-2.left in
-    grind (usual, known.loop-w-2.invariant, map-append piece_of, append_assoc, by_eight left, by_four left, by_two left, by_one left)
+    grind (usual, known.loop-w-2.invariant, map-append piece_of, append_assoc, by_eight left, by_four left,
+          by_two left, by_one left)

@@ -29,7 +29,8 @@ pub words-of_word-returns : goal.words-of_word-returns-goal
 words-of_word-returns known names = grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
 
 pub words-number_code-returns : goal.words-number_code-returns-goal
-words-number_code-returns known names = grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+words-number_code-returns known names = grind (usual, map-append (token_of names), append_assoc, append-nil,
+      tokens-then)
 
 pub words-below_code-returns : goal.words-below_code-returns-goal
 words-below_code-returns known names = grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
@@ -41,7 +42,8 @@ pub words-test_code-returns : goal.words-test_code-returns-goal
 words-test_code-returns known names = grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
 
 pub words-at_most_code-returns : goal.words-at_most_code-returns-goal
-words-at_most_code-returns known names = grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+words-at_most_code-returns known names = grind (usual, map-append (token_of names), append_assoc, append-nil,
+      tokens-then)
 
 pub words-low_part-returns : goal.words-low_part-returns-goal
 words-low_part-returns known names = grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
@@ -185,7 +187,8 @@ words-access-returns known m = elim known.match-address.branch [
   | inl way ↦ grind (usual, access_below (map promoted_of known.args.promoted.now))
   | inr way ↦
       let other : (depth : ℕ) → ¬ (known.args.address.now ≡ held.below depth) = λ depth is. grind (usual, is) in
-      grind (usual, access_else m (map promoted_of known.args.promoted.now) known.args.address.now (width_of known.args.w) other)
+      grind (usual,
+            access_else m (map promoted_of known.args.promoted.now) known.args.address.now (width_of known.args.w) other)
 ]
 
 pub words-fill_code-loop-p-preserved : goal.words-fill_code-loop-p-preserved-goal

@@ -138,7 +138,8 @@ words-cut-returns known = grind (usual, cut_at known.args.start known.args.out.o
 
 pub words-impl-Frame-f-address_code-returns : goal.words-impl-Frame-f-address_code-returns-goal
 words-impl-Frame-f-address_code-returns known m names frame stands =
-    grind (usual, known.word_code.ensures.value m names frame stands, map-append (token_of names), append_assoc, append-nil, tokens-then)
+    grind (usual, known.word_code.ensures.value m names frame stands, map-append (token_of names), append_assoc,
+          append-nil, tokens-then)
 
 pub words-impl-Frame-f-under_code-returns : goal.words-impl-Frame-f-under_code-returns-goal
 words-impl-Frame-f-under_code-returns known m names frame stands = elim known.match-to.branch [
@@ -225,8 +226,10 @@ words-impl-Frame-f-word_code-loop-waiting-preserved known m names frame stands =
       | inr (inr (inl way)) ↦ grind (usual, so_far, way.unary_code.ensures.value names)
       | inr (inr (inr (inl way))) ↦ grind (usual, so_far, way.binary_code.ensures.value names stands.multiply_high)
       | inr (inr (inr (inr (inl way)))) ↦ grind (usual, so_far, way.at_most_code.ensures.value names)
-      | inr (inr (inr (inr (inr (inl way))))) ↦ grind (usual, so_far, map-append (token_of names), append_assoc, append-nil, tokens-then)
-      | inr (inr (inr (inr (inr (inr (inl way)))))) ↦ grind (usual, so_far, length-map loop.out (token_of names), top_is way.push-in-FirstArm.ensures.value)
+      | inr (inr (inr (inr (inr (inl way))))) ↦ grind (usual, so_far, map-append (token_of names), append_assoc,
+                append-nil, tokens-then)
+      | inr (inr (inr (inr (inr (inr (inl way)))))) ↦ grind (usual, so_far, length-map loop.out (token_of names),
+                top_is way.push-in-FirstArm.ensures.value)
       | inr (inr (inr (inr (inr (inr (inr (inl way))))))) ↦
           let top = top_is (popped loop.starts (sym way.in_ok-pop.is ∙ way.pop-in-SecondArm.ensures.last) way.pop-in-SecondArm.ensures.rest) in
           let start = way.in_ok-pop.field-0 in
@@ -259,16 +262,20 @@ words-impl-Frame-f-push_word-returns known m names frame starts arms stands =
       | inl way ↦ grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
       | inr (inl way) ↦ grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
       | inr (inr (inl way)) ↦ grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
-      | inr (inr (inr (inl way))) ↦ grind (usual, way.address_of.ensures.value m names frame stands, map-append (token_of names), append_assoc, append-nil, tokens-then)
-      | inr (inr (inr (inr (inl way)))) ↦ grind (usual, way.number_code-in-ThreadPointer.ensures.value names, stands.thread, map-append (token_of names), append_assoc, append-nil, tokens-then)
+      | inr (inr (inr (inl way))) ↦ grind (usual, way.address_of.ensures.value m names frame stands,
+                map-append (token_of names), append_assoc, append-nil, tokens-then)
+      | inr (inr (inr (inr (inl way)))) ↦ grind (usual, way.number_code-in-ThreadPointer.ensures.value names,
+                stands.thread, map-append (token_of names), append_assoc, append-nil, tokens-then)
       | inr (inr (inr (inr (inr (inl way))))) ↦
           let w = width_of way.in-Load.field-0 in
           let a = way.deref-address.result.now in
           let other : (depth : ℕ) → ¬ (a ≡ held.below depth) = λ depth is. grind (usual, is) in
           let load = B.as_address then B.one (W.load W.i64 (B.width_of w) W.unsigned 0) in
-          grind (usual, access_else m frame.promoted a w other, run_then (code_of m frame a) (some load) later now, push)
+          grind (usual, access_else m frame.promoted a w other, run_then (code_of m frame a) (some load) later now,
+                push)
       | inr (inr (inr (inr (inr (inr (inl way)))))) ↦
-          grind (usual, run_then (code_of m frame way.deref-a.result.now) (some (B.unary_code (unary_of way.in-Unary.field-0))) later now, push)
+          grind (usual,
+                run_then (code_of m frame way.deref-a.result.now) (some (B.unary_code (unary_of way.in-Unary.field-0))) later now, push)
       | inr (inr (inr (inr (inr (inr (inr (inl way))))))) ↦
           let op = way.in-Binary.field-0 in
           let a = way.deref-a-in-Binary.result.now in
@@ -302,5 +309,6 @@ words-impl-Frame-f-push_word-returns known m names frame starts arms stands =
           let a = code_of m frame way.in-CompareBytes.field-0 in
           let b = code_of m frame way.in-CompareBytes.field-1 in
           let c = code_of m frame way.in-CompareBytes.field-2 in
-          grind (usual, stands.compare_bytes, next_three a b c (some (B.one (W.call 8))) later now, push, steps_join m names frame)
+          grind (usual, stands.compare_bytes, next_three a b c (some (B.one (W.call 8))) later now, push,
+                steps_join m names frame)
     ]
