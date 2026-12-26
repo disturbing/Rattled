@@ -1,0 +1,133 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the loops of `words.rt` still have to do, as steps that write tokens. An `if`'s first arm is compiled first,
+-- but comes last: it is cut out when the second starts, and put back when that ends.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌<◌, ◌^◌
+from Rattle.layout.specs.Handles use Meaning
+from Rattle.wasm32.specs.Emitted use
+    Names, Token, ends, if_begins, otherwise, single, token_of, tokens
+from Rattle.wasm32.specs.Held use Word, binary_of, command_of, item_of, unary_of, width_of, word_of
+from Rattle.wasm32.specs.Noted use CommandNoted
+from Rattle.wasm32.specs.Placed use number_in
+from Rattle.wasm32.specs.Same use promoted_of
+from Rattle.wasm32.types use
+    mini-program-Places as Places, mini-words-Command as Command, mini-words-Item as Item,
+    syntax-Instr as Instr, words-Doing as Doing, words-Frame as Frame, words-Pushing as Pushing
+use Rattle.wasm_theory.specs.Backend.Words as B
+use Wasm.Syntax as W
+from Wasm.Syntax use done, ◌then◌
+from native.List use drop, length, take
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+pub data Step : Type 0 where
+  code : Option W.Code → Step
+  first_arm : Step
+  second_arm : W.FunctionType → Step
+  end_arms : Step
+
+-- What is written, where the first arms that aren't cut out yet begin, and those that are; the latest comes first.
+pub record State : Type 0 where
+  pub written : List Token
+  pub starts : List ℕ
+  pub arms : List (List Token)
+
+abbrev pub if_test : W.FunctionType → List Token
+if_test ty = [ single (W.eqz W.i64), if_begins ty ]
+
+-- What is written in the end, or `none` if a word has no code.
+abbrev pub run : List Step → State → Option (List Token)
+run [] now = some now.written
+run (code none ∷ _) _ = none
+run (code (some it) ∷ later) now = run later (record now { written = now.written ++ tokens it })
+run (first_arm ∷ later) now = run later (record now { starts = length now.written ∷ now.starts })
+run (second_arm ty ∷ later) now = elim now.starts [
+  | [] ↦ none
+  | start ∷ starts ↦ run later (record {
+    written = take start now.written ++ if_test ty;
+    starts = starts;
+    arms = drop start now.written ∷ now.arms;
+  })
+]
+run (end_arms ∷ later) now = elim now.arms [
+  | [] ↦ none
+  | arm ∷ arms ↦
+      run later
+        (record now { written = now.written ++ (otherwise ∷ (arm ++ [ ends ])); arms = arms })
+]
+
+abbrev pub written_by : Names → List Instr → List Token
+written_by names = map (token_of names)
+
+-- What a frame, with these names, is in the AnTT backend. `B.Frame` has the places of the whole program, and `Frame`
+-- numbers only the items that this function's code names, so `items` is about those. The thread pointer is 0, since
+-- there is one thread, and the helpers have the numbers that they have there.
+pub record Stands (m : Meaning) (names : Names) (own : Frame) (frame : B.Frame) : Type 0 where
+  pub promoted : frame.promoted ≡ map promoted_of own.promoted.now
+  pub thread : frame.thread ≡ 0
+  pub items : (item : Item) (number : ℕ)
+      → number_in own.places.now item ≡ some number
+      → names.address number ≡ B.address_for frame (item_of m item) % 2 ^ 64
+  pub multiply_high : names.own 6 ≡ 6
+  pub long_division : names.own 7 ≡ 7
+  pub compare_bytes : names.own 8 ≡ 8
+
+mod _ (m : Meaning) (names : Names) (frame : B.Frame) where
+  abbrev pub push_kind : Option ℕ → W.Code
+  push_kind (some kind) = B.number_code kind
+  push_kind none = done
+
+  abbrev pub step_of : Pushing Word → Step
+  step_of (Pushing.Word word) = code (B.word_code frame (word_of m word.now))
+  step_of (Pushing.Load w) =
+      code (some (B.as_address then B.one (W.load W.i64 (B.width_of (width_of w)) W.unsigned 0)))
+  step_of (Pushing.Unary op) = code (some (B.unary_code (unary_of op)))
+  step_of (Pushing.Binary op) = code (B.binary_code (binary_of op))
+  step_of (Pushing.AtMost c) = code (some (B.at_most_code c))
+  step_of (Pushing.Call kind function) =
+      code (some (push_kind kind then B.one (W.call (names.own function))))
+  step_of Pushing.FirstArm = first_arm
+  step_of Pushing.SecondArm = second_arm B.gives
+  step_of Pushing.EndArms = end_arms
+
+  -- The last that waits comes first.
+  abbrev pub steps_of : List (Pushing Word) → List Step
+  steps_of [] = []
+  steps_of (it ∷ later) = steps_of later ++ [ step_of it ]
+
+-- After a call that may have no code: the same as before it, where the code was still to come.
+abbrev pub GoesOn : {A : Type 0} → Option A → (before after : Option (List Token)) → Type 0
+GoesOn (some _) before after = before ≡ after
+GoesOn none before _ = before ≡ none
+
+-- ---- Commands
+
+-- A command that has no others in it.
+abbrev pub IsSingle : Command Word → Type 0
+IsSingle (Command.Then _ _) = ⊥
+IsSingle (Command.Branch _ _ _) = ⊥
+IsSingle _ = Unit {0}
+
+-- The bytes that a `spread` fills can be counted.
+abbrev pub SpreadsFit : Command Word → Type 0
+SpreadsFit (Command.Then a b) = SpreadsFit a × SpreadsFit b
+SpreadsFit (Command.Branch _ a b) = SpreadsFit a × SpreadsFit b
+SpreadsFit (Command.Spread _ size count) = size * count < 2 ^ 64
+SpreadsFit _ = Unit {0}
+
+abbrev pub Doable : Places → Doing Word → Type 0
+Doable places (Doing.Command command) = SpreadsFit command.now × CommandNoted places command.now
+Doable _ _ = Unit {0}
+
+mod _ (m : Meaning) (names : Names) (frame : B.Frame) (t : ℕ) where
+  abbrev pub doing_of : Doing Word → Step
+  doing_of (Doing.Command command) = code (B.command_code frame t (command_of m command.now))
+  doing_of Doing.SecondArm = second_arm W.plain
+  doing_of Doing.EndArms = end_arms
+
+  abbrev pub doings_of : List (Doing Word) → List Step
+  doings_of [] = []
+  doings_of (it ∷ later) = doings_of later ++ [ doing_of it ]

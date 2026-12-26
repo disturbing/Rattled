@@ -1,0 +1,715 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Stores, copies in pieces, and commands.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Commands {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use popped, popped_none, usual
+from Rattle.layout.specs.Handles use Meaning
+from Rattle.assembler.specs.Machine use byte_count
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.crate.proofs.Answers.Words use access_below
+from Rattle.wasm32.crate.proofs.Emitting use in_turn, tokens-then
+from Rattle.wasm32.specs.Emitted use Names, Token, token_of
+from Rattle.wasm32.specs.Held use Word, command_of, width_of, word_of
+from Rattle.wasm32.specs.Noted use CommandNoted, Every, WordNoted
+from Rattle.wasm32.specs.Pushed use Emits, SameCode, piece_of
+from Rattle.wasm32.specs.Waiting use total_of
+from Rattle.wasm32.specs.Walk use
+    Doable, IsSingle, SpreadsFit, State, Step, code, doing_of, doings_of, end_arms, first_arm, run, second_arm
+from Rattle.wasm32.types use mini-words-Command as Command, syntax-Instr as Instr, syntax-Width as Width,
+    words-Doing as Doing
+use Rattle.wasm_theory.specs.Backend.Words as B
+from Rattle.wasm_theory.specs.Backend.Words use ◌>>◌
+use Rattle.wasm_theory.specs.Mini.Words as M
+use Wasm.Syntax as W
+from Wasm.Syntax use done, ◌then◌, ◌⨾◌
+from native.Bool use leb
+from native.List use get_elem?, length, take
+from std.Bool use cond, false, true, ◌&&◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌^◌
+from Rattle.wasm32.crate.proofs.Copies use
+    all_bytes, bytes_join, doubled_end, doubled_step, last_store, part_is, seq_assoc
+from Rattle.wasm32.crate.proofs.Walking use
+    every_pop, every_push, doings_push, dropped_of, ends_with, ends_without, next_three, next_two, run_if, run_then, taken, top_is
+from std.List use List, [], append-nil, append_assoc, length-map, map, map-append, ◌++◌, ◌∷◌
+
+pub words-unless_none-returns : goal.words-unless_none-returns-goal
+words-unless_none-returns known names that fits same alone =
+    grind (usual, fits, same, alone, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub words-impl-Frame-f-store_in-returns-in-Some : goal.words-impl-Frame-f-store_in-returns-in-Some-goal
+words-impl-Frame-f-store_in-returns-in-Some known m names frame stands =
+    grind (usual, stands.promoted, known.float_move.ensures.value m, map-append (token_of names), append_assoc,
+          append-nil, tokens-then)
+
+pub words-impl-Frame-f-store_in-returns-then-fits_in : goal.words-impl-Frame-f-store_in-returns-then-fits_in-goal
+words-impl-Frame-f-store_in-returns-then-fits_in known m names frame stands to_noted a_noted =
+    grind (usual, stands.promoted, known.float_move.ensures.value m, known.fits_in.ensures.value m,
+      known.word_code.ensures.value m names frame stands a_noted, known.of_word.ensures.value names, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub words-impl-Frame-f-store_in-returns : goal.words-impl-Frame-f-store_in-returns-goal
+words-impl-Frame-f-store_in-returns known m names frame stands to_noted a_noted =
+    grind (usual, stands.promoted, known.float_move.ensures.value m, known.put_code.ensures.value names,
+      known.under_code.ensures.value m names frame stands to_noted, known.word_code-2.ensures.value m names frame stands a_noted, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub words-impl-Frame-f-part_load-returns-in-Below : goal.words-impl-Frame-f-part_load-returns-in-Below-goal
+words-impl-Frame-f-part_load-returns-in-Below known m names frame stands =
+    grind (usual, known.load_below.ensures.value m names frame stands, map-append (token_of names), append_assoc,
+          append-nil, tokens-then)
+
+pub words-impl-Frame-f-part_load-returns : goal.words-impl-Frame-f-part_load-returns-goal
+words-impl-Frame-f-part_load-returns known m names frame stands =
+    grind (usual, known.load_word.ensures.value names, map-append (token_of names), append_assoc, append-nil,
+          tokens-then)
+
+pub words-impl-Frame-f-part_address-returns-in-Below : goal.words-impl-Frame-f-part_address-returns-in-Below-goal
+words-impl-Frame-f-part_address-returns-in-Below known m names frame stands =
+    grind (usual, stands.promoted,
+          access_below {𝓁} frame.promoted (known.in-Below.field-0 - known.args.at) (width_of known.args.w),
+      known.under_code.ensures.value m names frame stands tt, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub words-impl-Frame-f-part_address-returns : goal.words-impl-Frame-f-part_address-returns-goal
+words-impl-Frame-f-part_address-returns known m names frame stands =
+    grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub words-impl-Frame-f-part_store-returns-in-Below : goal.words-impl-Frame-f-part_store-returns-in-Below-goal
+words-impl-Frame-f-part_store-returns-in-Below known m names frame stands =
+    grind (usual, stands.promoted,
+          access_below {𝓁} frame.promoted (known.in-Below.field-0 - known.args.at) (width_of known.args.w),
+      known.put_code.ensures.value names, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub words-impl-Frame-f-part_store-returns : goal.words-impl-Frame-f-part_store-returns-goal
+words-impl-Frame-f-part_store-returns known m names frame stands =
+    grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+sided : (frame : B.Frame) (t : ℕ) (a : M.Word)
+    → B.keeps_side frame t a
+      ≡ elim (B.is_framed a) [ | true ↦ some done | false ↦ B.word_code frame a >> some (B.one (W.local_set t)) ]
+sided _ _ (M.below _) = refl
+sided _ _ (M.number _) = refl
+sided _ _ (M.above _) = refl
+sided _ _ (M.address_of _) = refl
+sided _ _ M.thread_pointer = refl
+sided _ _ (M.load _ _) = refl
+sided _ _ (M.unary _ _) = refl
+sided _ _ (M.binary _ _ _) = refl
+sided _ _ (M.choose _ _ _) = refl
+sided _ _ (M.long_quotient _ _ _ _ _) = refl
+sided _ _ (M.long_remainder _ _ _ _ _) = refl
+sided _ _ (M.compare_bytes _ _ _) = refl
+
+pub words-impl-Frame-f-keeps_side-returns : goal.words-impl-Frame-f-keeps_side-returns-goal
+words-impl-Frame-f-keeps_side-returns known m names frame stands noted =
+    elim known.if-not-is_framed.branch [
+      | inl way ↦ grind (usual, known.is_framed.ensures.value m, way.word_code.ensures.value m names frame stands noted,
+                sided frame known.args.t (word_of m known.args.a.now), map-append (token_of names), append_assoc,
+                append-nil, tokens-then)
+      | inr way ↦ grind (usual, known.is_framed.ensures.value m,
+                sided frame known.args.t (word_of m known.args.a.now), map-append (token_of names), append_assoc,
+                append-nil, tokens-then)
+    ]
+
+pub words-impl-Frame-f-bulk_copy-returns : goal.words-impl-Frame-f-bulk_copy-returns-goal
+words-impl-Frame-f-bulk_copy-returns known m names frame stands to_noted from_noted =
+    grind (usual, known.address_code.ensures.value m names frame stands to_noted,
+          known.address_code-2.ensures.value m names frame stands from_noted, map-append (token_of names), append_assoc,
+          append-nil, tokens-then)
+
+pub words-impl-Frame-f-keep_word-returns : goal.words-impl-Frame-f-keep_word-returns-goal
+words-impl-Frame-f-keep_word-returns known m names frame stands noted =
+    grind (usual, known.word_code.ensures.value m names frame stands noted, map-append (token_of names), append_assoc,
+          append-nil, tokens-then)
+
+
+-- ---- A copy
+
+copy_is : (frame : B.Frame) (t size : ℕ) (to from : M.Word) → ¬ (size ≡ 0)
+    → B.command_code frame t (M.copy size to from)
+      ≡ elim (B.width_for size) [
+          | some w ↦ B.store_in frame w to (M.load w from)
+          | none ↦ cond (leb size B.small_copy)
+              (B.with_temporaries frame t (cond (B.fits_side frame to size && B.fits_side frame from size)
+                (B.split_copy frame t to from (B.pieces size size)) none))
+              (cond (B.whole_side frame to size && B.whole_side frame from size)
+                (B.address_code frame to >> B.address_code frame from
+                  >> some (W.const (W.i32_of (size % 2 ^ 32)) ⨾ (W.memory_copy ⨾ done)))
+                none)
+        ]
+unfolding B.command_code
+copy_is _ _ zero _ _ some_bytes = absurd (some_bytes refl)
+copy_is _ _ (suc _) _ _ _ = refl
+
+pub words-impl-Frame-f-copy_code-returns-then-size-eq0 : goal.words-impl-Frame-f-copy_code-returns-then-size-eq0-goal
+unfolding B.command_code
+words-impl-Frame-f-copy_code-returns-then-size-eq0 known m names frame stands to_noted from_noted fits =
+    rw known.if-size-eq0.is (grind (usual, append-nil))
+
+pub words-impl-Frame-f-copy_code-returns-in-Some : goal.words-impl-Frame-f-copy_code-returns-in-Some-goal
+words-impl-Frame-f-copy_code-returns-in-Some known m names frame stands to_noted from_noted fits =
+    let loaded : WordNoted known.args.self.now.places.now known.load.result = grind (usual, from_noted) in
+    grind (usual,
+          copy_is frame known.args.t known.args.size (word_of m known.args.to.now) (word_of m known.args.from.now) known.if-size-eq0.is, known.store_in.ensures.value m names frame stands to_noted loaded)
+
+pub words-impl-Frame-f-copy_code-returns-then-not-fits_side : goal.words-impl-Frame-f-copy_code-returns-then-not-fits_side-goal
+words-impl-Frame-f-copy_code-returns-then-not-fits_side known m names frame stands to_noted from_noted fits =
+    let is = copy_is frame known.args.t known.args.size (word_of m known.args.to.now) (word_of m known.args.from.now) known.if-size-eq0.is in
+    let promoted = stands.promoted in
+    elim known.after-if-not-indexed_below-then-size-le64.branch [
+      | inl (way) ↦ elim way.after-if-not-indexed_below-then-size-le64-2.branch [
+        | inl there ↦ grind (usual, is, promoted)
+        | inr there ↦ grind (usual, is, promoted, there.fits_side.ensures.value m frame)
+      ]
+      | inr way ↦ grind (usual, is, promoted, way.fits_side-else-not-fits_side.ensures.value m frame)
+    ]
+
+pub words-impl-Frame-f-copy_code-returns-then-size-le64 : goal.words-impl-Frame-f-copy_code-returns-then-size-le64-goal
+words-impl-Frame-f-copy_code-returns-then-size-le64 known m names frame stands to_noted from_noted fits =
+    grind (usual,
+          copy_is frame known.args.t known.args.size (word_of m known.args.to.now) (word_of m known.args.from.now) known.if-size-eq0.is, stands.promoted, known.fits_side.ensures.value m frame,
+      known.fits_side-else-not-fits_side.ensures.value m frame, known.split_copy.ensures.value m names frame stands to_noted from_noted fits)
+
+pub words-impl-Frame-f-copy_code-returns-then-not-whole_side : goal.words-impl-Frame-f-copy_code-returns-then-not-whole_side-goal
+words-impl-Frame-f-copy_code-returns-then-not-whole_side known m names frame stands to_noted from_noted fits =
+    let is = copy_is frame known.args.t known.args.size (word_of m known.args.to.now) (word_of m known.args.from.now) known.if-size-eq0.is in
+    elim known.after-if-not-whole_side-2.branch [
+      | inl way ↦ grind (usual, is, known.whole_side.ensures.value m names frame stands)
+      | inr way ↦ grind (usual, is, known.whole_side.ensures.value m names frame stands,
+          way.whole_side-else-not-whole_side.ensures.value m names frame stands)
+    ]
+
+pub words-impl-Frame-f-copy_code-returns : goal.words-impl-Frame-f-copy_code-returns-goal
+words-impl-Frame-f-copy_code-returns known m names frame stands to_noted from_noted fits =
+    grind (usual,
+          copy_is frame known.args.t known.args.size (word_of m known.args.to.now) (word_of m known.args.from.now) known.if-size-eq0.is, known.whole_side.ensures.value m names frame stands,
+      known.whole_side-else-not-whole_side.ensures.value m names frame stands, known.bulk_copy.ensures.value m names frame stands to_noted from_noted)
+
+-- ---- A pattern that is doubled
+
+pub words-spread_code-returns : goal.words-spread_code-returns-goal
+words-spread_code-returns known names none_of_none =
+    let (ended, same) = known.loop-have.invariant none_of_none in
+    let total = known.args.total in
+    let have = known.loop-have.have in
+    let at_end = doubled_end total known.args.t total have in
+    elim known.not-then-have-total.branch [
+      | inl way ↦ grind (usual, same names, ended, at_end, append-nil)
+      | inr way ↦ grind (usual, same names, ended, at_end, append-nil)
+    ]
+
+pub words-spread_code-loop-have-preserved : goal.words-spread_code-loop-have-preserved-goal
+words-spread_code-loop-have-preserved known none_of_none =
+    let (_, same) = known.loop-have.invariant none_of_none in
+    let total = known.args.total in
+    let have = known.loop-have.have in
+    let step = doubled_step known.args.t total have known.if-have-ne0.is known.if-have-total.is in
+    let (some_part, _) = part_is total have known.if-have-ne0.is known.if-have-total.is in
+    (grind (usual, some_part), λ names. grind (usual, same names, step, known.number_code.ensures.value names,
+          map-append (token_of names), append_assoc, append-nil, tokens-then))
+
+-- ---- A command that has no others in it
+
+-- The two stores of a long value, whose halves and address the temporaries have.
+abbrev low_half : ℕ → W.Code
+low_half t = W.local_get t ⨾ (B.as_address then (W.local_get (t + 1) ⨾ (W.store W.i64 W.bits64 0 ⨾ done)))
+
+abbrev high_half : ℕ → W.Code
+high_half t =
+    W.local_get t ⨾ (B.number_code 8 then (W.binary W.i64 W.add ⨾ (B.as_address
+      then (W.local_get (t + 2) ⨾ (W.store W.i64 W.bits64 0 ⨾ done)))))
+
+three_kept : (a b c : Option W.Code) (d e : W.Code)
+    → (a >> b >> c >> some d >> some e) ≡ ((a >> b >> c) >> some (d then e))
+three_kept a b c d e =
+    let last = some (d then e) in
+    sym (seq_assoc a (b >> c) last ∙ ap (λ it. a >> it) (seq_assoc b c last))
+
+and_then : (names : Names) (a : Option W.Code) (b : W.Code) {old between new : List Instr}
+    → SameCode {A = Unit {0}} names (some tt) old between a → Emits names between new b
+    → SameCode {A = Unit {0}} names (some tt) old new (a >> some b)
+and_then _ (some a) b first rest = in_turn a b first rest
+and_then _ none _ first _ = first
+
+mod _ (frame : B.Frame) (t : ℕ) where
+  abbrev kept : M.Word → ℕ → Option W.Code
+  kept a index = B.word_code frame a >> some (B.one (W.local_set index))
+
+  long_is : (to a b : M.Word)
+      → B.command_code frame t (M.store_long to a b)
+        ≡ B.with_temporaries frame t (cond (B.whole_side frame to 16)
+            (kept to t >> kept a (t + 1) >> kept b (t + 2)
+              >> some (low_half t) >> some (high_half t))
+            none)
+  unfolding B.command_code
+  long_is to a b =
+      let set : ℕ → Option W.Code = λ index. some (B.one (W.local_set index)) in
+      ap (λ it. B.with_temporaries frame t (cond (B.whole_side frame to 16) it none))
+        (sym (seq_assoc (B.word_code frame to) (set t) _)
+          ∙ ap (λ it. kept to t >> it)
+              (sym (seq_assoc (B.word_code frame a) (set (t + 1)) _)
+                ∙ ap (λ it. kept a (t + 1) >> it) (sym (seq_assoc (B.word_code frame b) (set (t + 2)) _))))
+
+  bulk_is : (to a count : M.Word) (it : W.Instr)
+      → (B.word_code frame to >> some (B.one (W.local_set t)) >> B.word_code frame a >> some (B.one (W.local_set (t + 1)))
+          >> B.word_code frame count >> some (B.unless_none t it))
+        ≡ (kept to t >> kept a (t + 1) >> B.word_code frame count >> some (B.unless_none t it))
+  bulk_is to a count it =
+      let last = B.word_code frame count >> some (B.unless_none t it) in
+      sym (seq_assoc (B.word_code frame to) (some (B.one (W.local_set t))) _)
+        ∙ ap (λ it. kept to t >> it) (sym (seq_assoc (B.word_code frame a) (some (B.one (W.local_set (t + 1)))) last))
+
+  spread_is : (to : M.Word) (size count : ℕ)
+      → B.command_code frame t (M.spread to size count)
+        ≡ B.with_temporaries frame t (cond (B.whole_side frame to (size * count))
+            (kept to t >> some (B.doubled (size * count) t (size * count) size)) none)
+  unfolding B.command_code
+  spread_is to size count =
+      ap (λ it. B.with_temporaries frame t (cond (B.whole_side frame to (size * count)) it none))
+        (sym (seq_assoc (B.word_code frame to) (some (B.one (W.local_set t)))
+          (some (B.doubled (size * count) t (size * count) size))))
+
+pub words-impl-Frame-f-one_command-returns-in_err-store_in : goal.words-impl-Frame-f-one_command-returns-in_err-store_in-goal
+unfolding B.command_code
+words-impl-Frame-f-one_command-returns-in_err-store_in known m names frame stands noted fits single spreads =
+    let places = known.args.self.now.places.now in
+    let its : WordNoted places known.in-Store.field-1 × WordNoted places known.in-Store.field-2 = grind (usual, noted) in
+    let (n0, n1) = its in
+    grind (usual, stands.promoted, fits, spreads, known.store_in.ensures.value m names frame stands n0 n1)
+
+pub words-impl-Frame-f-one_command-returns-in_err-needs_temporaries : goal.words-impl-Frame-f-one_command-returns-in_err-needs_temporaries-goal
+words-impl-Frame-f-one_command-returns-in_err-needs_temporaries known m names frame stands noted fits single spreads =
+    grind (usual, stands.promoted, fits, spreads,
+          long_is frame known.args.t (word_of m known.in-StoreLong.field-0) (word_of m known.in-StoreLong.field-1) (word_of m known.in-StoreLong.field-2))
+
+pub words-impl-Frame-f-one_command-returns-then-not-whole_side : goal.words-impl-Frame-f-one_command-returns-then-not-whole_side-goal
+words-impl-Frame-f-one_command-returns-then-not-whole_side known m names frame stands noted fits single spreads =
+    grind (usual, stands.promoted, fits, spreads,
+          long_is frame known.args.t (word_of m known.in-StoreLong.field-0) (word_of m known.in-StoreLong.field-1) (word_of m known.in-StoreLong.field-2), known.whole_side.ensures.value m names frame stands)
+
+pub words-impl-Frame-f-one_command-returns-in_err-keep_word : goal.words-impl-Frame-f-one_command-returns-in_err-keep_word-goal
+words-impl-Frame-f-one_command-returns-in_err-keep_word known m names frame stands noted fits single spreads =
+    let places = known.args.self.now.places.now in
+    let its : WordNoted places known.in-StoreLong.field-0
+        × (WordNoted places known.in-StoreLong.field-1 × WordNoted places known.in-StoreLong.field-2) = grind (usual, noted) in
+    let (n0, (n1, n2)) = its in
+    grind (usual, stands.promoted, fits, spreads,
+          long_is frame known.args.t (word_of m known.in-StoreLong.field-0) (word_of m known.in-StoreLong.field-1) (word_of m known.in-StoreLong.field-2), known.whole_side.ensures.value m names frame stands, known.keep_word.ensures.value m names frame stands n0)
+
+pub words-impl-Frame-f-one_command-returns-in_err-keep_word-2 : goal.words-impl-Frame-f-one_command-returns-in_err-keep_word-2-goal
+words-impl-Frame-f-one_command-returns-in_err-keep_word-2 known m names frame stands noted fits single spreads =
+    let places = known.args.self.now.places.now in
+    let its : WordNoted places known.in-StoreLong.field-0
+        × (WordNoted places known.in-StoreLong.field-1 × WordNoted places known.in-StoreLong.field-2) = grind (usual, noted) in
+    let (n0, (n1, n2)) = its in
+    grind (usual, stands.promoted, fits, spreads,
+          long_is frame known.args.t (word_of m known.in-StoreLong.field-0) (word_of m known.in-StoreLong.field-1) (word_of m known.in-StoreLong.field-2), known.whole_side.ensures.value m names frame stands, known.keep_word.ensures.value m names frame stands n0, known.keep_word-in-StoreLong.ensures.value m names frame stands n1)
+
+pub words-impl-Frame-f-one_command-returns-in_err-keep_word-3 : goal.words-impl-Frame-f-one_command-returns-in_err-keep_word-3-goal
+words-impl-Frame-f-one_command-returns-in_err-keep_word-3 known m names frame stands noted fits single spreads =
+    let places = known.args.self.now.places.now in
+    let its : WordNoted places known.in-StoreLong.field-0
+        × (WordNoted places known.in-StoreLong.field-1 × WordNoted places known.in-StoreLong.field-2) = grind (usual, noted) in
+    let (n0, (n1, n2)) = its in
+    grind (usual, stands.promoted, fits, spreads,
+          long_is frame known.args.t (word_of m known.in-StoreLong.field-0) (word_of m known.in-StoreLong.field-1) (word_of m known.in-StoreLong.field-2), known.whole_side.ensures.value m names frame stands, known.keep_word.ensures.value m names frame stands n0, known.keep_word-in-StoreLong.ensures.value m names frame stands n1, known.keep_word-in-StoreLong-2.ensures.value m names frame stands n2)
+
+pub words-impl-Frame-f-one_command-returns-in_err-needs_temporaries-2 : goal.words-impl-Frame-f-one_command-returns-in_err-needs_temporaries-2-goal
+unfolding B.command_code
+words-impl-Frame-f-one_command-returns-in_err-needs_temporaries-2 known m names frame stands noted fits single spreads =
+    grind (usual, stands.promoted, fits, spreads,
+          bulk_is frame known.args.t (word_of m known.in-MoveBytes.field-0) (word_of m known.in-MoveBytes.field-1) (word_of m known.in-MoveBytes.field-2) W.memory_copy)
+
+pub words-impl-Frame-f-one_command-returns-in_err-keep_word-4 : goal.words-impl-Frame-f-one_command-returns-in_err-keep_word-4-goal
+unfolding B.command_code
+words-impl-Frame-f-one_command-returns-in_err-keep_word-4 known m names frame stands noted fits single spreads =
+    let places = known.args.self.now.places.now in
+    let its : WordNoted places known.in-MoveBytes.field-0
+        × (WordNoted places known.in-MoveBytes.field-1 × WordNoted places known.in-MoveBytes.field-2) = grind (usual, noted) in
+    let (n0, (n1, n2)) = its in
+    grind (usual, stands.promoted, fits, spreads,
+          bulk_is frame known.args.t (word_of m known.in-MoveBytes.field-0) (word_of m known.in-MoveBytes.field-1) (word_of m known.in-MoveBytes.field-2) W.memory_copy, known.keep_word-in-MoveBytes.ensures.value m names frame stands n0)
+
+pub words-impl-Frame-f-one_command-returns-in_err-keep_word-5 : goal.words-impl-Frame-f-one_command-returns-in_err-keep_word-5-goal
+unfolding B.command_code
+words-impl-Frame-f-one_command-returns-in_err-keep_word-5 known m names frame stands noted fits single spreads =
+    let places = known.args.self.now.places.now in
+    let its : WordNoted places known.in-MoveBytes.field-0
+        × (WordNoted places known.in-MoveBytes.field-1 × WordNoted places known.in-MoveBytes.field-2) = grind (usual, noted) in
+    let (n0, (n1, n2)) = its in
+    grind (usual, stands.promoted, fits, spreads,
+          bulk_is frame known.args.t (word_of m known.in-MoveBytes.field-0) (word_of m known.in-MoveBytes.field-1) (word_of m known.in-MoveBytes.field-2) W.memory_copy, known.keep_word-in-MoveBytes.ensures.value m names frame stands n0, known.keep_word-in-MoveBytes-2.ensures.value m names frame stands n1)
+
+pub words-impl-Frame-f-one_command-returns-in_err-word_code : goal.words-impl-Frame-f-one_command-returns-in_err-word_code-goal
+unfolding B.command_code
+words-impl-Frame-f-one_command-returns-in_err-word_code known m names frame stands noted fits single spreads =
+    let places = known.args.self.now.places.now in
+    let its : WordNoted places known.in-MoveBytes.field-0
+        × (WordNoted places known.in-MoveBytes.field-1 × WordNoted places known.in-MoveBytes.field-2) = grind (usual, noted) in
+    let (n0, (n1, n2)) = its in
+    grind (usual, stands.promoted, fits, spreads,
+          bulk_is frame known.args.t (word_of m known.in-MoveBytes.field-0) (word_of m known.in-MoveBytes.field-1) (word_of m known.in-MoveBytes.field-2) W.memory_copy, known.keep_word-in-MoveBytes.ensures.value m names frame stands n0, known.keep_word-in-MoveBytes-2.ensures.value m names frame stands n1, known.word_code.ensures.value m names frame stands n2)
+
+pub words-impl-Frame-f-one_command-returns-in_err-needs_temporaries-3 : goal.words-impl-Frame-f-one_command-returns-in_err-needs_temporaries-3-goal
+unfolding B.command_code
+words-impl-Frame-f-one_command-returns-in_err-needs_temporaries-3 known m names frame stands noted fits single spreads =
+    grind (usual, stands.promoted, fits, spreads,
+          bulk_is frame known.args.t (word_of m known.in-FillBytes.field-0) (word_of m known.in-FillBytes.field-1) (word_of m known.in-FillBytes.field-2) W.memory_fill)
+
+pub words-impl-Frame-f-one_command-returns-in_err-keep_word-6 : goal.words-impl-Frame-f-one_command-returns-in_err-keep_word-6-goal
+unfolding B.command_code
+words-impl-Frame-f-one_command-returns-in_err-keep_word-6 known m names frame stands noted fits single spreads =
+    let places = known.args.self.now.places.now in
+    let its : WordNoted places known.in-FillBytes.field-0
+        × (WordNoted places known.in-FillBytes.field-1 × WordNoted places known.in-FillBytes.field-2) = grind (usual, noted) in
+    let (n0, (n1, n2)) = its in
+    grind (usual, stands.promoted, fits, spreads,
+          bulk_is frame known.args.t (word_of m known.in-FillBytes.field-0) (word_of m known.in-FillBytes.field-1) (word_of m known.in-FillBytes.field-2) W.memory_fill, known.keep_word-in-FillBytes.ensures.value m names frame stands n0)
+
+pub words-impl-Frame-f-one_command-returns-in_err-keep_word-7 : goal.words-impl-Frame-f-one_command-returns-in_err-keep_word-7-goal
+unfolding B.command_code
+words-impl-Frame-f-one_command-returns-in_err-keep_word-7 known m names frame stands noted fits single spreads =
+    let places = known.args.self.now.places.now in
+    let its : WordNoted places known.in-FillBytes.field-0
+        × (WordNoted places known.in-FillBytes.field-1 × WordNoted places known.in-FillBytes.field-2) = grind (usual, noted) in
+    let (n0, (n1, n2)) = its in
+    grind (usual, stands.promoted, fits, spreads,
+          bulk_is frame known.args.t (word_of m known.in-FillBytes.field-0) (word_of m known.in-FillBytes.field-1) (word_of m known.in-FillBytes.field-2) W.memory_fill, known.keep_word-in-FillBytes.ensures.value m names frame stands n0, known.keep_word-in-FillBytes-2.ensures.value m names frame stands n1)
+
+pub words-impl-Frame-f-one_command-returns-in_err-word_code-2 : goal.words-impl-Frame-f-one_command-returns-in_err-word_code-2-goal
+unfolding B.command_code
+words-impl-Frame-f-one_command-returns-in_err-word_code-2 known m names frame stands noted fits single spreads =
+    let places = known.args.self.now.places.now in
+    let its : WordNoted places known.in-FillBytes.field-0
+        × (WordNoted places known.in-FillBytes.field-1 × WordNoted places known.in-FillBytes.field-2) = grind (usual, noted) in
+    let (n0, (n1, n2)) = its in
+    grind (usual, stands.promoted, fits, spreads,
+          bulk_is frame known.args.t (word_of m known.in-FillBytes.field-0) (word_of m known.in-FillBytes.field-1) (word_of m known.in-FillBytes.field-2) W.memory_fill, known.keep_word-in-FillBytes.ensures.value m names frame stands n0, known.keep_word-in-FillBytes-2.ensures.value m names frame stands n1, known.word_code-in-FillBytes.ensures.value m names frame stands n2)
+
+pub words-impl-Frame-f-one_command-returns-in_err-needs_temporaries-4 : goal.words-impl-Frame-f-one_command-returns-in_err-needs_temporaries-4-goal
+words-impl-Frame-f-one_command-returns-in_err-needs_temporaries-4 known m names frame stands noted fits single spreads =
+    grind (usual, stands.promoted, fits, spreads,
+          spread_is frame known.args.t (word_of m known.in-Spread.field-0) known.in-Spread.field-1 known.in-Spread.field-2)
+
+pub words-impl-Frame-f-one_command-returns-then-not-whole_side-2 : goal.words-impl-Frame-f-one_command-returns-then-not-whole_side-2-goal
+words-impl-Frame-f-one_command-returns-then-not-whole_side-2 known m names frame stands noted fits single spreads =
+    grind (usual, stands.promoted, fits, spreads,
+          spread_is frame known.args.t (word_of m known.in-Spread.field-0) known.in-Spread.field-1 known.in-Spread.field-2, known.whole_side-in-Spread.ensures.value m names frame stands)
+
+pub words-impl-Frame-f-one_command-returns-in_err-keep_word-8 : goal.words-impl-Frame-f-one_command-returns-in_err-keep_word-8-goal
+words-impl-Frame-f-one_command-returns-in_err-keep_word-8 known m names frame stands noted fits single spreads =
+    let places = known.args.self.now.places.now in
+    let n0 : WordNoted places known.in-Spread.field-0 = grind (usual, noted) in
+    grind (usual, stands.promoted, fits, spreads,
+          spread_is frame known.args.t (word_of m known.in-Spread.field-0) known.in-Spread.field-1 known.in-Spread.field-2, known.whole_side-in-Spread.ensures.value m names frame stands, known.keep_word-in-Spread.ensures.value m names frame stands n0)
+
+pub words-impl-Frame-f-one_command-returns : goal.words-impl-Frame-f-one_command-returns-goal
+unfolding B.command_code
+words-impl-Frame-f-one_command-returns known m names frame stands noted fits single spreads =
+    elim known.match-command.branch [
+      | inl way ↦ grind (usual, single, append-nil)
+      | inr (inl way) ↦
+          let places = known.args.self.now.places.now in
+          let its : WordNoted places way.in-Store.field-1 × WordNoted places way.in-Store.field-2 = grind (usual, noted) in
+          let (n0, n1) = its in
+          grind (usual, way.store_in.ensures.value m names frame stands n0 n1)
+      | inr (inr (inl way)) ↦
+          let places = known.args.self.now.places.now in
+          let its : WordNoted places way.in-Copy.field-1 × WordNoted places way.in-Copy.field-2 = grind (usual, noted) in
+          let (n0, n1) = its in
+          grind (usual, way.copy_code.ensures.value m names frame stands n0 n1 fits)
+      | inr (inr (inr (inl way))) ↦
+          let places = known.args.self.now.places.now in
+          let its : WordNoted places way.in-StoreLong.field-0
+              × (WordNoted places way.in-StoreLong.field-1 × WordNoted places way.in-StoreLong.field-2) = grind (usual, noted) in
+          let (n0, (n1, n2)) = its in
+          let t = known.args.t in
+          let to = word_of m way.in-StoreLong.field-0 in
+          let a = word_of m way.in-StoreLong.field-1 in
+          let b = word_of m way.in-StoreLong.field-2 in
+          let kept_all = way.borrow-keep_word-in-StoreLong-2.new in
+          let halves : Emits names kept_all known.args.out.new (low_half t then high_half t) =
+              grind (usual, fits, way.number_code.ensures.value names, map-append (token_of names), append_assoc,
+                    append-nil, tokens-then) in
+          let keeps : SameCode {A = Unit {0}} names (some tt) known.args.out.old kept_all
+              (kept frame t to t >> kept frame t a (t + 1) >> kept frame t b (t + 2)) =
+              grind (usual, fits, way.keep_word.ensures.value m names frame stands n0,
+                    way.keep_word-in-StoreLong.ensures.value m names frame stands n1,
+                way.keep_word-in-StoreLong-2.ensures.value m names frame stands n2, append_assoc, tokens-then) in
+          let ends = and_then names (kept frame t to t >> kept frame t a (t + 1) >> kept frame t b (t + 2))
+            (low_half t then high_half t) keeps halves in
+          let shape = three_kept (kept frame t to t) (kept frame t a (t + 1)) (kept frame t b (t + 2)) (low_half t) (high_half t) in
+          grind (usual, stands.promoted, long_is frame t to a b, way.whole_side.ensures.value m names frame stands,
+                ends, shape)
+      | inr (inr (inr (inr (inl way)))) ↦
+          let places = known.args.self.now.places.now in
+          let its : WordNoted places way.in-MoveBytes.field-0
+              × (WordNoted places way.in-MoveBytes.field-1 × WordNoted places way.in-MoveBytes.field-2) = grind (usual, noted) in
+          let (n0, (n1, n2)) = its in
+          grind (usual, stands.promoted, fits,
+                bulk_is frame known.args.t (word_of m way.in-MoveBytes.field-0) (word_of m way.in-MoveBytes.field-1) (word_of m way.in-MoveBytes.field-2) W.memory_copy, way.keep_word-in-MoveBytes.ensures.value m names frame stands n0, way.keep_word-in-MoveBytes-2.ensures.value m names frame stands n1, way.word_code.ensures.value m names frame stands n2,
+          way.unless_none.ensures.value names W.memory_copy fits, map-append (token_of names), append_assoc, append-nil, tokens-then)
+      | inr (inr (inr (inr (inr (inl way))))) ↦
+          let places = known.args.self.now.places.now in
+          let its : WordNoted places way.in-FillBytes.field-0
+              × (WordNoted places way.in-FillBytes.field-1 × WordNoted places way.in-FillBytes.field-2) = grind (usual, noted) in
+          let (n0, (n1, n2)) = its in
+          grind (usual, stands.promoted, fits,
+                bulk_is frame known.args.t (word_of m way.in-FillBytes.field-0) (word_of m way.in-FillBytes.field-1) (word_of m way.in-FillBytes.field-2) W.memory_fill, way.keep_word-in-FillBytes.ensures.value m names frame stands n0, way.keep_word-in-FillBytes-2.ensures.value m names frame stands n1, way.word_code-in-FillBytes.ensures.value m names frame stands n2,
+          way.unless_none-in-FillBytes.ensures.value names W.memory_fill fits, map-append (token_of names), append_assoc, append-nil, tokens-then)
+      | inr (inr (inr (inr (inr (inr way))))) ↦
+          let places = known.args.self.now.places.now in
+          let n0 : WordNoted places way.in-Spread.field-0 = grind (usual, noted) in
+          grind (usual, stands.promoted, fits, spreads,
+                spread_is frame known.args.t (word_of m way.in-Spread.field-0) way.in-Spread.field-1 way.in-Spread.field-2, way.whole_side-in-Spread.ensures.value m names frame stands, way.keep_word-in-Spread.ensures.value m names frame stands n0,
+          way.spread_code.ensures.value names, map-append (token_of names), append_assoc, append-nil, tokens-then)
+    ]
+
+-- ---- A copy in pieces
+
+own_is : (w : Width) → B.own_width (piece_of w) ≡ width_of w
+own_is Width.Bits8 = refl
+own_is Width.Bits16 = refl
+own_is Width.Bits32 = refl
+own_is Width.Bits64 = refl
+
+mod _ (m : Meaning) (names : Names) (frame : B.Frame) (t : ℕ) (to from : M.Word) (size : ℕ) where
+  abbrev from_empty : List Token → State
+  from_empty written = record { written = written; starts = []; arms = [] }
+
+  abbrev whole : Option W.Code
+  whole = B.split_copy frame t to from (B.pieces size size)
+
+  -- A piece's address and load, and then the other loads.
+  load_step : (w : Width) (rest : List W.Width) (at : ℕ) (later : List Step) (now : State)
+      → run (code (B.part_loads frame t to from at (piece_of w ∷ rest)) ∷ later) now
+        ≡ run (code (B.part_address frame t to (width_of w) at) ∷ code (B.part_load frame (t + 1) from (width_of w) at)
+            ∷ code (B.part_loads frame t to from (at + byte_count (width_of w)) rest) ∷ later) now
+  unfolding B.part_loads
+  load_step w rest at later now =
+      rw (own_is w)
+        (next_two (B.part_address frame t to (width_of w) at) (B.part_load frame (t + 1) from (width_of w) at)
+          (B.part_loads frame t to from (at + byte_count (width_of w)) rest) later now)
+
+  -- The last piece's store, and then the stores before it.
+  store_step : (first : List W.Width) (w : Width) (later : List Step) (now : State)
+      → run (code (B.part_stores frame to 0 (first ++ [ piece_of w ])) ∷ later) now
+        ≡ run (code (B.part_store frame to (width_of w) (0 + total_of first)) ∷ code (B.part_stores frame to 0 first) ∷ later) now
+  store_step first w later now =
+      rw (last_store frame to 0 first (piece_of w), own_is w)
+        (run_then (B.part_store frame to (width_of w) (0 + total_of first)) (B.part_stores frame to 0 first) later now)
+
+
+pub words-impl-Frame-f-split_copy-loop-w-init : goal.words-impl-Frame-f-split_copy-loop-w-init-goal
+words-impl-Frame-f-split_copy-loop-w-init known  =
+    let size = known.args.size in
+    (grind (usual, all_bytes size size), λ m names frame stands to_noted from_noted fits.
+      let to = word_of m known.args.to.now in
+      let from = word_of m known.args.from.now in
+      let all = B.pieces known.args.size known.args.size in
+      let parts = next_three (B.keeps_side frame known.args.t to) (B.keeps_side frame (known.args.t + 1) from)
+        (B.part_loads frame known.args.t to from 0 all) (B.part_stores frame to 0 all) [] in
+      grind (usual, fits, known.keeps_side.ensures.value m names frame stands to_noted,
+            known.keeps_side-2.ensures.value m names frame stands from_noted, parts))
+
+pub words-impl-Frame-f-split_copy-returns-in_err-part_address : goal.words-impl-Frame-f-split_copy-returns-in_err-part_address-goal
+words-impl-Frame-f-split_copy-returns-in_err-part_address known m names frame stands to_noted from_noted fits small =
+    let (_, so_far) = known.loop-w.invariant in
+    let step = load_step m names frame known.args.t (word_of m known.args.to.now) (word_of m known.args.from.now) known.args.size known.in-Some.field-0.now (map piece_of known.borrow-next.new) known.loop-w.at in
+    ends_without {A = Unit {0}} names known.args.out.old known.args.out.new
+      (B.split_copy frame known.args.t (word_of m known.args.to.now) (word_of m known.args.from.now) (B.pieces known.args.size known.args.size))
+      (sym (so_far m names frame stands to_noted from_noted fits) ∙ grind (usual, fits, step,
+            known.part_address.ensures.value m names frame stands))
+
+pub words-impl-Frame-f-split_copy-returns-in_err-part_load : goal.words-impl-Frame-f-split_copy-returns-in_err-part_load-goal
+words-impl-Frame-f-split_copy-returns-in_err-part_load known m names frame stands to_noted from_noted fits small =
+    let (_, so_far) = known.loop-w.invariant in
+    let step = load_step m names frame known.args.t (word_of m known.args.to.now) (word_of m known.args.from.now) known.args.size known.in-Some.field-0.now (map piece_of known.borrow-next.new) known.loop-w.at in
+    ends_without {A = Unit {0}} names known.args.out.old known.args.out.new
+      (B.split_copy frame known.args.t (word_of m known.args.to.now) (word_of m known.args.from.now) (B.pieces known.args.size known.args.size))
+      (sym (so_far m names frame stands to_noted from_noted fits) ∙ grind (usual, fits, step,
+            known.part_address.ensures.value m names frame stands, known.part_load.ensures.value m names frame stands))
+
+pub words-impl-Frame-f-split_copy-loop-w-preserved : goal.words-impl-Frame-f-split_copy-loop-w-preserved-goal
+words-impl-Frame-f-split_copy-loop-w-preserved known  =
+    let (total, so_far) = known.loop-w.invariant in
+    let own = own_is known.in-Some.field-0.now in
+    (grind (usual, total, own), λ m names frame stands to_noted from_noted fits.
+      let step = load_step m names frame known.args.t (word_of m known.args.to.now) (word_of m known.args.from.now) known.args.size known.in-Some.field-0.now (map piece_of known.borrow-next.new) known.loop-w.at in
+      grind (usual, fits, total, own, so_far m names frame stands to_noted from_noted fits, step,
+            known.part_address.ensures.value m names frame stands,
+        known.part_load.ensures.value m names frame stands))
+
+pub words-impl-Frame-f-split_copy-loop-w-2-init : goal.words-impl-Frame-f-split_copy-loop-w-2-init-goal
+unfolding B.part_loads
+words-impl-Frame-f-split_copy-loop-w-2-init known  =
+    let (total, so_far) = known.loop-w.invariant in
+    let size = known.args.size in
+    (grind (usual, total, all_bytes size size), λ m names frame stands to_noted from_noted fits. grind (usual,
+          so_far m names frame stands to_noted from_noted fits, append-nil))
+
+pub words-impl-Frame-f-split_copy-returns-in_err-part_store : goal.words-impl-Frame-f-split_copy-returns-in_err-part_store-goal
+words-impl-Frame-f-split_copy-returns-in_err-part_store known m names frame stands to_noted from_noted fits small =
+    let (total, so_far) = known.loop-w-2.invariant in
+    let step = store_step m names frame known.args.t (word_of m known.args.to.now) (word_of m known.args.from.now) known.args.size (map piece_of known.borrow-next-2.new) known.in-Some-next.field-0.now in
+    let own = own_is known.in-Some-next.field-0.now in
+    let bytes = bytes_join (map piece_of known.borrow-next-2.new) [ piece_of known.in-Some-next.field-0.now ] in
+    let split : map piece_of known.loop-w-2.w-iterator
+        ≡ map piece_of known.borrow-next-2.new ++ [ piece_of known.in-Some-next.field-0.now ] =
+        grind (usual, map-append piece_of) in
+    let there : known.saturating_sub-at.result ≡ 0 + total_of (map piece_of known.borrow-next-2.new) =
+        grind (usual, total, own, bytes, split) in
+    ends_without {A = Unit {0}} names known.args.out.old known.args.out.new
+      (B.split_copy frame known.args.t (word_of m known.args.to.now) (word_of m known.args.from.now) (B.pieces known.args.size known.args.size))
+      (sym (so_far m names frame stands to_noted from_noted fits) ∙ grind (usual, split, there, step,
+            known.part_store.ensures.value m names frame stands))
+
+pub words-impl-Frame-f-split_copy-loop-w-2-preserved : goal.words-impl-Frame-f-split_copy-loop-w-2-preserved-goal
+words-impl-Frame-f-split_copy-loop-w-2-preserved known  =
+    let (total, so_far) = known.loop-w-2.invariant in
+    let own = own_is known.in-Some-next.field-0.now in
+    let bytes = bytes_join (map piece_of known.borrow-next-2.new) [ piece_of known.in-Some-next.field-0.now ] in
+    (grind (usual, total, own, bytes, map-append piece_of), λ m names frame stands to_noted from_noted fits.
+      let step = store_step m names frame known.args.t (word_of m known.args.to.now) (word_of m known.args.from.now) known.args.size (map piece_of known.borrow-next-2.new) known.in-Some-next.field-0.now in
+      grind (usual, total, own, bytes, so_far m names frame stands to_noted from_noted fits, step, map-append piece_of,
+            known.part_store.ensures.value m names frame stands))
+
+pub words-impl-Frame-f-split_copy-returns : goal.words-impl-Frame-f-split_copy-returns-goal
+unfolding B.part_stores
+words-impl-Frame-f-split_copy-returns known m names frame stands to_noted from_noted fits small =
+    let (_, so_far) = known.loop-w-2.invariant in
+    ends_with names known.args.out.old known.args.out.new
+      (B.split_copy frame known.args.t (word_of m known.args.to.now) (word_of m known.args.from.now) (B.pieces known.args.size known.args.size)) tt
+      (sym (so_far m names frame stands to_noted from_noted fits) ∙ grind (usual, append-nil))
+
+-- ---- The walk through a command
+
+mod _ (m : Meaning) (names : Names) (frame : B.Frame) (t : ℕ) where
+  next_doing : {waiting rest : List (Doing Word)} {next : Doing Word} {now : State} {whole : Option (List Token)}
+      → some next ≡ get_elem? waiting (length waiting - 1)
+      → rest ≡ take (length waiting - 1) waiting
+      → run (doings_of m names frame t waiting) now ≡ whole
+      → run (doing_of m names frame t next ∷ doings_of m names frame t rest) now ≡ whole
+  next_doing {waiting} {rest} {next} {now} {whole} last others is =
+      subst (λ it. run it now ≡ whole)
+        (ap (doings_of m names frame t) (popped waiting last others) ∙ doings_push m names frame t rest next) is
+
+  then_steps : (a b : Command Word) (later : List Step) (now : State)
+      → run (code (B.command_code frame t (command_of m (Command.Then a b))) ∷ later) now
+        ≡ run (code (B.command_code frame t (command_of m a)) ∷ code (B.command_code frame t (command_of m b)) ∷ later) now
+  unfolding B.command_code
+  then_steps a b later now =
+      run_then (B.command_code frame t (command_of m a)) (B.command_code frame t (command_of m b)) later now
+
+  branch_steps : (test : Word) (a b : Command Word) (later : List Step) (now : State)
+      → run (code (B.command_code frame t (command_of m (Command.Branch test a b))) ∷ later) now
+        ≡ run (code (B.word_code frame (word_of m test)) ∷ first_arm ∷ code (B.command_code frame t (command_of m a))
+            ∷ second_arm W.plain ∷ code (B.command_code frame t (command_of m b)) ∷ end_arms ∷ later) now
+  unfolding B.command_code
+  branch_steps test a b later now =
+      run_if W.plain (B.word_code frame (word_of m test)) (B.command_code frame t (command_of m a))
+        (B.command_code frame t (command_of m b)) later now
+
+pub words-impl-Frame-f-command_code-returns-in_err-word_code : goal.words-impl-Frame-f-command_code-returns-in_err-word_code-goal
+words-impl-Frame-f-command_code-returns-in_err-word_code known m names frame stands noted fits spreads =
+    let (doable, so_far) = known.loop-waiting.invariant spreads noted in
+    let whole = next_doing m names frame known.args.t (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest (so_far m names frame stands fits) in
+    let places = known.args.self.now.places.now in
+    let (_, it) = every_pop (Doable places) known.borrow-pop.new known.in-Some.field-0
+      (subst (Every (Doable places)) (popped known.loop-waiting.waiting (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest) doable) in
+    let its : WordNoted places known.in-Branch.field-0 = grind (usual, it) in
+    let step = branch_steps m names frame known.args.t known.in-Branch.field-0 known.in-Branch.field-1
+      known.in-Branch.field-2 (doings_of m names frame known.args.t known.borrow-pop.new) in
+    ends_without {A = Unit {0}} names known.args.out.old known.args.out.new (B.command_code frame known.args.t (command_of m known.args.command.now))
+      (sym whole ∙ grind (usual, step, known.word_code.ensures.value m names frame stands its))
+
+pub words-impl-Frame-f-command_code-returns-in_err-one_command : goal.words-impl-Frame-f-command_code-returns-in_err-one_command-goal
+words-impl-Frame-f-command_code-returns-in_err-one_command known m names frame stands noted fits spreads =
+    let (doable, so_far) = known.loop-waiting.invariant spreads noted in
+    let whole = next_doing m names frame known.args.t (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest (so_far m names frame stands fits) in
+    let places = known.args.self.now.places.now in
+    let (_, it) = every_pop (Doable places) known.borrow-pop.new known.in-Some.field-0
+      (subst (Every (Doable places)) (popped known.loop-waiting.waiting (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest) doable) in
+    let single : IsSingle known.in-Command.field-0.now = grind usual in
+    let one : SpreadsFit known.in-Command.field-0.now × CommandNoted places known.in-Command.field-0.now =
+        grind (usual, it) in
+    ends_without {A = Unit {0}} names known.args.out.old known.args.out.new (B.command_code frame known.args.t (command_of m known.args.command.now))
+      (sym whole ∙ grind (usual, known.one_command.ensures.value m names frame stands one.1 fits single one.0))
+
+pub words-impl-Frame-f-command_code-returns-in_err-pop : goal.words-impl-Frame-f-command_code-returns-in_err-pop-goal
+words-impl-Frame-f-command_code-returns-in_err-pop known m names frame stands noted fits spreads =
+    let (doable, so_far) = known.loop-waiting.invariant spreads noted in
+    let whole = next_doing m names frame known.args.t (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest (so_far m names frame stands fits) in
+    let (empty, _) = popped_none known.loop-waiting.starts
+      (sym known.in_err-pop.is ∙ known.pop-in-SecondArm.ensures.last) known.pop-in-SecondArm.ensures.rest in
+    ends_without {A = Unit {0}} names known.args.out.old known.args.out.new (B.command_code frame known.args.t (command_of m known.args.command.now))
+      (sym whole ∙ grind (usual, empty))
+
+pub words-impl-Frame-f-command_code-returns-in_err-pop-2 : goal.words-impl-Frame-f-command_code-returns-in_err-pop-2-goal
+words-impl-Frame-f-command_code-returns-in_err-pop-2 known m names frame stands noted fits spreads =
+    let (doable, so_far) = known.loop-waiting.invariant spreads noted in
+    let whole = next_doing m names frame known.args.t (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest (so_far m names frame stands fits) in
+    let (empty, _) = popped_none known.loop-waiting.arms
+      (sym known.in_err-pop-2.is ∙ known.pop-in-EndArms.ensures.last) known.pop-in-EndArms.ensures.rest in
+    ends_without {A = Unit {0}} names known.args.out.old known.args.out.new (B.command_code frame known.args.t (command_of m known.args.command.now))
+      (sym whole ∙ grind (usual, empty))
+
+pub words-impl-Frame-f-command_code-loop-waiting-preserved : goal.words-impl-Frame-f-command_code-loop-waiting-preserved-goal
+words-impl-Frame-f-command_code-loop-waiting-preserved known spreads noted =
+    let loop = known.loop-waiting in
+    let (doable, so_far) = loop.invariant spreads noted in
+    let rest = known.borrow-pop.new in
+    let places = known.args.self.now.places.now in
+    let (others, it) = every_pop (Doable places) rest known.in-Some.field-0
+      (subst (Every (Doable places)) (popped loop.waiting (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest) doable) in
+    elim known.match-next.branch [
+      | inl way ↦ elim way.match-next-in-Command.branch [
+        | inl there ↦
+            let first = there.in-Then.field-0 in
+            let second = there.in-Then.field-1 in
+            let both : Doable places (Doing.Command (record { now = first })) × Doable places (Doing.Command (record { now = second })) =
+                grind (usual, it) in
+            let one = every_push (Doable places) rest (Doing.Command (record { now = second })) others both.1 in
+            let two = every_push (Doable places) (rest ++ [ Doing.Command (record { now = second }) ]) (Doing.Command (record { now = first })) one both.0 in
+            (grind (usual, two), λ m names frame stands fits.
+              let whole = next_doing m names frame known.args.t (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest (so_far m names frame stands fits) in
+              let step = then_steps m names frame known.args.t first second (doings_of m names frame known.args.t rest) in
+              grind (usual, whole, step, doings_push m names frame known.args.t))
+        | inr (inl there) ↦
+            let test = there.in-Branch.field-0 in
+            let a = there.in-Branch.field-1 in
+            let b = there.in-Branch.field-2 in
+            let its : WordNoted places test = grind (usual, it) in
+            let both : Doable places (Doing.Command (record { now = a })) × Doable places (Doing.Command (record { now = b })) =
+                grind (usual, it) in
+            let one = every_push (Doable places) rest Doing.EndArms others tt in
+            let two = every_push (Doable places) _ (Doing.Command (record { now = b })) one both.1 in
+            let three = every_push (Doable places) _ Doing.SecondArm two tt in
+            let four = every_push (Doable places) _ (Doing.Command (record { now = a })) three both.0 in
+            (grind (usual, four), λ m names frame stands fits.
+              let whole = next_doing m names frame known.args.t (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest (so_far m names frame stands fits) in
+              let step = branch_steps m names frame known.args.t test a b (doings_of m names frame known.args.t rest) in
+              grind (usual, whole, step, doings_push m names frame known.args.t,
+                    there.word_code.ensures.value m names frame stands its,
+                length-map there.borrow-word_code.new (token_of names), top_is there.push-in-Branch-5.ensures.value))
+        | inr (inr there) ↦
+            let single : IsSingle way.in-Command.field-0.now = grind (usual, there.in_default.is) in
+            let one : Doable places (Doing.Command way.in-Command.field-0) = grind (usual, it) in
+            (grind (usual, others), λ m names frame stands fits.
+              let whole = next_doing m names frame known.args.t (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest (so_far m names frame stands fits) in
+              grind (usual, whole, there.one_command.ensures.value m names frame stands one.1 fits single one.0))
+      ]
+      | inr (inl way) ↦ (grind (usual, others), λ m names frame stands fits.
+          let whole = next_doing m names frame known.args.t (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest (so_far m names frame stands fits) in
+          let top = top_is (popped loop.starts (sym way.in_ok-pop.is ∙ way.pop-in-SecondArm.ensures.last) way.pop-in-SecondArm.ensures.rest) in
+          let start = way.in_ok-pop.field-0 in
+          grind (usual, whole, top, top_is way.push-in-SecondArm.ensures.value, taken (token_of names) start loop.out,
+            dropped_of (token_of names) start loop.out, map-append (token_of names), append_assoc, append-nil, tokens-then))
+      | inr (inr way) ↦ (grind (usual, others), λ m names frame stands fits.
+          let whole = next_doing m names frame known.args.t (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest (so_far m names frame stands fits) in
+          let top = top_is (popped loop.arms (sym way.in_ok-pop-2.is ∙ way.pop-in-EndArms.ensures.last) way.pop-in-EndArms.ensures.rest) in
+          grind (usual, whole, top, map-append (token_of names), append_assoc, append-nil, tokens-then))
+    ]

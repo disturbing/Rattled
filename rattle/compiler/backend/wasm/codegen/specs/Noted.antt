@@ -1,0 +1,50 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Which items a function's code may name: those that it has noted, so that they have a number. The items of the other
+-- functions have none here, though they have places in the program.
+
+from Rattle.wasm32.specs.Held use Word
+from Rattle.wasm32.specs.Placed use number_in
+from Rattle.wasm32.types use
+    mini-program-Places as Places, mini-words-Command as Command, mini-words-Item as Item,
+    words-Pushing as Pushing
+from std.List use List, [], ◌∷◌
+from std.Option use none, some
+
+abbrev pub Every : {A : Type 0} → (A → Type 0) → List A → Type 0
+Every _ [] = Unit {0}
+Every P (it ∷ rest) = P it × Every P rest
+
+mod _ (places : Places) where
+  abbrev pub IsNoted : Item → Type 0
+  IsNoted item = elim (number_in places item) [ some _ ↦ Unit {0} | none ↦ ⊥ ]
+
+  abbrev pub WordNoted : Word → Type 0
+  WordNoted (Word.address_of item) = IsNoted item
+  WordNoted (Word.load _ a) = WordNoted a
+  WordNoted (Word.unary _ a) = WordNoted a
+  WordNoted (Word.binary _ a b) = WordNoted a × WordNoted b
+  WordNoted (Word.choose test a b) = WordNoted test × (WordNoted a × WordNoted b)
+  WordNoted (Word.long_quotient _ a b c d) =
+      WordNoted a × (WordNoted b × (WordNoted c × WordNoted d))
+  WordNoted (Word.long_remainder _ a b c d) =
+      WordNoted a × (WordNoted b × (WordNoted c × WordNoted d))
+  WordNoted (Word.compare_bytes a b c) = WordNoted a × (WordNoted b × WordNoted c)
+  WordNoted _ = Unit {0}
+
+  abbrev pub CommandNoted : Command Word → Type 0
+  CommandNoted Command.Skip = Unit {0}
+  CommandNoted (Command.Then a b) = CommandNoted a × CommandNoted b
+  CommandNoted (Command.Branch test a b) = WordNoted test × (CommandNoted a × CommandNoted b)
+  CommandNoted (Command.Store _ to a) = WordNoted to × WordNoted a
+  CommandNoted (Command.StoreLong to a b) = WordNoted to × (WordNoted a × WordNoted b)
+  CommandNoted (Command.Copy _ to from) = WordNoted to × WordNoted from
+  CommandNoted (Command.MoveBytes to from count) = WordNoted to × (WordNoted from × WordNoted count)
+  CommandNoted (Command.FillBytes to byte count) = WordNoted to × (WordNoted byte × WordNoted count)
+  CommandNoted (Command.Spread to _ _) = WordNoted to
+
+  -- What the walk over a word still has to push names only noted items.
+  abbrev pub PushingNoted : Pushing Word → Type 0
+  PushingNoted (Pushing.Word word) = WordNoted word.now
+  PushingNoted _ = Unit {0}

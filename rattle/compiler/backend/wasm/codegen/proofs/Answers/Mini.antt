@@ -3,4 +3,5 @@
 
 pub mod Arithmetic
 pub mod Frames
+pub mod Places
 pub mod Terms

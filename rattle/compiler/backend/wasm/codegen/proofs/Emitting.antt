@@ -1,0 +1,35 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How `Emits` puts pieces of code together.
+
+from Rattle.wasm32.specs.Emitted use Names, token_of, tokens, tokens_in
+from Rattle.wasm32.specs.Pushed use Emits
+from Rattle.wasm32.types use syntax-Instr as Instr
+use Wasm.Syntax as W
+from Wasm.Syntax use done, ◌then◌, ◌⨾◌
+from std.List use List, [], append-nil, append_assoc, map, map-append, ◌++◌, ◌∷◌
+from std.Path use refl, subst, sym, ◌≡◌
+
+pub tokens-then : (a b : W.Code) → tokens (a then b) ≡ tokens a ++ tokens b
+tokens-then done b = refl
+tokens-then (it ⨾ rest) b = rw (tokens-then rest b, append_assoc)
+
+-- One piece after another.
+pub in_turn : {names : Names} {old between new : List Instr} (a b : W.Code)
+    → Emits names old between a → Emits names between new b → Emits names old new (a then b)
+in_turn a b first rest = rw (rest, first, tokens-then a b, append_assoc)
+
+-- One instruction more.
+pub pushed : {names : Names} {old new : List Instr} (it : Instr) (that : W.Instr)
+    → new ≡ old ++ [ it ] → tokens_in that ≡ [ token_of names it ] → Emits names old new (that ⨾ done)
+pushed {names} {old} it that is same = rw (is, map-append (token_of names) old [ it ], same)
+
+-- No code.
+pub nothing : {names : Names} {old new : List Instr} → new ≡ old → Emits names old new done
+nothing {names} {old} is = rw is (sym (append-nil (map (token_of names) old)))
+
+-- The same code, as another term.
+pub as_code : {names : Names} {old new : List Instr} {a b : W.Code}
+    → Emits names old new a → b ≡ a → Emits names old new b
+as_code {names} {old} {new} that is = subst (λ it. Emits names old new it) (sym is) that

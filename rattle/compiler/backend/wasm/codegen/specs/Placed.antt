@@ -1,0 +1,31 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The number that a function has for an item that its code names.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.layout.types use concrete-Concrete as Concrete
+from Rattle.std.specs.Collections.Hashed use lookup
+from Rattle.wasm32.types use
+    mini-program-Places as Places, mini-words-Callee as Callee, mini-words-Item as Item
+from native.Bool use eqb
+from std.Bool use Bool, false, true, ◌&&◌
+from std.Option use Option
+
+abbrev pub same_type : Concrete → Concrete → Bool
+same_type a b = eqb a.index b.index
+
+abbrev pub same_callee : Callee → Callee → Bool
+same_callee a b = eqb a.id b.id && list_eq same_type a.generic_args b.generic_args
+
+abbrev pub same_item : Item → Item → Bool
+same_item (Item.Function a) (Item.Function b) = same_callee a b
+same_item (Item.Descriptor a) (Item.Descriptor b) = same_callee a b
+same_item (Item.Table a) (Item.Table b) = same_type a b
+same_item (Item.Static a) (Item.Static b) = eqb a b
+same_item (Item.Local a) (Item.Local b) = eqb a b
+same_item _ _ = false
+
+abbrev pub number_in : Places → Item → Option ℕ
+number_in places item = lookup places.numbers (same_item item)

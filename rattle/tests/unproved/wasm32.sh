@@ -181,6 +181,21 @@ END
 refuses "can't compile yet:" --unproved --wasm-library
 grep -qx '  app::rounds' errors || { echo 'the error should name the function'; cat errors; exit 1; }
 
+# So is one whose locals add up to 2^64 bytes, where the backend's sums stop. AnTT's gives no code from 2^30 on either.
+cat > app.rt << 'END'
+#![dialect(Rust)]
+use std::mem::MaybeUninit;
+fn big(x: usize) -> usize {
+    let a: MaybeUninit<[u8; 0x7fff_ffff_ffff_ffff]> = MaybeUninit::uninit();
+    let b: MaybeUninit<[u8; 0x7fff_ffff_ffff_ffff]> = MaybeUninit::uninit();
+    a.as_ptr() as usize ^ b.as_ptr() as usize ^ x
+}
+fn main() {
+    println!("{}", big(std::hint::black_box(1)));
+}
+END
+refuses "can't compile yet" --unproved
+
 # ---- A build that runs again gives the module that a fresh one does, after each edit
 
 cat > app.rt << 'END'
