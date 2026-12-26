@@ -4,6 +4,14 @@
 //! What is where in a function's frame. The counterpart of `RattleMini.Frames` and of the frame's part of
 //! `RattleMini.Control`. A depth counts bytes below the frame pointer.
 
+ghost { from Prim.Native.Nat use ◌+◌, ◌<◌, ◌≤◌, ◌^◌ };
+ghost { from Rattle.layout.specs.Handles use Meaning };
+ghost { from Rattle.wasm32.specs.Held use word_of };
+ghost { use Rattle.wasm_theory.specs.Mini.Control as C };
+ghost { use Rattle.wasm_theory.specs.Mini.Frames as F };
+ghost { from Rattle.x64_refinement.specs.Convention use padded };
+ghost { from RattleDenotation.Context use Context };
+
 use crate::mini::program::{Program, concrete};
 use crate::mini::words::{Binary, Word, binary};
 use layout::{Concrete, Environment};
@@ -13,7 +21,9 @@ pub const RESULT_DEPTH: u64 = 16;
 
 pub const FIRST_HOME: u64 = 64;
 
-pub fn spare_depth(index: u64) -> u64 {
+pub fn spare_depth(index: u64) -> u64
+    ensures { index < 2 ^ 32 → result ≡ F.spare_depth index }
+{
     index.saturating_mul(8).saturating_add(24)
 }
 
@@ -40,12 +50,16 @@ impl Plan {
     }
 }
 
-pub fn padded(size: u64) -> u64 {
+pub fn padded(size: u64) -> u64
+    ensures { size + 7 < 2 ^ 64 → result ≡ padded size }
+{
     size.saturating_add(7) / 8 * 8
 }
 
 /// The unit isn't 0: if it is, this gives 0.
-pub fn round_up(n: u64, unit: u64) -> u64 {
+pub fn round_up(n: u64, unit: u64) -> u64
+    ensures { 0 < unit → n + unit ≤ 2 ^ 64 → result ≡ C.round_up n unit }
+{
     if unit == 0 {
         return 0;
     }
@@ -53,7 +67,13 @@ pub fn round_up(n: u64, unit: u64) -> u64 {
 }
 
 /// How deep storage goes, and its address.
-pub fn storage_at(top: u64, bytes: u64, align: u64) -> (u64, Word) {
+pub fn storage_at(top: u64, bytes: u64, align: u64) -> (u64, Word)
+    ensures {
+        top + bytes + align < 2 ^ 64
+        → (context : Context) (m : Meaning)
+        → (result.0, word_of m result.1) ≡ C.storage_at context top bytes align
+    }
+{
     let end = top.saturating_add(bytes);
     if align != 0 && 16 % align == 0 {
         let depth = round_up(end, align);
@@ -67,7 +87,9 @@ pub fn storage_at(top: u64, bytes: u64, align: u64) -> (u64, Word) {
 /// The depth that it needs, and the most arguments that it passes.
 type Needs = (u64, u64);
 
-fn most(a: Needs, b: Needs) -> Needs {
+fn most(a: Needs, b: Needs) -> Needs
+    ensures { (context : Context) → result ≡ C.most context a b }
+{
     (a.0.max(b.0), a.1.max(b.1))
 }
 

@@ -1,0 +1,181 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Arithmetic {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.mir.specs.Meaning use int_ty_of
+use Rattle.wasm_theory.specs.Mini.Arithmetic as A
+from native.Nat use mul-mod_left, pow-add
+from Prim.Native.Nat use suc, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌^◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub mini-arithmetic-power-returns : goal.mini-arithmetic-power-returns-goal
+mini-arithmetic-power-returns known = elim known.if-n-ge128.branch [
+  | inl way ↦
+      let n = known.args.n in
+      let split : n ≡ (n - 128) + 128 = omega way.if-n-ge128.is in
+      way.value-is
+      ∙ sym (ap (λ it. 2 ^ it % 2 ^ 128) split ∙ ap (λ it. it % 2 ^ 128) (pow-add 2 (n - 128) 128)
+          ∙ mul-mod_left (2 ^ (n - 128)) (2 ^ 128))
+  | inr way ↦ grind usual
+]
+
+pub mini-arithmetic-extended-returns : goal.mini-arithmetic-extended-returns-goal
+unfolding A.extended
+mini-arithmetic-extended-returns known m = grind (usual)
+
+pub mini-arithmetic-is_negative-returns : goal.mini-arithmetic-is_negative-returns-goal
+unfolding A.is_negative
+mini-arithmetic-is_negative-returns known m = grind (usual)
+
+pub mini-arithmetic-equal-returns : goal.mini-arithmetic-equal-returns-goal
+unfolding A.equal
+mini-arithmetic-equal-returns known m = grind (usual)
+
+pub mini-arithmetic-less-returns : goal.mini-arithmetic-less-returns-goal
+unfolding A.less
+mini-arithmetic-less-returns known m = grind (usual)
+
+pub mini-arithmetic-signs_differ-returns : goal.mini-arithmetic-signs_differ-returns-goal
+unfolding A.signs_differ
+mini-arithmetic-signs_differ-returns known m = grind (usual, known.is_negative.ensures.value m, known.is_negative-2.ensures.value m, known.differ.ensures.value m)
+
+pub mini-arithmetic-is_outside-returns : goal.mini-arithmetic-is_outside-returns-goal
+unfolding A.is_outside
+mini-arithmetic-is_outside-returns known m = grind (usual, known.extended-own.ensures.value m, known.opposite.ensures.value m)
+
+pub mini-arithmetic-add_overflows-returns : goal.mini-arithmetic-add_overflows-returns-goal
+unfolding A.add_overflows
+mini-arithmetic-add_overflows-returns known m = grind (usual, known.sum-exact.ensures.value m)
+
+pub mini-arithmetic-sub_overflows-returns : goal.mini-arithmetic-sub_overflows-returns-goal
+unfolding A.sub_overflows
+mini-arithmetic-sub_overflows-returns known m = grind (usual, known.difference-exact.ensures.value m)
+
+pub mini-arithmetic-largest-returns : goal.mini-arithmetic-largest-returns-goal
+unfolding A.largest
+mini-arithmetic-largest-returns known m = grind (usual, known.literal.ensures.value m, known.literal-2.ensures.value m, known.picked.ensures.value m)
+
+pub mini-arithmetic-mul_overflows-returns : goal.mini-arithmetic-mul_overflows-returns-goal
+unfolding A.mul_overflows
+mini-arithmetic-mul_overflows-returns known m = grind (usual)
+
+pub mini-arithmetic-saturate-returns : goal.mini-arithmetic-saturate-returns-goal
+unfolding A.saturate
+mini-arithmetic-saturate-returns known m = grind (usual, known.largest.ensures.value m, known.picked.ensures.value m)
+
+pub mini-arithmetic-amount_of-returns : goal.mini-arithmetic-amount_of-returns-goal
+unfolding A.amount_of
+mini-arithmetic-amount_of-returns known m = grind (usual, known.both.ensures.value m)
+
+pub mini-arithmetic-moved_left-returns : goal.mini-arithmetic-moved_left-returns-goal
+unfolding A.moved_left
+mini-arithmetic-moved_left-returns known m = grind (usual)
+
+pub mini-arithmetic-moved_right-returns : goal.mini-arithmetic-moved_right-returns-goal
+unfolding A.moved_right
+mini-arithmetic-moved_right-returns known m = grind (usual)
+
+pub mini-arithmetic-rotated-returns : goal.mini-arithmetic-rotated-returns-goal
+unfolding A.rotated
+mini-arithmetic-rotated-returns known m = grind (usual, known.extended-own.ensures.value m, known.moved_left.ensures.value m, known.moved_right.ensures.value m, known.each.ensures.value m)
+
+pub mini-arithmetic-subtracted-returns : goal.mini-arithmetic-subtracted-returns-goal
+unfolding A.subtracted
+mini-arithmetic-subtracted-returns known m = grind (usual, known.difference-exact.ensures.value m)
+
+pub mini-arithmetic-div_overflows-returns : goal.mini-arithmetic-div_overflows-returns-goal
+unfolding A.div_overflows
+mini-arithmetic-div_overflows-returns known m = grind (usual)
+
+pub mini-arithmetic-zeros_above-returns : goal.mini-arithmetic-zeros_above-returns-goal
+unfolding A.zeros_above
+mini-arithmetic-zeros_above-returns known m = grind (usual)
+
+pub mini-arithmetic-zeros_below-returns : goal.mini-arithmetic-zeros_below-returns-goal
+unfolding A.zeros_below
+mini-arithmetic-zeros_below-returns known m = grind (usual)
+
+pub mini-arithmetic-ones-returns : goal.mini-arithmetic-ones-returns-goal
+unfolding A.ones
+mini-arithmetic-ones-returns known m = grind (usual)
+
+pub mini-arithmetic-reverse-returns : goal.mini-arithmetic-reverse-returns-goal
+unfolding A.reverse
+mini-arithmetic-reverse-returns known grouped in_word m = grind (usual, grouped, in_word)
+
+pub mini-arithmetic-high_half-returns : goal.mini-arithmetic-high_half-returns-goal
+unfolding A.high_half
+mini-arithmetic-high_half-returns known m = grind (usual)
+
+pub mini-arithmetic-wide-returns : goal.mini-arithmetic-wide-returns-goal
+unfolding A.carry_overflows
+mini-arithmetic-wide-returns known m = grind (usual)
+
+pub mini-arithmetic-funnel-returns : goal.mini-arithmetic-funnel-returns-goal
+unfolding A.funneled
+mini-arithmetic-funnel-returns known m = grind (usual, known.own_bits.ensures.value m, known.minus-other.ensures.value m)
+
+pub mini-arithmetic-saturating_cast-returns : goal.mini-arithmetic-saturating_cast-returns-goal
+unfolding A.saturating_cast
+mini-arithmetic-saturating_cast-returns known m = grind (usual, known.extended-kept.ensures.value m, known.is_negative-below.ensures.value m, known.are_equal.ensures.value m, known.opposite.ensures.value m, known.is_negative.ensures.value m, known.differ.ensures.value m, known.either-overflows.ensures.value m, known.saturate.ensures.value m)
+
+pub mini-arithmetic-bool_not-returns : goal.mini-arithmetic-bool_not-returns-goal
+unfolding A.bool_not
+mini-arithmetic-bool_not-returns known m = grind (usual, known.opposite.ensures.value m)
+
+pub mini-arithmetic-negated_if-returns : goal.mini-arithmetic-negated_if-returns-goal
+unfolding A.negated_if
+mini-arithmetic-negated_if-returns known m kind = grind (usual)
+
+pub mini-arithmetic-complement-returns : goal.mini-arithmetic-complement-returns-goal
+mini-arithmetic-complement-returns known m kind = grind (usual)
+
+pub mini-arithmetic-reversed-returns : goal.mini-arithmetic-reversed-returns-goal
+mini-arithmetic-reversed-returns known grouped m = grind (usual, known.loop-i.invariant grouped m)
+
+pub mini-arithmetic-reversed-loop-i-init : goal.mini-arithmetic-reversed-loop-i-init-goal
+unfolding A.reversed
+mini-arithmetic-reversed-loop-i-init known _ m = grind usual
+
+pub mini-arithmetic-magnitude-returns : goal.mini-arithmetic-magnitude-returns-goal
+unfolding A.magnitude
+mini-arithmetic-magnitude-returns known m =
+    grind (usual, known.is_negative.ensures.value m, known.negated_if.ensures.value m (int_ty_of known.args.ty))
+
+pub mini-arithmetic-quotient-returns : goal.mini-arithmetic-quotient-returns-goal
+unfolding A.quotient
+mini-arithmetic-quotient-returns known m =
+    grind (usual, known.magnitude.ensures.value m, known.magnitude-2.ensures.value m, known.signs_differ.ensures.value m,
+      known.negated_if.ensures.value m (int_ty_of known.args.ty))
+
+pub mini-arithmetic-rest-returns : goal.mini-arithmetic-rest-returns-goal
+unfolding A.rest
+mini-arithmetic-rest-returns known m =
+    grind (usual, known.magnitude.ensures.value m, known.magnitude-2.ensures.value m, known.is_negative.ensures.value m,
+      known.negated_if.ensures.value m (int_ty_of known.args.ty))
+
+pub mini-arithmetic-reversed-loop-i-preserved : goal.mini-arithmetic-reversed-loop-i-preserved-goal
+unfolding A.reversed
+mini-arithmetic-reversed-loop-i-preserved known grouped m =
+    let (either_bits, few, count) = grouped in
+    let i = known.loop-i.i in
+    let bits = known.args.bits in
+    let next : (i + 1) % 2 ^ 64 ≡ suc i = grind usual in
+    let start : known.saturating_mul.result ≡ i * bits = elim either_bits [
+      | inl is ↦ grind (usual, is)
+      | inr is ↦ grind (usual, is)
+    ] in
+    let place : known.saturating_mul-place.result ≡ (known.args.total - suc i) * bits = elim either_bits [
+      | inl is ↦ grind (usual, is)
+      | inr is ↦ grind (usual, is)
+    ] in
+    let mask : known.low_word.result ≡ 2 ^ bits - 1 = elim either_bits [
+      | inl is ↦ grind (usual, is)
+      | inr is ↦ grind (usual, is)
+    ] in
+    rw (next, known.plus-sum.ensures.value m, known.binary.ensures.value, known.both-group.ensures.value m,
+        known.binary-shifted.ensures.value, start, place, mask, known.loop-i.invariant grouped m) refl

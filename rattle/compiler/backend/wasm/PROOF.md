@@ -205,7 +205,7 @@ needn't give the same.
   - otherwise: `type_texts` (`type_text`, for all types); `text_of` (`type_text`); `thing_text` (`item_text`); `choice_text` (none: only the comparison uses it); `layout_text` (none: only the comparison uses it)
 - [ ] **`loading.rt`**
   - otherwise: `read_only_array` (`input_statics` in `RattleLinuxInputs.Inputs`); `input_statics` (`input_statics no_inputs`, in the order of `with_inputs`)
-- [ ] **`mini/arithmetic.rt`**
+- [x] **`mini/arithmetic.rt`**
   - as in `RattleMini.Arithmetic`: `is_long`, `is_word`, `with_sign`, `zero_extended`, `sign_extended`, `extended`, `reversed`, `is_negative`, `equal`, `less`, `negated_if`, `magnitude`, `signs_differ`, `quotient`, `rest`, `is_outside`, `add_overflows`, `sub_overflows`, `largest`, `mul_overflows`, `saturate`, `amount_of`, `moved_left`, `moved_right`, `rotated`, `opposite_amount`, `complement`, `subtracted`, `div_overflows`, `compared`, `binary`, `own_bits`, `zeros_above`, `zeros_below`, `ones`, `reverse`, `unary`, `high_half`, `halves`, `wide`, `funnel`, `saturating_cast`, `bool_not`, `bool_binary`
   - as in `WasmBackend.Words`: `width`
   - as in `Wasm.Floats`: `least`
@@ -223,6 +223,8 @@ needn't give the same.
   - as in `WasmBackend.Bodies`: `padded`
   - as in `RattleMini.Control`: `round_up`, `storage_at`, `most`, `homes_from`, `body_needs`, `plan_for`
   - otherwise: `size_or_zero` (`extent`, or 0); `alignment_or_zero` (`extent`, or 0)
+  - proved: `spare_depth`, `padded`, `round_up`, `storage_at`, `most`, where no sum reaches 2^64. The others need what
+    `mini/program.rt` says of sizes, so they come with it (step 4).
 - [ ] **`mini/objects.rt`**
   - as in `RattleMini.Objects`: `plus`, `times`, `width_for`, `load_integer`, `store_integer`, `minus`, `look_up`, `as_integer`, `get`, `set`, `field`, `advance`, `element`, `runs`, `get_variant`, `set_tag`
   - as in `Wasm.Valid`: `all`

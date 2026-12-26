@@ -1,0 +1,29 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Frames {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌+◌, ◌<◌
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+use Rattle.wasm32.crate.needs {𝓁} as goal
+use Rattle.wasm_theory.specs.Mini.Control as C
+from std.Logic use inl, inr
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+pub mini-frames-storage_at-returns-then-align-eq0 : goal.mini-frames-storage_at-returns-then-align-eq0-goal
+unfolding C.storage_at
+mini-frames-storage_at-returns-then-align-eq0 known fits context m =
+    let end : known.saturating_add-end.result ≡ known.args.top + known.args.bytes = grind (usual, fits) in
+    let some : 0 < known.args.align = omega known.if-align-ne0.is in
+    let depth : known.round_up-depth.result ≡ C.round_up (known.args.top + known.args.bytes) known.args.align =
+      known.round_up-depth.ensures.value some (omega (fits, end)) ∙ ap (λ it. C.round_up it known.args.align) end in
+    grind (usual, depth)
+
+pub mini-frames-storage_at-returns : goal.mini-frames-storage_at-returns-goal
+unfolding C.storage_at
+mini-frames-storage_at-returns known fits context m =
+    let end : known.saturating_add-end.result ≡ known.args.top + known.args.bytes = grind (usual, fits) in
+    elim known.not-then-align-ne0.branch [
+      | inl way ↦ grind (usual, fits, end)
+      | inr way ↦ grind (usual, fits, end)
+    ]

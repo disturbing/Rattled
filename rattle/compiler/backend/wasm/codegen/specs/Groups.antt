@@ -1,0 +1,12 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The groups of bits that `swap_bytes` and `reverse_bits` put in the opposite order.
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- Single bits or bytes, and few enough that no place of one overflows.
+abbrev pub IsGrouped : (bits total count : ℕ) → Type 0
+IsGrouped bits total count = ((bits ≡ 1) ⊎ (bits ≡ 8)) × (total ≤ 128) × (count ≤ 128)
