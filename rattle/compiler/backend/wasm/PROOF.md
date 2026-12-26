@@ -52,11 +52,11 @@ AnTT function gives, or `None` where that gives `none`.
       says, what it asks of later steps, and what it can't say of library modules is under "What the encoder's proof
       says, and leaves".
 - [x] 2. `helpers.rt`: the same three functions, for any numbers that the module gives its names.
-- [ ] 3. `mini/words.rt`, `mini/terms.rt`, `mini/arithmetic.rt`: the same words, on numbers below their bounds.
+- [x] 3. `mini/words.rt`, `mini/terms.rt`, `mini/arithmetic.rt`: the same words, on numbers below their bounds.
 - [ ] 4. `mini/program.rt`, `mini/operands.rt`, `mini/objects.rt`, `mini/scalars.rt`, `mini/simple.rt`: the same
       commands. This rests on what `compiler/backend/abi/layout` already ensures about types and layouts.
 - [ ] 5. `mini/frames.rt`, `mini/calls.rt`, `calls.rt`: the same frames and call numbers.
-- [ ] 6. `selecting.rt`, `words.rt`: the same instructions for a word and for a command.
+- [x] 6. `selecting.rt`, `words.rt`: the same instructions for a word and for a command.
 - [ ] 7. `bodies.rt`, `bodies/functions.rt`: the same function, for the homes that `Choice` says, or a stub where it says none.
       `bodies/uses.rt` and `bodies/choices.rt` pick the homes, and need nothing but step 0.
 - [ ] 8. `mini/data.rt`, `loading.rt`, `table.rt`, `survey.rt`, `program.rt`: the same data and the same module.
@@ -158,6 +158,12 @@ tokens of AnTT's nested code (`IsCode` in `codegen/specs/Same.antt`).
 - **`selecting.rt` is proved in two steps**: it computes what `codegen/specs/Selecting.antt` says of lists, and
   `codegen/proofs/Selects.antt` proves that this is what `WasmBackend.Selecting` says of the code that they stand for.
 
+- **`words.rt` walks a word and a command with a list of what is left to do**, where AnTT calls itself. `run` in
+  `codegen/specs/Walk.antt` says which code such a list writes, and each step of a loop keeps that. An `if`'s first arm
+  is written first and moved behind the second, and the proof says that this gives the same `if`.
+- **If one gives no code, so does the other** (`SameCode` in `codegen/specs/Pushed.antt`): the contracts hold in both
+  directions.
+
 ## What the last theorem still has to discharge
 
 The parts are proved one by one, and a contract may ask for something that only a later part can show. None of these may
@@ -169,6 +175,8 @@ stay as a condition for users: the theorem in step 10 has none of them.
 | No sum reaches 2^64 | `padded`, `round_up`, `storage_at` | step 5, for the plan of a frame |
 | A local's number is below 2^32 | `spare_depth` | step 5 |
 | The helpers have the numbers 6, 7 and 8, as in AnTT (`Stands`) | `word_code`, and all that writes words | step 8, for programs |
+| The first local that a command may use, and the two after it, have numbers below 2^64 | `command_code`, `copy_code` | step 7 |
+| The bytes that a `Spread` fills are fewer than 2^64 (`SpreadsFit`) | `command_code` | step 4, from the sizes of types |
 | A name's address is what AnTT's `Places` say of the item, modulo 2^64, and the thread pointer is 0 (`Stands`) | the same | step 8 |
 | Holes that name something, constants below 2^32, a file below 2^32 bytes, sums that stop | the encoder | see "What the encoder's proof says, and leaves" |
 
@@ -246,6 +254,7 @@ needn't give the same.
   - as in `RattleMini.Objects`: `plus`, `times`, `width_for`, `load_integer`, `store_integer`, `minus`, `look_up`, `as_integer`, `get`, `set`, `field`, `advance`, `element`, `runs`, `get_variant`, `set_tag`
   - as in `Wasm.Valid`: `all`
   - otherwise: `bits_type` (`bits_type` of `RattleLanguage`); `move_object` (`move`)
+  - proved: `width_for`
 - [ ] **`mini/operands.rt`**
   - as in `WasmBackend.Sinking`: `is_among`
   - as in `RattleMini.Operands`: `word_at`, `code_behind`, `constant_number`, `item_address`, `local`, `source`, `type_of`, `read`, `read_word`, `write`, `place`, `table`, `known_callee`, `callee_pointer`, `callee_code`
@@ -267,7 +276,7 @@ needn't give the same.
 - [x] **`mini/terms.rt`**
   - as in `RattleMini.Arithmetic.Terms`: `is_zero`, `unless_zero`, `zero_with`, `plus`, `minus`, `times`, `both`, `either`, `differ`, `pick`, `opposite`, `pair`, `sum`, `difference`, `product`, `picked`, `are_equal`, `is_before`, `shifted_left`, `shifted_right`, `by_halves`, `product_is_long`
   - otherwise: `zero` (`number 0`); `all_ones` (the same); `half_of` (a half of `by_halves`); `is_nonzero` (in `product_is_long`)
-- [ ] **`mini/words.rt`**
+- [x] **`mini/words.rt`**
   - as in `RattleMini.Words`: `load`, `unary`, `binary`, `choose`
   - as in `RattleMini.Arithmetic.Terms`: `both`
   - as in `RattleMini.Numbers`: `literal`, `of_word`
@@ -299,6 +308,6 @@ needn't give the same.
 - [ ] **`table.rt`**
   - as in `RattleMini.Linker.Directory`: `scalar_number`, `hash`
   - otherwise: `and` (`mix`); `then` (two steps of `mix`); `from` (steps of `mix`); `times_plus` (a step of `mix`); `mix_of` (`mix_type`, looked up); `mix_all` (`mix_types`); `add_shape` (`mix_type`, a type at a time); `add_thing` (`hash`); `new` (a constructor); `shapes` (a field); `things` (a field); `shape` (a lookup); `thing` (a lookup); `is_full` (none: there are too many); `take_in` (none: from one table's numbers to another's); `renumbered` (none: the same); `all_renumbered` (none: the same); `arguments_of` (`layout`'s, and nothing for a foreign handle); `known_all` (none: the same); `number` (none: a type for its handle); `number_all` (none: the same); `value_of` (none: a handle for its type); `handle` (none: the same); `handles` (none: the same)
-- [ ] **`words.rt`**
+- [x] **`words.rt`**
   - as in `WasmBackend.Words`: `fits_in`, `to_word`, `of_word`, `number_code`, `gives`, `mask`, `unary_code`, `test_code`, `binary_code`, `most_by`, `at_most_code`, `half_kind`, `pieces`, `unless_none`, `misses`, `home_access`, `misses_all`, `apart_all`, `valid`, `inside_homes`, `indexed_below`, `access`, `is_framed`, `framed`, `framed_command`, `low_part`, `low_store`, `float_move`, `fill_code`, `flush_code`, `put_code`, `word_code`, `address_code`, `under_code`, `store_in`, `part_load`, `part_address`, `part_store`, `keeps_side`, `split_copy`, `whole_side`, `command_code`, `fits_side`
-  - otherwise: `cut` (none: code is appended here, and joined there); `push_word` (a step of `word_code`); `push_all` (its parts); `one_command` (`command_code` of one with no others in it); `address_of` (`address_for`, left open); `load_word` (cases of `load_code`); `store_word` (cases of `store_code`); `below_code` (`word_code` under a store); `with` (`◌++◌`); `load_below` (cases of `part_load`); `copy_code` (the copy in `command_code`); `bulk_copy` (the copy in `command_code`); `keep_word` (`store_in`); `needs_temporaries` (`split_copy`); `spread_code` (`doubled`, `copy_on` and `next_part`, in one loop)
+  - otherwise: `cut` (none: code is appended here, and joined there); `push_word` (a step of `word_code`); `push_all` (its parts); `one_command` (`command_code` of one with no others in it); `address_of` (`address_for`, left open); `load_word` (cases of `load_code`); `store_word` (cases of `store_code`); `below_code` (`word_code` under a store); `with` (the same record, with other homes); `load_below` (cases of `part_load`); `copy_code` (the copy in `command_code`); `bulk_copy` (the copy in `command_code`); `keep_word` (`store_in`); `needs_temporaries` (`split_copy`); `spread_code` (`doubled`, `copy_on` and `next_part`, in one loop)
