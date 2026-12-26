@@ -176,7 +176,7 @@ needn't give the same.
 - [x] **`encoder.rt`**
   - as in `Wasm.Encoder`: `ty_code`, `tys`, `function_type`, `unary_code`, `binary_code`, `compare_code`, `base`, `load_code`, `store_code`, `float_unary_code`, `float_binary_code`, `float_compare_code`, `float_base`, `conversion`, `constant`, `type_index`, `runs_of`, `block_type`, `code`, `instr`, `vector`, `section`
   - otherwise: `by_sign` (`is_signed`, added); `add` (`distinct` and `is_among`, a type at a time); `with_number` (cases of `instr`); `of` (`function_body`, before its numbers are known); `type_number` (`code_names`, for one function); `hole` (`instr`, for a number that isn't known yet); `place_of` (the number that `instr` has); `close` (the rest of `function_body`); `closed` (`function_body`, for some functions); `decimal` (a number's digits, in the export section); `name` (as in the import and export sections); `data_entry` (the data section in `encoded_as`); `encoded_as_importing` (`encoded_as true`); `first_section` (the first section of `encoded_as`); `code_and_data` (the last two sections of `encoded_as`); `own_calls` (none: only a library module uses it); `calls_by_table` (none: only a library module uses it); `encoded_library` (none: only a library module uses it)
-- [ ] **`helpers.rt`**
+- [x] **`helpers.rt`**
   - as in `WasmBackend.Helpers`: `get`, `put`, `k`, `op`, `division_round`, `division_choice`, `compare_round`, `compare_next`, `compare_answer`, `multiply_high_helper`, `long_division_helper`, `compare_bytes_helper`, `helpers`
   - as in `Wasm.Syntax`: `compare`
   - otherwise: `helper` (the record of a function); `multiply_high_body` (`multiply_high_helper`)
@@ -232,9 +232,9 @@ needn't give the same.
   - as in `RattleMini.Simple`: `run_bulk`, `set_word`, `sized_place`, `run_intrinsic`, `evaluate`, `simple`
   - as in `RattleMini.Objects`: `build`, `fill_array`
   - otherwise: `as_const` (the pattern `a_const n`); `constant_of` (`const_value` in `evaluate`); `set_number` (`set`)
-- [ ] **`mini/terms.rt`**
+- [x] **`mini/terms.rt`**
   - as in `RattleMini.Arithmetic.Terms`: `is_zero`, `unless_zero`, `zero_with`, `plus`, `minus`, `times`, `both`, `either`, `differ`, `pick`, `opposite`, `pair`, `sum`, `difference`, `product`, `picked`, `are_equal`, `is_before`, `shifted_left`, `shifted_right`, `by_halves`, `product_is_long`
-  - otherwise: `half_of` (a half of `Pair`); `is_nonzero` (`is_zero`, negated)
+  - otherwise: `zero` (`number 0`); `all_ones` (the same); `half_of` (a half of `by_halves`); `is_nonzero` (in `product_is_long`)
 - [ ] **`mini/words.rt`**
   - as in `RattleMini.Words`: `load`, `unary`, `binary`, `choose`
   - as in `RattleMini.Arithmetic.Terms`: `both`

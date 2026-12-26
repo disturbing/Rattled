@@ -1,0 +1,169 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Terms {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+from Rattle.layout.specs.Handles use Meaning
+use Rattle.wasm32.crate.needs {𝓁} as goal
+use Rattle.wasm32.specs.Held as held
+from Rattle.wasm32.specs.Held use word_of
+use Rattle.wasm_theory.specs.Mini.Arithmetic.Terms as T
+use Rattle.wasm_theory.specs.Mini.Words as M
+from std.Bool use Bool, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+not_zero : (m : Meaning) (w : held.Word) → ¬ (w ≡ held.number 0) → T.is_zero (word_of m w) ≡ false
+unfolding T.is_zero
+not_zero m (held.number zero) other = absurd (other refl)
+not_zero m (held.number (suc n)) _ = refl
+not_zero m (held.below _) _ = refl
+not_zero m (held.above _) _ = refl
+not_zero m (held.address_of _) _ = refl
+not_zero m held.thread_pointer _ = refl
+not_zero m (held.load _ _) _ = refl
+not_zero m (held.unary _ _) _ = refl
+not_zero m (held.binary _ _ _) _ = refl
+not_zero m (held.choose _ _ _) _ = refl
+not_zero m (held.long_quotient _ _ _ _ _) _ = refl
+not_zero m (held.long_remainder _ _ _ _ _) _ = refl
+not_zero m (held.compare_bytes _ _ _) _ = refl
+
+pub mini-terms-is_zero-returns : goal.mini-terms-is_zero-returns-goal
+unfolding T.is_zero
+mini-terms-is_zero-returns known m = elim known.«matches!after-match-word».branch [
+  | inl way ↦
+      let zero_there : known.args.word.now ≡ held.number 0 = grind usual in
+      rw (zero_there, way.value-is) refl
+  | inr way ↦
+      let other : ¬ (known.args.word.now ≡ held.number 0) = λ is. grind usual in
+      way.value-is ∙ sym (not_zero m known.args.word.now other)
+]
+
+pub mini-terms-plus-returns : goal.mini-terms-plus-returns-goal
+unfolding T.plus
+mini-terms-plus-returns known m = known.unless_zero.ensures.value m
+
+pub mini-terms-both-returns : goal.mini-terms-both-returns-goal
+unfolding T.both
+mini-terms-both-returns known m = known.zero_with.ensures.value m
+
+pub mini-terms-either-returns : goal.mini-terms-either-returns-goal
+unfolding T.either
+mini-terms-either-returns known m = known.unless_zero.ensures.value m
+
+pub mini-terms-differ-returns : goal.mini-terms-differ-returns-goal
+unfolding T.differ
+mini-terms-differ-returns known m = known.unless_zero.ensures.value m
+
+pub mini-terms-zero_with-returns : goal.mini-terms-zero_with-returns-goal
+mini-terms-zero_with-returns known m =
+    grind (usual, known.is_zero.ensures.value m)
+
+pub mini-terms-minus-returns : goal.mini-terms-minus-returns-goal
+unfolding T.minus
+mini-terms-minus-returns known m = grind (usual, known.is_zero.ensures.value m)
+
+pub mini-terms-pick-returns : goal.mini-terms-pick-returns-goal
+unfolding T.pick
+mini-terms-pick-returns known m = grind (usual, known.is_zero.ensures.value m)
+
+pub mini-terms-times-returns : goal.mini-terms-times-returns-goal
+unfolding T.times
+mini-terms-times-returns known m =
+    rw (known.zero_with.ensures.value m) refl
+
+pub mini-terms-sum-returns : goal.mini-terms-sum-returns-goal
+unfolding T.sum
+mini-terms-sum-returns known m =
+    rw (known.pair.ensures.value, known.plus-high.ensures.value m, known.plus.ensures.value m,
+        known.binary-carry.ensures.value, known.plus-first.ensures.value m) refl
+
+pub mini-terms-difference-returns : goal.mini-terms-difference-returns-goal
+unfolding T.difference
+mini-terms-difference-returns known m =
+    rw (known.pair.ensures.value, known.minus-3.ensures.value m, known.minus-2.ensures.value m,
+        known.minus.ensures.value m, known.binary-borrow.ensures.value) refl
+
+pub mini-terms-product-returns : goal.mini-terms-product-returns-goal
+unfolding T.product
+mini-terms-product-returns known m =
+    rw (known.pair.ensures.value, known.times-3.ensures.value m, known.plus-high.ensures.value m,
+        known.times-2.ensures.value m, known.plus.ensures.value m, known.times.ensures.value m,
+        known.binary-carried.ensures.value) refl
+
+pub mini-terms-picked-returns : goal.mini-terms-picked-returns-goal
+unfolding T.picked
+mini-terms-picked-returns known m =
+    rw (known.pair.ensures.value, known.pick-2.ensures.value m, known.pick.ensures.value m) refl
+
+pub mini-terms-are_equal-returns : goal.mini-terms-are_equal-returns-goal
+unfolding T.are_equal
+mini-terms-are_equal-returns known m =
+    rw (known.both.ensures.value m, known.binary-2.ensures.value, known.binary.ensures.value) refl
+
+pub mini-terms-shifted_left-returns : goal.mini-terms-shifted_left-returns-goal
+unfolding T.shifted_left
+mini-terms-shifted_left-returns known m =
+    let copied : known.clone.result ≡ known.binary-moved.result = grind usual in
+    rw (known.picked.ensures.value m, known.pair-2.ensures.value, known.pair.ensures.value,
+        copied, known.both.ensures.value m, known.either-high.ensures.value m,
+        known.binary-2.ensures.value, known.binary-carried.ensures.value, known.minus.ensures.value m,
+        known.binary.ensures.value, known.binary-moved.ensures.value, known.zero.ensures.value) refl
+
+pub mini-terms-by_halves-returns : goal.mini-terms-by_halves-returns-goal
+unfolding T.by_halves
+mini-terms-by_halves-returns known m =
+    rw (known.pair.ensures.value, known.half_of-2.ensures.value m, known.half_of.ensures.value m) refl
+
+pub mini-terms-is_nonzero-returns : goal.mini-terms-is_nonzero-returns-goal
+mini-terms-is_nonzero-returns known m =
+    rw (known.binary.ensures.value, known.zero.ensures.value) refl
+
+pub mini-terms-product_is_long-returns : goal.mini-terms-product_is_long-returns-goal
+unfolding T.product_is_long
+mini-terms-product_is_long-returns known m =
+    rw (known.either-2.ensures.value m, known.binary-3.ensures.value, known.plus.ensures.value m,
+        known.binary-carried.ensures.value, known.either-highs.ensures.value m,
+        known.either.ensures.value m, known.is_nonzero-4.ensures.value m, known.binary-2.ensures.value,
+        known.is_nonzero-3.ensures.value m, known.binary.ensures.value, known.both.ensures.value m,
+        known.is_nonzero-2.ensures.value m, known.is_nonzero.ensures.value m,
+        known.plus-middle.ensures.value m, known.times-2.ensures.value m, known.times.ensures.value m) refl
+
+pub mini-terms-is_before-returns : goal.mini-terms-is_before-returns-goal
+unfolding T.is_before
+mini-terms-is_before-returns known m =
+    let op_is : held.binary_of known.if-is_signed.op ≡ elim known.args.is_signed [ true ↦ M.is_less | false ↦ M.is_below ] =
+      elim known.if-is_signed.branch [
+        | inl way ↦ rw (way.op-is, way.if-is_signed.is) refl
+        | inr way ↦ rw (way.op-is, way.if-is_signed.is) refl
+      ] in
+    rw (known.pick.ensures.value m, known.binary-3.ensures.value, known.binary-2.ensures.value,
+        known.binary.ensures.value, op_is) refl
+
+pub mini-terms-shifted_right-returns : goal.mini-terms-shifted_right-returns-goal
+unfolding T.shifted_right
+mini-terms-shifted_right-returns known m =
+    let copied : known.clone.result ≡ known.binary-moved.result = grind usual in
+    let high = word_of m known.args.a.now.high in
+    let op_is : held.binary_of known.if-is_signed.op
+          ≡ elim known.args.is_signed [ true ↦ M.shift_right_signed | false ↦ M.shift_right ] =
+      elim known.if-is_signed.branch [
+        | inl way ↦ rw (way.op-is, way.if-is_signed.is) refl
+        | inr way ↦ rw (way.op-is, way.if-is_signed.is) refl
+      ] in
+    let sign_is : word_of m known.if-is_signed-2.sign
+          ≡ elim known.args.is_signed [
+              | true ↦ M.binary M.shift_right_signed high (M.number 63)
+              | false ↦ M.number 0
+            ] =
+      elim known.if-is_signed-2.branch [
+        | inl way ↦ rw (way.sign-is, way.binary-sign.ensures.value, way.if-is_signed-2.is) refl
+        | inr way ↦ rw (way.sign-is, way.zero-sign.ensures.value, way.if-is_signed-2.is) refl
+      ] in
+    rw (known.picked.ensures.value m, known.pair-2.ensures.value, known.pair.ensures.value,
+        copied, known.both.ensures.value m, known.either-low.ensures.value m,
+        known.binary-2.ensures.value, known.binary-carried.ensures.value, known.minus.ensures.value m,
+        known.binary.ensures.value, sign_is, known.binary-moved.ensures.value, op_is) refl

@@ -6,6 +6,8 @@ pub mod Emitted
 pub mod Holes
 pub mod Closing
 pub mod Encoded
+pub mod Held
+pub from Held use fields as mini-words-Word-fields
 pub mod Joining
 pub mod Runs
 pub mod Same

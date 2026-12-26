@@ -5,8 +5,8 @@
 //! type's sign says, and a result has only its own bits right.
 
 use crate::mini::terms::{
-    ALL_ONES, ZERO, are_equal, both, by_halves, differ, difference, either, is_before, minus, opposite, pair,
-    pick, picked, plus, product, product_is_long, shifted_left, shifted_right, sum,
+    all_ones, are_equal, both, by_halves, differ, difference, either, is_before, minus, opposite, pair, pick,
+    picked, plus, product, product_is_long, shifted_left, shifted_right, sum, zero,
 };
 use crate::mini::words::{Binary, Number, Unary, Width, Word, binary as word_binary, literal, low_word, of_word, unary as word_unary};
 use mir::{BinaryOp, IntTy, Mode, UnaryOp, WideOp};
@@ -86,7 +86,7 @@ pub fn extended(ty: IntTy, a: &Number) -> Number {
 
 /// The sum of `count` groups of this many bits, in the opposite order.
 fn reversed(bits: u64, total: u64, a: &Word, count: u64) -> Word {
-    let mut sum = ZERO;
+    let mut sum = zero();
     for i in 0..count {
         let shifted = word_binary(Binary::ShiftRight, a, &Word::Number(i.saturating_mul(bits)));
         let group = both(&shifted, &Word::Number(low_word(power(bits).saturating_sub(1))));
@@ -99,9 +99,9 @@ fn reversed(bits: u64, total: u64, a: &Word, count: u64) -> Word {
 fn is_negative(ty: IntTy, a: &Number) -> Word {
     if ty.is_signed() {
         let word = if is_long(ty) { &a.high } else { &a.low };
-        word_binary(Binary::IsLess, word, &ZERO)
+        word_binary(Binary::IsLess, word, &zero())
     } else {
-        ZERO
+        zero()
     }
 }
 
@@ -237,11 +237,11 @@ fn rotated(ty: IntTy, a: &Number, to_the_left: &Word, to_the_right: &Word) -> Nu
 }
 
 fn opposite_amount(ty: IntTy, b: &Number) -> Word {
-    amount_of(ty, &of_word(minus(&ZERO, &b.low)))
+    amount_of(ty, &of_word(minus(&zero(), &b.low)))
 }
 
 fn complement(a: &Number) -> Number {
-    each(Binary::Xor, a, &pair(ALL_ONES, ALL_ONES))
+    each(Binary::Xor, a, &pair(all_ones(), all_ones()))
 }
 
 fn subtracted(ty: IntTy, mode: Mode, a: &Number, b: &Number) -> Number {
@@ -259,10 +259,10 @@ fn div_overflows(ty: IntTy, a: &Number, b: &Number) -> Word {
     if ty.is_signed() {
         both(
             &equal(ty, a, &extended(ty, &literal(least(ty)))),
-            &equal(ty, b, &pair(ALL_ONES, ALL_ONES)),
+            &equal(ty, b, &pair(all_ones(), all_ones())),
         )
     } else {
-        ZERO
+        zero()
     }
 }
 
@@ -291,7 +291,7 @@ pub fn binary(ty: IntTy, op: BinaryOp, a: &Number, b: &Number) -> Option<Number>
         }
         BinaryOp::Mul(_) => product(a, b),
         BinaryOp::Div(Mode::Saturating) => {
-            saturate(ty, &div_overflows(ty, a, b), &ZERO, &quotient(ty, a, b))
+            saturate(ty, &div_overflows(ty, a, b), &zero(), &quotient(ty, a, b))
         }
         BinaryOp::Div(_) => quotient(ty, a, b),
         BinaryOp::Rem(_) => rest(ty, a, b),

@@ -9,6 +9,7 @@ pub mod Last
 pub mod Leb
 pub mod Library
 pub mod Listing
+pub mod Mini
 pub mod Runs
 pub mod Sections
 pub mod Tables
