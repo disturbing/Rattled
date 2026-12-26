@@ -10,6 +10,7 @@ pub mod Groups
 pub mod Held
 pub from Held use fields as mini-words-Word-fields
 pub mod Joining
+pub mod Noted
 pub mod Placed
 pub mod Pushed
 pub mod Reversed

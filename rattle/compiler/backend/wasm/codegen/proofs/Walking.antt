@@ -7,12 +7,14 @@ from Prim.Native.Nat use min, suc, zero, ℕ
 from Rattle.layout.specs.Handles use Meaning
 from Rattle.wasm32.crate.proofs.Emitting use tokens-then
 from Rattle.wasm32.specs.Emitted use Names, Token, ends, otherwise, tokens
-from Rattle.wasm32.specs.Held use Word
+from Rattle.wasm32.specs.Held use Word, parts_of
+from Rattle.wasm32.specs.Noted use Every, PushingNoted, WordNoted
 from Rattle.wasm32.specs.Pushed use SameCode
 from Rattle.wasm32.specs.Reversed use reversed
 from Rattle.wasm32.specs.Walk use
-    AllDoable, Doable, State, Step, code, doing_of, doings_of, end_arms, first_arm, if_test, run, second_arm, step_of, steps_of, written_by
-from Rattle.wasm32.types use syntax-Instr as Instr, words-Doing as Doing, words-Pushing as Pushing
+    State, Step, code, doing_of, doings_of, end_arms, first_arm, if_test, run, second_arm, step_of, steps_of, written_by
+from Rattle.wasm32.types use
+    mini-program-Places as Places, syntax-Instr as Instr, words-Doing as Doing, words-Pushing as Pushing
 use Rattle.wasm_theory.specs.Backend.Words as B
 from Rattle.wasm_theory.specs.Backend.Words use ◌>>◌
 from RattleLanguage.Options use bind
@@ -92,14 +94,35 @@ doings_push m names frame t [] _ = refl
 doings_push m names frame t (first ∷ rest) a =
     ap (λ it. it ++ [ doing_of m names frame t first ]) (doings_push m names frame t rest a)
 
-pub doable_push : (rest : List (Doing Word)) (a : Doing Word) → AllDoable rest → Doable a → AllDoable (rest ++ [ a ])
-doable_push [] a _ it = (it, tt)
-doable_push (_ ∷ rest) a (first, others) it = (first, doable_push rest a others it)
+mod _ {A : Type 0} (P : A → Type 0) where
+  pub every_push : (rest : List A) (a : A) → Every P rest → P a → Every P (rest ++ [ a ])
+  every_push [] a _ it = (it, tt)
+  every_push (_ ∷ rest) a (first, others) it = (first, every_push rest a others it)
 
-pub doable_pop : (rest : List (Doing Word)) (a : Doing Word) → AllDoable (rest ++ [ a ]) → AllDoable rest × Doable a
-doable_pop [] a (it, _) = (tt, it)
-doable_pop (_ ∷ rest) a (first, others) =
-    let (left, it) = doable_pop rest a others in ((first, left), it)
+  pub every_pop : (rest : List A) (a : A) → Every P (rest ++ [ a ]) → Every P rest × P a
+  every_pop [] a (it, _) = (tt, it)
+  every_pop (_ ∷ rest) a (first, others) =
+      let (left, it) = every_pop rest a others in ((first, left), it)
+
+  pub every_join : (a b : List A) → Every P a → Every P b → Every P (a ++ b)
+  every_join [] _ _ others = others
+  every_join (_ ∷ a) b (first, rest) others = (first, every_join a b rest others)
+
+-- The parts of a word name only what the word names.
+pub parts_noted : (places : Places) (word : Word) → WordNoted places word
+    → Every (PushingNoted places) (map Pushing.Word (parts_of word))
+parts_noted _ (Word.number _) _ = tt
+parts_noted _ (Word.below _) _ = tt
+parts_noted _ (Word.above _) _ = tt
+parts_noted _ (Word.address_of _) _ = tt
+parts_noted _ Word.thread_pointer _ = tt
+parts_noted _ (Word.load _ _) a = (a, tt)
+parts_noted _ (Word.unary _ _) a = (a, tt)
+parts_noted _ (Word.binary _ _ _) (a, b) = (b, (a, tt))
+parts_noted _ (Word.choose _ _ _) (a, (b, c)) = (c, (b, (a, tt)))
+parts_noted _ (Word.compare_bytes _ _ _) (a, (b, c)) = (c, (b, (a, tt)))
+parts_noted _ (Word.long_quotient _ _ _ _ _) (a, (b, (c, d))) = (d, (c, (b, (a, tt))))
+parts_noted _ (Word.long_remainder _ _ _ _ _) (a, (b, (c, d))) = (d, (c, (b, (a, tt))))
 
 pub taken : {A B : Type 0} (f : A → B) (n : ℕ) (all : List A) → map f (take n all) ≡ take n (map f all)
 taken f zero _ = refl

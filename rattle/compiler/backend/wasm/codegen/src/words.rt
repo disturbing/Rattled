@@ -12,6 +12,7 @@ ghost { from Rattle.layout.specs.Handles use Meaning };
 ghost { from Rattle.wasm32.specs.Emitted use Names, Token, comparison_of, function_type_of, single, token_of, tokens_in };
 ghost { use Rattle.wasm32.specs.Emitted as emitted };
 ghost { from Rattle.wasm32.specs.Held use binary_of, command_of, half_of, item_of, parts_of, unary_of, width_of, word_of };
+ghost { from Rattle.wasm32.specs.Noted use CommandNoted, Every, IsNoted, PushingNoted, WordNoted };
 ghost { from Rattle.wasm32.specs.Pushed use Emits, SameCode, Tells, access_of, framed_address, moved, piece_of };
 ghost { from Rattle.wasm32.specs.Same use promoted_of };
 ghost { from Rattle.wasm32.specs.Walk use GoesOn, IsSingle, SpreadsFit, Stands, code, run, steps_of, written_by };
@@ -587,6 +588,7 @@ impl<'f> Frame<'f> {
         ensures {
             (m : Meaning) (names : Names) (frame : B.Frame)
             → Stands m names self.now frame
+            → IsNoted self.now.places.now item.now
             → Emits names out.old out.new (B.number_code (B.address_for frame (item_of m item.now)))
         }
     {
@@ -628,6 +630,7 @@ impl<'f> Frame<'f> {
         ensures {
             (m : Meaning) (names : Names) (frame : B.Frame)
             → Stands m names self.now frame
+            → WordNoted self.now.places.now word.now
             → SameCode names result out.old out.new (B.word_code frame (word_of m word.now))
         }
     {
@@ -671,11 +674,17 @@ impl<'f> Frame<'f> {
             (m : Meaning) (names : Names) (frame : B.Frame)
             (starts : List ℕ) (arms : List (List Token))
             → Stands m names self.now frame
+            → WordNoted self.now.places.now word.now
             → GoesOn result
                 (run (code (B.word_code frame (word_of m word.now)) ∷ steps_of m names frame waiting.old)
                   (record { written = written_by names out.old; starts = starts; arms = arms }))
                 (run (steps_of m names frame waiting.new)
                   (record { written = written_by names out.new; starts = starts; arms = arms }))
+        }
+        ensures noted {
+            Every (PushingNoted self.now.places.now) waiting.old
+            → WordNoted self.now.places.now word.now
+            → Every (PushingNoted self.now.places.now) waiting.new
         }
     {
         match word {
@@ -746,6 +755,7 @@ impl<'f> Frame<'f> {
         ensures {
             (m : Meaning) (names : Names) (frame : B.Frame)
             → Stands m names self.now frame
+            → WordNoted self.now.places.now a.now
             → SameCode names result out.old out.new (B.address_code frame (word_of m a.now))
         }
     {
@@ -759,6 +769,7 @@ impl<'f> Frame<'f> {
         ensures {
             (m : Meaning) (names : Names) (frame : B.Frame)
             → Stands m names self.now frame
+            → WordNoted self.now.places.now address.now
             → SameCode names result out.old out.new
                 (B.under_code (B.address_code frame (word_of m address.now)) (access_of to))
         }
@@ -773,6 +784,8 @@ impl<'f> Frame<'f> {
         ensures {
             (m : Meaning) (names : Names) (frame : B.Frame)
             → Stands m names self.now frame
+            → WordNoted self.now.places.now to.now
+            → WordNoted self.now.places.now a.now
             → SameCode names result out.old out.new
                 (B.store_in frame (width_of w) (word_of m to.now) (word_of m a.now))
         }
@@ -850,6 +863,7 @@ impl<'f> Frame<'f> {
         ensures {
             (m : Meaning) (names : Names) (frame : B.Frame)
             → Stands m names self.now frame
+            → WordNoted self.now.places.now a.now
             → SameCode names result out.old out.new (B.keeps_side frame t (word_of m a.now))
         }
     {
@@ -865,6 +879,8 @@ impl<'f> Frame<'f> {
         ensures {
             (m : Meaning) (names : Names) (frame : B.Frame)
             → Stands m names self.now frame
+            → WordNoted self.now.places.now to.now
+            → WordNoted self.now.places.now from.now
             → t + 2 < 2 ^ 64
             → size ≤ 64
             → SameCode names result out.old out.new
@@ -906,6 +922,8 @@ impl<'f> Frame<'f> {
         ensures {
             (m : Meaning) (names : Names) (frame : B.Frame)
             → Stands m names self.now frame
+            → WordNoted self.now.places.now to.now
+            → WordNoted self.now.places.now from.now
             → t + 2 < 2 ^ 64
             → SameCode names result out.old out.new
                 (B.command_code frame t (M.copy size (word_of m to.now) (word_of m from.now)))
@@ -933,6 +951,8 @@ impl<'f> Frame<'f> {
         ensures {
             (m : Meaning) (names : Names) (frame : B.Frame)
             → Stands m names self.now frame
+            → WordNoted self.now.places.now to.now
+            → WordNoted self.now.places.now from.now
             → SameCode names result out.old out.new
                 (B.address_code frame (word_of m to.now) >> B.address_code frame (word_of m from.now)
                   >> some (W.const (W.i32_of (size % 2 ^ 32)) ⨾ (W.memory_copy ⨾ done)))
@@ -949,6 +969,7 @@ impl<'f> Frame<'f> {
         ensures {
             (m : Meaning) (names : Names) (frame : B.Frame)
             → Stands m names self.now frame
+            → WordNoted self.now.places.now word.now
             → SameCode names result out.old out.new
                 (B.word_code frame (word_of m word.now) >> some (B.one (W.local_set index)))
         }
@@ -963,6 +984,7 @@ impl<'f> Frame<'f> {
         ensures {
             (m : Meaning) (names : Names) (frame : B.Frame)
             → Stands m names self.now frame
+            → CommandNoted self.now.places.now command.now
             → t + 2 < 2 ^ 64
             → SpreadsFit command.now
             → SameCode names result out.old out.new (B.command_code frame t (command_of m command.now))
@@ -1005,6 +1027,7 @@ impl<'f> Frame<'f> {
         ensures {
             (m : Meaning) (names : Names) (frame : B.Frame)
             → Stands m names self.now frame
+            → CommandNoted self.now.places.now command.now
             → t + 2 < 2 ^ 64
             → IsSingle command.now
             → SpreadsFit command.now

@@ -11,13 +11,14 @@ from Rattle.layout.specs.Handles use Meaning
 use Rattle.wasm32.crate.needs {𝓁} as goal
 from Rattle.wasm32.crate.proofs.Answers.Words {𝓁} use access_below, access_else
 from Rattle.wasm32.crate.proofs.Emitting use tokens-then
-from Rattle.wasm32.crate.proofs.Walking use cut_at, dropped_of, ends_with, ends_without, next_four, next_three, next_two, run_if, run_then, steps_join, steps_push, taken, top_is
+from Rattle.wasm32.crate.proofs.Walking use cut_at, dropped_of, ends_with, ends_without, every_join, every_pop, every_push, next_four, next_three, next_two, parts_noted, run_if, run_then, steps_join, steps_push, taken, top_is
 from Rattle.wasm32.specs.Emitted use Names, Token, token_of
-from Rattle.wasm32.specs.Held use Word, binary_of, half_of, unary_of, width_of, word_of
+from Rattle.wasm32.specs.Held use Word, binary_of, half_of, parts_of, unary_of, width_of, word_of
 use Rattle.wasm32.specs.Held as held
+from Rattle.wasm32.specs.Noted use Every, IsNoted, PushingNoted, WordNoted
 from Rattle.wasm32.specs.Reversed use reversed
 from Rattle.wasm32.specs.Walk use State, code, run, step_of, steps_of, written_by
-from Rattle.wasm32.types use mini-words-Binary as Binary, syntax-Instr as Instr, words-Pushing as Pushing
+from Rattle.wasm32.types use mini-program-Places as Places, mini-words-Binary as Binary, syntax-Instr as Instr, words-Pushing as Pushing
 use Rattle.wasm_theory.specs.Backend.Words as B
 from Rattle.wasm_theory.specs.Backend.Words use ◌>>◌
 use Rattle.wasm_theory.specs.Mini.Words as M
@@ -110,8 +111,8 @@ mod _ (m : Meaning) (frame : B.Frame) where
   binary_word Binary.IsEqual (held.compare_bytes _ _ _) _ = refl
 
 pub words-impl-Frame-f-address_of-returns : goal.words-impl-Frame-f-address_of-returns-goal
-words-impl-Frame-f-address_of-returns known m names frame stands =
-    grind (usual, stands.items known.args.item.now, map-append (token_of names), append-nil)
+words-impl-Frame-f-address_of-returns known m names frame stands noted =
+    grind (usual, stands.items known.args.item.now, noted, map-append (token_of names), append-nil)
 
 pub words-impl-Frame-f-load_below-returns-in-Refused : goal.words-impl-Frame-f-load_below-returns-in-Refused-goal
 unfolding B.word_code
@@ -137,13 +138,13 @@ pub words-cut-returns : goal.words-cut-returns-goal
 words-cut-returns known = grind (usual, cut_at known.args.start known.args.out.old)
 
 pub words-impl-Frame-f-address_code-returns : goal.words-impl-Frame-f-address_code-returns-goal
-words-impl-Frame-f-address_code-returns known m names frame stands =
-    grind (usual, known.word_code.ensures.value m names frame stands, map-append (token_of names), append_assoc,
+words-impl-Frame-f-address_code-returns known m names frame stands noted =
+    grind (usual, known.word_code.ensures.value m names frame stands noted, map-append (token_of names), append_assoc,
           append-nil, tokens-then)
 
 pub words-impl-Frame-f-under_code-returns : goal.words-impl-Frame-f-under_code-returns-goal
-words-impl-Frame-f-under_code-returns known m names frame stands = elim known.match-to.branch [
-  | inl way ↦ grind (usual, way.address_code.ensures.value m names frame stands, append-nil)
+words-impl-Frame-f-under_code-returns known m names frame stands noted = elim known.match-to.branch [
+  | inl way ↦ grind (usual, way.address_code.ensures.value m names frame stands noted, append-nil)
   | inr way ↦ grind (usual, append-nil)
 ]
 
@@ -151,13 +152,13 @@ pub words-binary_code-returns-in-IsEqual : goal.words-binary_code-returns-in-IsE
 words-binary_code-returns-in-IsEqual known names _ = grind (usual, known.test_code.ensures.value names)
 
 pub words-impl-Frame-f-word_code-loop-waiting-init : goal.words-impl-Frame-f-word_code-loop-waiting-init-goal
-words-impl-Frame-f-word_code-loop-waiting-init known m names frame stands = grind usual
+words-impl-Frame-f-word_code-loop-waiting-init known noted = (grind (usual, noted), λ m names frame stands. grind usual)
 
 pub words-impl-Frame-f-word_code-returns : goal.words-impl-Frame-f-word_code-returns-goal
-words-impl-Frame-f-word_code-returns known m names frame stands =
+words-impl-Frame-f-word_code-returns known m names frame stands noted =
     let (none_wait, _) = popped_none known.loop-waiting.waiting (sym known.in-None.is ∙ known.pop.ensures.last) known.pop.ensures.rest in
     ends_with names known.args.out.old known.args.out.new (B.word_code frame (word_of m known.args.word.now)) tt
-      (sym (known.loop-waiting.invariant m names frame stands) ∙ grind (usual, none_wait))
+      (sym ((known.loop-waiting.invariant noted).1 m names frame stands) ∙ grind (usual, none_wait))
 
 mod _ (m : Meaning) (names : Names) (frame : B.Frame) where
   abbrev at : List Instr → List ℕ → List (List Instr) → State
@@ -177,31 +178,45 @@ mod _ (m : Meaning) (names : Names) (frame : B.Frame) where
       subst (λ it. run it now ≡ whole)
         (ap (steps_of m names frame) (popped waiting last others) ∙ steps_push m names frame rest next) is
 
+next_noted : (places : Places) {waiting rest : List (Pushing Word)} {next : Pushing Word}
+    → some next ≡ get_elem? waiting (length waiting - 1)
+    → rest ≡ take (length waiting - 1) waiting
+    → Every (PushingNoted places) waiting
+    → Every (PushingNoted places) rest × PushingNoted places next
+next_noted places {waiting} {rest} {next} last others all =
+    every_pop (PushingNoted places) rest next (subst (Every (PushingNoted places)) (popped waiting last others) all)
+
 pub words-impl-Frame-f-word_code-returns-in_err-push_word : goal.words-impl-Frame-f-word_code-returns-in_err-push_word-goal
-words-impl-Frame-f-word_code-returns-in_err-push_word known m names frame stands =
+words-impl-Frame-f-word_code-returns-in_err-push_word known m names frame stands noted =
     let loop = known.loop-waiting in
+    let (all_noted, so_far) = loop.invariant noted in
     let so_far = next_is m names frame (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest
-      (loop.invariant m names frame stands) in
+      (so_far m names frame stands) in
+    let (_, it) = next_noted known.args.self.now.places.now (sym known.in-Some.is ∙ known.pop.ensures.last)
+      known.pop.ensures.rest all_noted in
+    let its : WordNoted known.args.self.now.places.now known.in-Word.field-0.now = grind (usual, it) in
     let step = known.push_word.ensures.value m names frame (reversed loop.starts)
-      (map (written_by names) (reversed loop.arms)) stands in
+      (map (written_by names) (reversed loop.arms)) stands its in
     ends_without {A = Unit {0}} names known.args.out.old known.args.out.new (B.word_code frame (word_of m known.args.word.now))
       (sym so_far ∙ grind (usual, step))
 
 pub words-impl-Frame-f-word_code-returns-in_err-pop : goal.words-impl-Frame-f-word_code-returns-in_err-pop-goal
-words-impl-Frame-f-word_code-returns-in_err-pop known m names frame stands =
+words-impl-Frame-f-word_code-returns-in_err-pop known m names frame stands noted =
     let loop = known.loop-waiting in
+    let (all_noted, so_far) = loop.invariant noted in
     let so_far = next_is m names frame (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest
-      (loop.invariant m names frame stands) in
+      (so_far m names frame stands) in
     let (empty, _) = popped_none loop.starts
       (sym known.in_err-pop.is ∙ known.pop-in-SecondArm.ensures.last) known.pop-in-SecondArm.ensures.rest in
     ends_without {A = Unit {0}} names known.args.out.old known.args.out.new (B.word_code frame (word_of m known.args.word.now))
       (sym so_far ∙ grind (usual, empty))
 
 pub words-impl-Frame-f-word_code-returns-in_err-pop-2 : goal.words-impl-Frame-f-word_code-returns-in_err-pop-2-goal
-words-impl-Frame-f-word_code-returns-in_err-pop-2 known m names frame stands =
+words-impl-Frame-f-word_code-returns-in_err-pop-2 known m names frame stands noted =
     let loop = known.loop-waiting in
+    let (all_noted, so_far) = loop.invariant noted in
     let so_far = next_is m names frame (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest
-      (loop.invariant m names frame stands) in
+      (so_far m names frame stands) in
     let (empty, _) = popped_none loop.arms
       (sym known.in_err-pop-2.is ∙ known.pop-in-EndArms.ensures.last) known.pop-in-EndArms.ensures.rest in
     ends_without {A = Unit {0}} names known.args.out.old known.args.out.new (B.word_code frame (word_of m known.args.word.now))
@@ -214,14 +229,25 @@ pub words-binary_code-returns : goal.words-binary_code-returns-goal
 words-binary_code-returns known names own = grind (usual, map-append (token_of names))
 
 pub words-impl-Frame-f-word_code-loop-waiting-preserved : goal.words-impl-Frame-f-word_code-loop-waiting-preserved-goal
-words-impl-Frame-f-word_code-loop-waiting-preserved known m names frame stands =
+words-impl-Frame-f-word_code-loop-waiting-preserved known noted =
+    let places = known.args.self.now.places.now in
+    let (all_noted, before) = known.loop-waiting.invariant noted in
+    let (others, it) = next_noted places (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest all_noted in
+    (elim known.match-next.branch [
+      | inl way ↦
+          let its : WordNoted places way.in-Word.field-0.now = grind (usual, it) in
+          grind (usual, way.push_word.ensures.noted others its)
+      | inr _ ↦ grind (usual, others)
+    ], λ m names frame stands.
     let loop = known.loop-waiting in
     let starts = reversed loop.starts in
     let arms = map (written_by names) (reversed loop.arms) in
     let so_far = next_is m names frame (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest
-      (loop.invariant m names frame stands) in
+      (before m names frame stands) in
     elim known.match-next.branch [
-      | inl way ↦ grind (usual, so_far, way.push_word.ensures.value m names frame starts arms stands)
+      | inl way ↦
+          let its : WordNoted places way.in-Word.field-0.now = grind (usual, it) in
+          grind (usual, so_far, way.push_word.ensures.value m names frame starts arms stands its)
       | inr (inl way) ↦ grind (usual, so_far, map-append (token_of names), append_assoc, append-nil, tokens-then)
       | inr (inr (inl way)) ↦ grind (usual, so_far, way.unary_code.ensures.value names)
       | inr (inr (inr (inl way))) ↦ grind (usual, so_far, way.binary_code.ensures.value names stands.multiply_high)
@@ -238,10 +264,10 @@ words-impl-Frame-f-word_code-loop-waiting-preserved known m names frame stands =
       | inr (inr (inr (inr (inr (inr (inr (inr way))))))) ↦
           let top = top_is (popped loop.arms (sym way.in_ok-pop-2.is ∙ way.pop-in-EndArms.ensures.last) way.pop-in-EndArms.ensures.rest) in
           grind (usual, so_far, top, map-append (token_of names), append_assoc, append-nil, tokens-then)
-    ]
+    ])
 
 pub words-impl-Frame-f-push_word-returns-in-Some : goal.words-impl-Frame-f-push_word-returns-in-Some-goal
-words-impl-Frame-f-push_word-returns-in-Some known m names frame starts arms stands =
+words-impl-Frame-f-push_word-returns-in-Some known m names frame starts arms stands noted =
     let a = known.in-Binary.field-1 in
     let b = known.in-Binary.field-2 in
     let (c, other) = known.in-Some.field-0 in
@@ -254,7 +280,7 @@ words-impl-Frame-f-push_word-returns-in-Some known m names frame starts arms sta
 
 pub words-impl-Frame-f-push_word-returns : goal.words-impl-Frame-f-push_word-returns-goal
 unfolding B.word_code
-words-impl-Frame-f-push_word-returns known m names frame starts arms stands =
+words-impl-Frame-f-push_word-returns known m names frame starts arms stands noted =
     let later = steps_of m names frame known.args.waiting.old in
     let now : State = record { written = written_by names known.args.out.old; starts = starts; arms = arms } in
     let push = steps_push m names frame in
@@ -262,7 +288,9 @@ words-impl-Frame-f-push_word-returns known m names frame starts arms stands =
       | inl way ↦ grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
       | inr (inl way) ↦ grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
       | inr (inr (inl way)) ↦ grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
-      | inr (inr (inr (inl way))) ↦ grind (usual, way.address_of.ensures.value m names frame stands,
+      | inr (inr (inr (inl way))) ↦
+          let its : IsNoted known.args.self.now.places.now way.deref-item.result.now = grind (usual, noted) in
+          grind (usual, way.address_of.ensures.value m names frame stands its,
                 map-append (token_of names), append_assoc, append-nil, tokens-then)
       | inr (inr (inr (inr (inl way)))) ↦ grind (usual, way.number_code-in-ThreadPointer.ensures.value names,
                 stands.thread, map-append (token_of names), append_assoc, append-nil, tokens-then)
@@ -312,3 +340,16 @@ words-impl-Frame-f-push_word-returns known m names frame starts arms stands =
           grind (usual, stands.compare_bytes, next_three a b c (some (B.one (W.call 8))) later now, push,
                 steps_join m names frame)
     ]
+
+pub words-impl-Frame-f-push_word-returns-in-Some-clause-noted : goal.words-impl-Frame-f-push_word-returns-in-Some-clause-noted-goal
+words-impl-Frame-f-push_word-returns-in-Some-clause-noted known all noted =
+    let places = known.args.self.now.places.now in
+    let (_, other) = known.in-Some.field-0 in
+    let its : WordNoted places other.now = grind (usual, noted) in
+    grind (usual, all, its, every_push (PushingNoted places))
+
+pub words-impl-Frame-f-push_word-returns-clause-noted : goal.words-impl-Frame-f-push_word-returns-clause-noted-goal
+words-impl-Frame-f-push_word-returns-clause-noted known all noted =
+    let places = known.args.self.now.places.now in
+    let parts = parts_noted places known.args.word.now noted in
+    grind (usual, all, noted, parts, every_push (PushingNoted places), every_join (PushingNoted places))

@@ -28,12 +28,13 @@ from Rattle.wasm32.specs.Runs use into
 from Rattle.wasm32.specs.Whole use
     AllHaveHoles, ListsTypes, adding_all, all_types, body_types, closings, function_exports,
     own_types, segment_of, type_numbers, types_named, types_of
+from Rattle.wasm32.specs.Noted use CommandNoted, Every, PushingNoted, WordNoted
 from Rattle.wasm32.specs.Reversed use reversed
 from Rattle.wasm32.specs.Same use promoted_of
 use Rattle.wasm32.specs.Selecting as S
 from Rattle.wasm32.specs.Pushed use piece_of
 from Rattle.wasm32.specs.Waiting use Remains, all_commands_framed, all_framed, settled, total_of
-from Rattle.wasm32.specs.Walk use AllDoable, SpreadsFit, Stands, code, doings_of, run, steps_of, written_by
+from Rattle.wasm32.specs.Walk use Doable, SpreadsFit, Stands, code, doings_of, run, steps_of, written_by
 from Rattle.wasm32.types use words-Pushing as Pushing
 use Rattle.wasm_theory.specs.Backend.Words as B
 use Rattle.wasm_theory.specs.Mini.Arithmetic as A
@@ -362,16 +363,18 @@ words-push_all = record {
 abbrev pub words-impl-Frame-f-word_code {𝓁} : words-impl-Frame-f-word_code-given {𝓁, 0}
 words-impl-Frame-f-word_code = record {
   loop-waiting = λ at.
-      (m : Meaning) (names : Names) (frame : B.Frame)
-      → Stands m names at.args.self.now frame
-      → run (steps_of m names frame at.waiting)
-          (record {
-            written = written_by names at.out.old;
-            starts = reversed at.starts;
-            arms = map (written_by names) (reversed at.arms);
-          })
-        ≡ run [ code (B.word_code frame (word_of m at.args.word.now)) ]
-            (record { written = written_by names at.args.out.old; starts = []; arms = [] });
+      WordNoted at.args.self.now.places.now at.args.word.now
+      → Every (PushingNoted at.args.self.now.places.now) at.waiting
+        × ((m : Meaning) (names : Names) (frame : B.Frame)
+          → Stands m names at.args.self.now frame
+          → run (steps_of m names frame at.waiting)
+              (record {
+                written = written_by names at.out.old;
+                starts = reversed at.starts;
+                arms = map (written_by names) (reversed at.arms);
+              })
+            ≡ run [ code (B.word_code frame (word_of m at.args.word.now)) ]
+                (record { written = written_by names at.args.out.old; starts = []; arms = [] }));
 }
 
 -- What waits reads only homes if and only if the whole does.
@@ -419,7 +422,8 @@ abbrev pub words-impl-Frame-f-command_code {𝓁} : words-impl-Frame-f-command_c
 words-impl-Frame-f-command_code = record {
   loop-waiting = λ at.
       SpreadsFit at.args.command.now
-      → AllDoable at.waiting
+      → CommandNoted at.args.self.now.places.now at.args.command.now
+      → Every (Doable at.args.self.now.places.now) at.waiting
         × ((m : Meaning) (names : Names) (frame : B.Frame)
           → Stands m names at.args.self.now frame
           → at.args.t + 2 < 2 ^ 64
@@ -440,6 +444,8 @@ words-impl-Frame-f-split_copy = record {
       (at.at + total_of (map piece_of at.w-iterator) ≡ at.args.size)
       × ((m : Meaning) (names : Names) (frame : B.Frame)
         → Stands m names at.args.self.now frame
+        → WordNoted at.args.self.now.places.now at.args.to.now
+        → WordNoted at.args.self.now.places.now at.args.from.now
         → at.args.t + 2 < 2 ^ 64
         → run
             [ code (B.part_loads frame at.args.t (word_of m at.args.to.now) (word_of m at.args.from.now) at.at
@@ -453,6 +459,8 @@ words-impl-Frame-f-split_copy = record {
       (at.at ≡ total_of (map piece_of at.w-iterator))
       × ((m : Meaning) (names : Names) (frame : B.Frame)
         → Stands m names at.args.self.now frame
+        → WordNoted at.args.self.now.places.now at.args.to.now
+        → WordNoted at.args.self.now.places.now at.args.from.now
         → at.args.t + 2 < 2 ^ 64
         → run [ code (B.part_stores frame (word_of m at.args.to.now) 0 (map piece_of at.w-iterator)) ]
             (record { written = written_by names at.out.old; starts = []; arms = [] })
