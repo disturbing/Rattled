@@ -10,6 +10,7 @@ pub mod Growing
 pub mod Closing
 pub mod Flat
 pub mod Joining
+pub mod Emitting
 pub mod Same
 pub mod Selects
 pub mod Listing

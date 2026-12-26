@@ -16,3 +16,4 @@ pub mod Sections
 pub mod Tables
 pub mod Types
 pub mod Whole
+pub mod Words

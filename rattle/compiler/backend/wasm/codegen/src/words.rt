@@ -7,6 +7,15 @@
 //! Each function appends to `out`, and gives `None` where that one has no code. Then `out` may have a part
 //! of it, which the caller drops.
 
+ghost { from Rattle.layout.specs.Handles use Meaning };
+ghost { from Rattle.wasm32.specs.Emitted use Names, comparison_of, function_type_of, single, token_of };
+ghost { from Rattle.wasm32.specs.Held use half_of, unary_of, width_of, word_of };
+ghost { from Rattle.wasm32.specs.Pushed use Emits, SameCode, access_of, framed_address };
+ghost { from Rattle.wasm32.specs.Same use promoted_of };
+ghost { use Rattle.wasm_theory.specs.Backend.Words as B };
+ghost { use Wasm.Syntax as W };
+ghost { from std.List use map };
+
 use crate::helpers::{COMPARE_BYTES_FUNCTION, LONG_DIVISION_FUNCTION, MULTIPLY_HIGH_FUNCTION};
 use crate::mini::objects::width_for;
 use crate::mini::program::Places;
@@ -51,44 +60,60 @@ pub const TO_INT: Instr = Instr::Change(Conversion::ToInt(FloatTy::F64));
 
 pub const TO_FLOAT: Instr = Instr::Change(Conversion::ToFloat(FloatTy::F64));
 
-pub fn load_word(w: Width, offset: u64) -> Instr {
+pub fn load_word(w: Width, offset: u64) -> Instr
+    ensures { (names : Names) → token_of names result ≡ single (W.load W.i64 (B.width_of (width_of w)) W.unsigned offset) }
+{
     Instr::Load(Ty::I64, w, Sign::Unsigned, offset)
 }
 
-pub fn store_word(w: Width) -> Instr {
+pub fn store_word(w: Width) -> Instr
+    ensures { (names : Names) → token_of names result ≡ single (W.store W.i64 (B.width_of (width_of w)) 0) }
+{
     Instr::Store(Ty::I64, w, 0)
 }
 
 /// From what the local holds to the word.
-pub fn to_word(out: &mut Code, float: bool) {
+pub fn to_word(out: &mut Code, float: bool)
+    ensures { (names : Names) → Emits names out.old out.new (B.to_word float) }
+{
     if float {
         out.push(TO_INT);
     }
 }
 
 /// And back.
-pub fn of_word(out: &mut Code, float: bool) {
+pub fn of_word(out: &mut Code, float: bool)
+    ensures { (names : Names) → Emits names out.old out.new (B.of_word float) }
+{
     if float {
         out.push(TO_FLOAT);
     }
 }
 
-pub fn number_code(out: &mut Code, n: u64) {
+pub fn number_code(out: &mut Code, n: u64)
+    ensures { (names : Names) → Emits names out.old out.new (B.number_code n) }
+{
     out.push(Instr::Const(Value::I64Of(n)));
 }
 
 /// The address this many bytes below the frame pointer.
-pub fn below_code(out: &mut Code, depth: u64) {
+pub fn below_code(out: &mut Code, depth: u64)
+    ensures { (names : Names) → Emits names out.old out.new (framed_address W.sub depth) }
+{
     out.push(Instr::LocalGet(FRAME_POINTER));
     number_code(out, depth);
     out.push(SUB);
 }
 
-pub fn gives() -> FunctionType {
+pub fn gives() -> FunctionType
+    ensures { function_type_of result ≡ B.gives }
+{
     FunctionType { parameters: Vec::new(), results: vec![WORD] }
 }
 
-fn mask(w: Width) -> u64 {
+fn mask(w: Width) -> u64
+    ensures { result ≡ B.mask (width_of w) }
+{
     match w {
         Width::Bits8 => 0xff,
         Width::Bits16 => 0xffff,
@@ -97,7 +122,9 @@ fn mask(w: Width) -> u64 {
     }
 }
 
-fn unary_code(out: &mut Code, op: Unary) {
+fn unary_code(out: &mut Code, op: Unary)
+    ensures { (names : Names) → Emits names out.old out.new (B.unary_code (unary_of op)) }
+{
     match op {
         Unary::ZeroExtend(w) => {
             number_code(out, mask(w));
@@ -112,7 +139,9 @@ fn unary_code(out: &mut Code, op: Unary) {
 }
 
 /// A test gives 0 or 1, as a word.
-fn test_code(out: &mut Code, c: Comparison) {
+fn test_code(out: &mut Code, c: Comparison)
+    ensures { (names : Names) → Emits names out.old out.new (B.test_code (comparison_of c)) }
+{
     out.push(Instr::Compare(Ty::I64, c));
     out.push(EXTEND);
 }
@@ -140,17 +169,23 @@ fn binary_code(out: &mut Code, op: Binary) {
 }
 
 /// The largest word that this one times keeps within a word.
-fn most_by(c: u64) -> u64 {
+fn most_by(c: u64) -> u64
+    ensures { result ≡ B.most_by c }
+{
     if c == 0 { u64::MAX } else { u64::MAX / c }
 }
 
 /// With a word on the stack: 1 if it is at most `most_by c`, else 0.
-fn at_most_code(out: &mut Code, c: u64) {
+fn at_most_code(out: &mut Code, c: u64)
+    ensures { (names : Names) → Emits names out.old out.new (B.at_most_code c) }
+{
     number_code(out, most_by(c));
     test_code(out, Comparison::Le(Sign::Unsigned));
 }
 
-fn half_kind(half: Half) -> u64 {
+fn half_kind(half: Half) -> u64
+    ensures { result ≡ B.half_kind (half_of half) }
+{
     match half {
         Half::Low => 0,
         Half::High => 1,
@@ -203,12 +238,16 @@ pub enum Access {
 }
 
 /// The `count` bytes `depth` below the frame pointer miss the home.
-pub fn misses(p: &Promoted, depth: u64, count: u64) -> bool {
-    p.depth.saturating_add(count) <= depth
-        || depth.saturating_add(byte_count(p.width)) <= p.depth
+pub fn misses(p: &Promoted, depth: u64, count: u64) -> bool
+    ensures { result ≡ B.misses (promoted_of p.now) depth count }
+{
+    let own = byte_count(p.width);
+    count <= depth && p.depth <= depth - count || own <= p.depth && depth <= p.depth - own
 }
 
-pub fn home_access(promoted: &[Promoted], depth: u64, w: Width) -> Access {
+pub fn home_access(promoted: &[Promoted], depth: u64, w: Width) -> Access
+    ensures { access_of result ≡ B.home_access (map promoted_of promoted.now) depth (width_of w) }
+{
     for p in promoted {
         if p.depth == depth {
             return if p.width == w {
@@ -226,17 +265,33 @@ pub fn home_access(promoted: &[Promoted], depth: u64, w: Width) -> Access {
     Access::InMemory
 }
 
-pub fn misses_all(promoted: &[Promoted], depth: u64, count: u64) -> bool {
-    promoted.iter().all(|p| misses(p, depth, count))
+pub fn misses_all(promoted: &[Promoted], depth: u64, count: u64) -> bool
+    ensures { result ≡ B.misses_all (map promoted_of promoted.now) depth count }
+{
+    for p in promoted {
+        if !misses(p, depth, count) {
+            return false;
+        }
+    }
+    true
 }
 
 /// Each of the others has another local and other bytes.
-pub fn apart_all(p: &Promoted, others: &[Promoted]) -> bool {
-    others.iter().all(|q| p.index != q.index && misses(q, p.depth, byte_count(p.width)))
+pub fn apart_all(p: &Promoted, others: &[Promoted]) -> bool
+    ensures { result ≡ B.apart_all (promoted_of p.now) (map promoted_of others.now) }
+{
+    for q in others {
+        if p.index == q.index || !misses(q, p.depth, byte_count(p.width)) {
+            return false;
+        }
+    }
+    true
 }
 
 /// No home is in local 0, and no two share a local or a byte.
-pub fn valid(homes: &[Promoted]) -> bool {
+pub fn valid(homes: &[Promoted]) -> bool
+    ensures { result ≡ B.valid (map promoted_of homes.now) }
+{
     let mut rest = homes;
     while let Some((p, others)) = rest.split_first() {
         if p.index == 0 || !apart_all(p, others) {
@@ -247,23 +302,41 @@ pub fn valid(homes: &[Promoted]) -> bool {
     true
 }
 
-pub fn inside_homes(homes_end: u64, homes: &[Promoted]) -> bool {
-    homes.iter().all(|p| byte_count(p.width).saturating_add(64) <= p.depth && p.depth <= homes_end)
+pub fn inside_homes(homes_end: u64, homes: &[Promoted]) -> bool
+    ensures { result ≡ B.inside_homes homes_end (map promoted_of homes.now) }
+{
+    for p in homes {
+        if p.depth < byte_count(p.width).saturating_add(64) || homes_end < p.depth {
+            return false;
+        }
+    }
+    true
 }
 
-pub fn indexed_below(count: u64, homes: &[Promoted]) -> bool {
-    homes.iter().all(|p| p.index < count)
+pub fn indexed_below(count: u64, homes: &[Promoted]) -> bool
+    ensures { result ≡ B.indexed_below count (map promoted_of homes.now) }
+{
+    for p in homes {
+        if count <= p.index {
+            return false;
+        }
+    }
+    true
 }
 
 /// An access at an address below the frame pointer goes where the home there is.
-fn access(promoted: &[Promoted], address: &Word, w: Width) -> Access {
+fn access(promoted: &[Promoted], address: &Word, w: Width) -> Access
+    ensures { (m : Meaning) → access_of result ≡ B.access (map promoted_of promoted.now) (word_of m address.now) (width_of w) }
+{
     match address {
         Word::Below(depth) => home_access(promoted, *depth, w),
         _ => Access::InMemory,
     }
 }
 
-fn is_framed(address: &Word) -> bool {
+fn is_framed(address: &Word) -> bool
+    ensures { (m : Meaning) → result ≡ B.is_framed (word_of m address.now) }
+{
     matches!(address, Word::Below(_))
 }
 
@@ -308,7 +381,9 @@ pub fn framed_command(command: &Command) -> bool {
 }
 
 /// The low `w` of a word, as a store of `w` keeps it.
-pub fn low_part(out: &mut Code, w: Width) {
+pub fn low_part(out: &mut Code, w: Width)
+    ensures { (names : Names) → Emits names out.old out.new (B.low_part (width_of w)) }
+{
     if w != Width::Bits64 {
         number_code(out, mask(w));
         out.push(AND);
@@ -316,7 +391,9 @@ pub fn low_part(out: &mut Code, w: Width) {
 }
 
 /// The low `w` of the word on the stack replaces that of the local, which keeps the rest.
-pub fn low_store(out: &mut Code, w: Width, index: u64) {
+pub fn low_store(out: &mut Code, w: Width, index: u64)
+    ensures { (names : Names) → Emits names out.old out.new (B.low_store (width_of w) index) }
+{
     low_part(out, w);
     out.push(Instr::LocalGet(index));
     number_code(out, u64::MAX - mask(w));
@@ -337,7 +414,9 @@ fn float_move(to: Access, promoted: &[Promoted], w: Width, a: &Word) -> Option<(
 }
 
 /// Each promoted home's local, from the frame.
-pub fn fill_code(out: &mut Code, homes: &[Promoted]) {
+pub fn fill_code(out: &mut Code, homes: &[Promoted])
+    ensures { (names : Names) → Emits names out.old out.new (B.fill_code (map promoted_of homes.now)) }
+{
     for p in homes {
         below_code(out, p.depth);
         out.push(AS_ADDRESS);
@@ -348,7 +427,9 @@ pub fn fill_code(out: &mut Code, homes: &[Promoted]) {
 }
 
 /// Each promoted home back to the frame, from its local.
-pub fn flush_code(out: &mut Code, homes: &[Promoted]) {
+pub fn flush_code(out: &mut Code, homes: &[Promoted])
+    ensures { (names : Names) → Emits names out.old out.new (B.flush_code (map promoted_of homes.now)) }
+{
     for p in homes {
         below_code(out, p.depth);
         out.push(AS_ADDRESS);
@@ -361,7 +442,9 @@ pub fn flush_code(out: &mut Code, homes: &[Promoted]) {
 // ---- Loads and stores
 
 /// The word on the stack goes to a home's local, or its low bytes, or to memory, at the address below it.
-fn put_code(out: &mut Code, w: Width, to: Access) -> Option<()> {
+fn put_code(out: &mut Code, w: Width, to: Access) -> Option<()>
+    ensures { (names : Names) → SameCode names result out.old out.new (B.put_code (width_of w) (access_of to)) }
+{
     match to {
         Access::InLocal(index, float) => {
             low_part(out, w);
