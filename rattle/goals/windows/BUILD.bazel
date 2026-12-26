@@ -9,8 +9,6 @@ rattle_library(
     unproved = [
         "incremental",
         "older",
-        "optimized",
-        "red_zone",
     ],
     deps = ["//library/std"],
 )
