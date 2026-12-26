@@ -13,8 +13,8 @@ from Rattle.wasm32.specs.Noted use CommandNoted
 from Rattle.wasm32.specs.Placed use number_in
 from Rattle.wasm32.specs.Same use promoted_of
 from Rattle.wasm32.types use
-    mini-program-Places as Places, mini-words-Command as Command, mini-words-Item as Item, syntax-Instr as Instr, words-Doing as Doing, words-Frame as Frame,
-    words-Pushing as Pushing
+    mini-program-Places as Places, mini-words-Command as Command, mini-words-Item as Item,
+    syntax-Instr as Instr, words-Doing as Doing, words-Frame as Frame, words-Pushing as Pushing
 use Rattle.wasm_theory.specs.Backend.Words as B
 use Wasm.Syntax as W
 from Wasm.Syntax use done, ◌then◌
@@ -46,17 +46,17 @@ run (code (some it) ∷ later) now = run later (record now { written = now.writt
 run (first_arm ∷ later) now = run later (record now { starts = length now.written ∷ now.starts })
 run (second_arm ty ∷ later) now = elim now.starts [
   | [] ↦ none
-  | start ∷ starts ↦
-      run later (record {
-        written = take start now.written ++ if_test ty;
-        starts = starts;
-        arms = drop start now.written ∷ now.arms;
-      })
+  | start ∷ starts ↦ run later (record {
+    written = take start now.written ++ if_test ty;
+    starts = starts;
+    arms = drop start now.written ∷ now.arms;
+  })
 ]
 run (end_arms ∷ later) now = elim now.arms [
   | [] ↦ none
   | arm ∷ arms ↦
-      run later (record now { written = now.written ++ (otherwise ∷ (arm ++ [ ends ])); arms = arms })
+      run later
+        (record now { written = now.written ++ (otherwise ∷ (arm ++ [ ends ])); arms = arms })
 ]
 
 abbrev pub written_by : Names → List Instr → List Token
@@ -68,8 +68,7 @@ written_by names = map (token_of names)
 pub record Stands (m : Meaning) (names : Names) (own : Frame) (frame : B.Frame) : Type 0 where
   pub promoted : frame.promoted ≡ map promoted_of own.promoted.now
   pub thread : frame.thread ≡ 0
-  pub items :
-      (item : Item) (number : ℕ)
+  pub items : (item : Item) (number : ℕ)
       → number_in own.places.now item ≡ some number
       → names.address number ≡ B.address_for frame (item_of m item) % 2 ^ 64
   pub multiply_high : names.own 6 ≡ 6
@@ -88,7 +87,8 @@ mod _ (m : Meaning) (names : Names) (frame : B.Frame) where
   step_of (Pushing.Unary op) = code (some (B.unary_code (unary_of op)))
   step_of (Pushing.Binary op) = code (B.binary_code (binary_of op))
   step_of (Pushing.AtMost c) = code (some (B.at_most_code c))
-  step_of (Pushing.Call kind function) = code (some (push_kind kind then B.one (W.call (names.own function))))
+  step_of (Pushing.Call kind function) =
+      code (some (push_kind kind then B.one (W.call (names.own function))))
   step_of Pushing.FirstArm = first_arm
   step_of Pushing.SecondArm = second_arm B.gives
   step_of Pushing.EndArms = end_arms

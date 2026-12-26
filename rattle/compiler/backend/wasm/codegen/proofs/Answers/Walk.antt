@@ -13,7 +13,7 @@ from Rattle.wasm32.crate.proofs.Answers.Words {𝓁} use access_below, access_el
 from Rattle.wasm32.crate.proofs.Emitting use tokens-then
 from Rattle.wasm32.crate.proofs.Walking use cut_at, dropped_of, ends_with, ends_without, every_join, every_pop, every_push, next_four, next_three, next_two, parts_noted, run_if, run_then, steps_join, steps_push, taken, top_is
 from Rattle.wasm32.specs.Emitted use Names, Token, token_of
-from Rattle.wasm32.specs.Held use Word, binary_of, half_of, parts_of, unary_of, width_of, word_of
+from Rattle.wasm32.specs.Held use Word, binary_of, half_of, unary_of, width_of, word_of
 use Rattle.wasm32.specs.Held as held
 from Rattle.wasm32.specs.Noted use Every, IsNoted, PushingNoted, WordNoted
 from Rattle.wasm32.specs.Reversed use reversed

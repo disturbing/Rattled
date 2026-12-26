@@ -26,8 +26,10 @@ mod _ (places : Places) where
   WordNoted (Word.unary _ a) = WordNoted a
   WordNoted (Word.binary _ a b) = WordNoted a × WordNoted b
   WordNoted (Word.choose test a b) = WordNoted test × (WordNoted a × WordNoted b)
-  WordNoted (Word.long_quotient _ a b c d) = WordNoted a × (WordNoted b × (WordNoted c × WordNoted d))
-  WordNoted (Word.long_remainder _ a b c d) = WordNoted a × (WordNoted b × (WordNoted c × WordNoted d))
+  WordNoted (Word.long_quotient _ a b c d) =
+      WordNoted a × (WordNoted b × (WordNoted c × WordNoted d))
+  WordNoted (Word.long_remainder _ a b c d) =
+      WordNoted a × (WordNoted b × (WordNoted c × WordNoted d))
   WordNoted (Word.compare_bytes a b c) = WordNoted a × (WordNoted b × WordNoted c)
   WordNoted _ = Unit {0}
 

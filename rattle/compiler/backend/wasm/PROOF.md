@@ -152,9 +152,10 @@ A contract of `mini` holds for every `Meaning` of the handles of types, and says
 tokens of AnTT's nested code (`IsCode` in `codegen/specs/Same.antt`).
 
 - **No name's address is 0** (`HasNoNull`): `select_code` and `branch_code` ask for it, since a division by an address
-  counts as one that never traps, while AnTT sees the number itself. `place_in` gives 0 for a name with no place. So
-  step 8 has to show that nothing is placed at 0, and to choose `Names` that give another number for a name that the
-  code does not have. The tokens are then the same.
+  counts as one that never traps, while AnTT sees the number itself. `names_in` gives the image's start even for a name
+  with no place, so step 8 only has to show that this isn't 0.
+- **A function numbers only the items that its own code names**, while AnTT's `Places` are the whole program's. So
+  `Stands` speaks of numbered items, and each word and command has to name only those.
 - **`selecting.rt` is proved in two steps**: it computes what `codegen/specs/Selecting.antt` says of lists, and
   `codegen/proofs/Selects.antt` proves that this is what `WasmBackend.Selecting` says of the code that they stand for.
 
@@ -169,16 +170,26 @@ tokens of AnTT's nested code (`IsCode` in `codegen/specs/Same.antt`).
 The parts are proved one by one, and a contract may ask for something that only a later part can show. None of these may
 stay as a condition for users: the theorem in step 10 has none of them.
 
-| Premise | Who asks | Who has to show it |
-|---|---|---|
-| No name's address is 0 (`HasNoNull`) | `select_code`, `branch_code` | step 8: nothing is placed at 0, and names that the code doesn't have get another number than the 0 of `place_in` |
-| No sum reaches 2^64 | `padded`, `round_up`, `storage_at` | step 5, for the plan of a frame |
-| A local's number is below 2^32 | `spare_depth` | step 5 |
-| The helpers have the numbers 6, 7 and 8, as in AnTT (`Stands`) | `word_code`, and all that writes words | step 8, for programs |
-| The first local that a command may use, and the two after it, have numbers below 2^64 | `command_code`, `copy_code` | step 7 |
-| The bytes that a `Spread` fills are fewer than 2^64 (`SpreadsFit`) | `command_code` | step 4, from the sizes of types |
-| A name's address is what AnTT's `Places` say of the item, modulo 2^64, and the thread pointer is 0 (`Stands`) | the same | step 8 |
-| Holes that name something, constants below 2^32, a file below 2^32 bytes, sums that stop | the encoder | see "What the encoder's proof says, and leaves" |
+| Premise | Who asks | Who has to show it | Why a real program meets it |
+|---|---|---|---|
+| No name's address is 0 (`HasNoNull`) | `select_code`, `branch_code` | step 8, that the image doesn't start at 0; `has_no_null` in `codegen/proofs/Standing.antt` shows the rest | It is about all numbers, and holds for all: `names_in` adds a place, or 0, to the image's start, which is above the stack. |
+| An item that the function has numbered has the address that AnTT's `Places` give it, modulo 2^64 (`Stands`) | `word_code`, and all that writes words | step 8 | It is about this function's items only. The image and all places end below 2^31, so nothing wraps. |
+| A word and a command name only items that the function has noted (`WordNoted`, `CommandNoted`) | the same | step 4 | Only `item_address` makes an `AddressOf`, and it notes the item before. A number stays until `take_noted`, which `compiled_in` and `function_code` call before a body is compiled, and `survey` after. |
+| The thread pointer is 0 (`Stands`) | the same | step 8 | `module_of` gives 0 to every function's frame. |
+| A frame has the homes that AnTT's has (`Stands`) | the same | step 7 | It is about one function, and both take the homes of the same choice. |
+| The helpers have the numbers 6, 7 and 8, as in AnTT (`Stands`) | the same | step 8, for programs | It is about these three. `IN_A_PROGRAM` gives each its own number. |
+| No sum reaches 2^64 | `padded`, `round_up`, `storage_at` | step 5, for the plan of a frame | It is about the sizes in one frame, and a type has at most 2^63 - 1 bytes. **A program with two locals of that size doesn't meet it.** Its frame fits no stack, so step 5 has to deal with it apart: refuse it, or show that both stop there. |
+| A local's number is below 2^32 | `spare_depth` | step 5 | It counts the words that one function passes, and its text is far shorter. |
+| The first local that a command may use, and the two after it, have numbers below 2^64 | `command_code`, `copy_code` | step 7 | It counts one function's locals. |
+| The bytes that a `Spread` fills are fewer than 2^64 (`SpreadsFit`) | `command_code` | step 4 | It is about one command. Only `fill_array` makes one, for an array that has a layout, and a layout bounds the size. |
+| Holes that name something, constants below 2^32, a file below 2^32 bytes, sums that stop | the encoder | see "What the encoder's proof says, and leaves" | Each is about one function's own names, holes and types, or about the one file. `meets` in `codegen/proofs/Example.antt` has them all. |
+
+The contracts also hold for every `Meaning` of the handles of types. One fits every table that `layout` makes, for a
+program whose target is `x86_64`, and that is the target that by77er's theorem asks for.
+
+A premise that no real program meets would make a contract empty, and no later step would notice before step 8. So
+`codegen/proofs/Standing.antt` builds `Stands` and `HasNoNull` for a program in which another function has an item that
+this one doesn't name, and takes from `word_code`'s contract the code of a word with an address.
 
 A library build leaves out the helpers that it doesn't call, and gives the others new numbers. AnTT's theorem isn't about
 libraries, so the last theorem may leave them out, if it says so.
