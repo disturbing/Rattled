@@ -4,6 +4,8 @@
 //! A program, as the front end gives it, and the items that its code names. The counterpart of `RattleMini.Source`,
 //! and of `Layouts`, whose work the `layout` crate does.
 
+ghost { from Rattle.wasm32.specs.Placed use number_in };
+
 use crate::next_number;
 use crate::mini::frames::Plan;
 use crate::mini::words::Item;
@@ -25,7 +27,9 @@ impl Places {
         Places { numbers: HashMap::new(), noted: Vec::new() }
     }
 
-    pub fn find(&self, item: &Item) -> Option<u32> {
+    pub fn find(&self, item: &Item) -> Option<u32>
+        ensures { result ≡ number_in self.now item.now }
+    {
         self.numbers.get(item).copied()
     }
 

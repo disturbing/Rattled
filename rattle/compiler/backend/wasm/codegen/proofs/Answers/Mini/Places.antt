@@ -1,0 +1,45 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The numbers of the items that code names: a lookup by the derived `==`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Places {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+from Rattle.layout.contracts {𝓁} use concrete-Concrete-impl-PartialEq-members as concretes
+from Rattle.layout.types use concrete-Concrete as Concrete
+from Rattle.std.specs.Collections.Hashed use value_of
+use Rattle.wasm32.contracts {𝓁} as contracts
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.specs.Placed use same_callee, same_item, same_type
+from Rattle.wasm32.types use mini-words-Callee as Callee, mini-words-Item as Item
+from std.Bool use Bool, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, ap₂, refl, ◌∙◌, ◌≡◌
+
+lists_eq : (a b : List Concrete) → list_eq concretes.eq a b ≡ list_eq same_type a b
+lists_eq [] [] = refl
+lists_eq [] (_ ∷ _) = refl
+lists_eq (_ ∷ _) [] = refl
+lists_eq (a ∷ rest) (b ∷ others) = ap₂ ◌&&◌ (grind usual) (lists_eq rest others)
+
+callee_eq : (a b : Callee) → contracts.mini-words-Callee-impl-PartialEq-members.eq a b ≡ same_callee a b
+callee_eq a b = grind (usual, lists_eq a.generic_args b.generic_args)
+
+item_eq : (a b : Item) → contracts.mini-words-Item-impl-PartialEq-members.eq a b ≡ same_item a b
+item_eq (Item.Function a) (Item.Function b) = grind (usual, callee_eq a b)
+item_eq (Item.Descriptor a) (Item.Descriptor b) = grind (usual, callee_eq a b)
+item_eq a b = grind usual
+
+same_values : {V : Type 0} {one other : Item → Bool} → ((it : Item) → one it ≡ other it)
+    → (all : List (Item × V)) → value_of one all ≡ value_of other all
+same_values _ [] = refl
+same_values each (first ∷ rest) = rw (each first.0, same_values each rest) refl
+
+pub mini-program-impl-Places-find-returns : goal.mini-program-impl-Places-find-returns-goal
+mini-program-impl-Places-find-returns known =
+    grind (usual, known.get.ensures.value default_hasher,
+      same_values (item_eq known.args.item.now) known.args.self.now.numbers)
