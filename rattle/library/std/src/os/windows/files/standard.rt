@@ -3,11 +3,36 @@
 
 //! The three standard streams are not files to this part. Descriptors 0 to 2 are the console, a pipe or a file that the
 //! process was started with, and reading and writing them needs the console's own functions (`ReadConsoleW`,
-//! `WriteConsoleW`), which the part `streams` has. These three functions are the only places where `files` meets it.
+//! `WriteConsoleW`), which the part `streams` has. These functions are the only places where `files` meets it.
 //! `stream_read` and `stream_write` call the functions of `streams` of the same names, and `close` of them does
-//! nothing.
+//! nothing. Any other descriptor can be a console too, as a copy of a standard one is: `is_console` tells.
 
+use crate::os::windows::consts::FILE_TYPE_CHAR;
+use crate::os::windows::kernel32::GetFileType;
 use crate::os::windows::streams;
+use crate::os::windows::types::Handle;
+
+/// Whether a handle is a console. A file on a disk or a pipe costs only the first question.
+#[partial]
+#[unconfined]
+pub(super) fn is_console(handle: Handle) -> bool {
+    let kind = unsafe { GetFileType(handle) };
+    kind == FILE_TYPE_CHAR && streams::is_console(handle)
+}
+
+/// `read` of a console by a descriptor that is not 0, 1 or 2.
+#[partial]
+#[unconfined]
+pub(super) unsafe fn console_read(handle: Handle, buffer: *mut u8, size: usize) -> isize {
+    unsafe { streams::console_read(handle, buffer, size) }
+}
+
+/// `write` of a console by a descriptor that is not 0, 1 or 2.
+#[partial]
+#[unconfined]
+pub(super) unsafe fn console_write(handle: Handle, bytes: *const u8, size: usize) -> isize {
+    unsafe { streams::console_write(handle, bytes, size) }
+}
 
 /// `read` of descriptor 0, 1 or 2.
 #[partial]
