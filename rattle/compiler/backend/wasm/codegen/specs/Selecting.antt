@@ -1,0 +1,163 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `selecting.rt` computes, on lists of instructions. It is written after `WasmBackend.Selecting`, which computes
+-- the same on nested code. `proofs/Selects.antt` proves that both give the same.
+
+from Prim.Native.Nat use suc, ℕ
+from Rattle.wasm32.specs.Emitted use value_ty_of
+from Rattle.wasm32.specs.Joining use if_else, nothing
+from Rattle.wasm32.types use
+    syntax-BinaryOp as BinaryOp, syntax-Conversion as Conversion, syntax-FloatTy as FloatTy,
+    syntax-Instr as Instr, syntax-Sign as Sign, syntax-Ty as Ty, syntax-Value as Value,
+    syntax-ValueTy as ValueTy, words-Promoted as Promoted
+from RattleLanguage.Options use any, bind, only_if
+use Wasm.Step as W
+from native.Bool use eqb, leb
+from native.List use length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+abbrev pub word : ValueTy
+word = ValueTy.Int Ty.I64
+
+abbrev pub whole_float : ValueTy
+whole_float = ValueTy.Float FloatTy.F64
+
+abbrev pub small : ValueTy
+small = ValueTy.Int Ty.I32
+
+abbrev pub held_type : (float : Bool) → ValueTy
+held_type false = word
+held_type true = whole_float
+
+abbrev pub local_type : List Promoted → ℕ → Option ValueTy
+local_type [] x = only_if (eqb x 0) word
+local_type (p ∷ rest) x = cond (eqb x p.index) (some (held_type p.float)) (local_type rest x)
+
+-- A value's type and code.
+abbrev pub Pushed : Type 0
+Pushed = ValueTy × List Instr
+
+-- What some locals hold, the latest first.
+abbrev pub Setting : Type 0
+Setting = List (ℕ × List Instr)
+
+abbrev pub value_in : Setting → ℕ → List Instr
+value_in [] x = [ Instr.LocalGet x ]
+value_in ((y, code) ∷ rest) x = cond (eqb x y) code (value_in rest x)
+
+abbrev pub is_divisor : List Instr → Bool
+is_divisor (Instr.Const (Value.I64Of n) ∷ []) = not (eqb n 0)
+is_divisor (Instr.Address _ ∷ []) = true
+is_divisor _ = false
+
+abbrev pub never_traps : BinaryOp → (b : List Instr) → Bool
+never_traps (BinaryOp.Div Sign.Unsigned) b = is_divisor b
+never_traps (BinaryOp.Rem Sign.Unsigned) b = is_divisor b
+never_traps (BinaryOp.Div Sign.Signed) _ = false
+never_traps (BinaryOp.Rem Sign.Signed) _ = false
+never_traps _ _ = true
+
+abbrev pub type_of : Value → ValueTy
+type_of (Value.I32Of _) = small
+type_of (Value.I64Of _) = word
+type_of (Value.FloatOf ty _) = ValueTy.Float ty
+
+abbrev pub same_ty : ValueTy → ValueTy → Bool
+same_ty a b = W.same_ty (value_ty_of a) (value_ty_of b)
+
+-- The stack's top is first.
+abbrev pub State : Type 0
+State = List Pushed × Setting
+
+abbrev pub on_one : (from to : ValueTy) → Instr → List Pushed → Option (List Pushed)
+on_one from to it [] = none
+on_one from to it ((ty, a) ∷ stack) = only_if (same_ty ty from) ((to, a ++ [ it ]) ∷ stack)
+
+abbrev pub may_run : Instr → (b : List Instr) → Bool
+may_run (Instr.Binary _ op) b = never_traps op b
+may_run _ _ = true
+
+abbrev pub on_two : (to : ValueTy) → Instr → List Pushed → Option (List Pushed)
+on_two to it ((right, b) ∷ (left, a) ∷ stack) =
+    only_if (same_ty right word && (same_ty left word && may_run it b)) ((to, a ++ (b ++ [ it ])) ∷ stack)
+on_two _ _ _ = none
+
+abbrev pub with_setting : Setting → Option (List Pushed) → Option State
+with_setting now o = bind o λ stack. some (stack, now)
+
+abbrev pub effect : (types : ℕ → Option ValueTy) → Instr → List Pushed → Setting → Option State
+effect _ (Instr.Const v) stack now = some ((type_of v, [ Instr.Const v ]) ∷ stack, now)
+effect _ (Instr.Address n) stack now = some ((word, [ Instr.Address n ]) ∷ stack, now)
+effect types (Instr.LocalGet x) stack now = bind (types x) λ ty. some ((ty, value_in now x) ∷ stack, now)
+effect types (Instr.LocalSet x) [] now = none
+effect types (Instr.LocalSet x) ((ty, a) ∷ stack) now =
+    bind (types x) λ own. only_if (same_ty own ty) (stack, (x, a) ∷ now)
+effect _ (Instr.Unary Ty.I64 op) stack now = with_setting now (on_one word word (Instr.Unary Ty.I64 op) stack)
+effect _ (Instr.Binary Ty.I64 op) stack now = with_setting now (on_two word (Instr.Binary Ty.I64 op) stack)
+effect _ (Instr.Compare Ty.I64 op) stack now = with_setting now (on_two small (Instr.Compare Ty.I64 op) stack)
+effect _ (Instr.Eqz Ty.I64) stack now = with_setting now (on_one word small (Instr.Eqz Ty.I64) stack)
+effect _ (Instr.Change (Conversion.ExtendI32 s)) stack now =
+    with_setting now (on_one small word (Instr.Change (Conversion.ExtendI32 s)) stack)
+effect _ (Instr.Change (Conversion.ExtendLow Ty.I64 w)) stack now =
+    with_setting now (on_one word word (Instr.Change (Conversion.ExtendLow Ty.I64 w)) stack)
+effect _ (Instr.Change (Conversion.ToInt FloatTy.F64)) stack now =
+    with_setting now (on_one whole_float word (Instr.Change (Conversion.ToInt FloatTy.F64)) stack)
+effect _ (Instr.Change (Conversion.ToFloat FloatTy.F64)) stack now =
+    with_setting now (on_one word whole_float (Instr.Change (Conversion.ToFloat FloatTy.F64)) stack)
+effect _ _ _ _ = none
+
+abbrev pub effects : (types : ℕ → Option ValueTy) → List Instr → List Pushed → Setting → Option Setting
+effects _ [] [] now = some now
+effects _ [] (_ ∷ _) _ = none
+effects types (i ∷ rest) stack now = bind (effect types i stack now) λ next. effects types rest next.0 next.1
+
+abbrev pub all_set : Setting → (seen : List ℕ) → List ℕ
+all_set [] seen = seen
+all_set ((x, _) ∷ rest) seen = all_set rest (cond (any (eqb x) seen) seen (x ∷ seen))
+
+abbrev pub picks : (test : List Instr) (on_true on_false : Setting) → ℕ → List Instr
+picks test on_true on_false x =
+    value_in on_false x ++ (value_in on_true x ++ (test ++ [ Instr.Eqz Ty.I64, Instr.Select ]))
+
+abbrev pub selects : (test : List Instr) (on_true on_false : Setting) → List ℕ → (sets : List Instr) → List Instr
+selects _ _ _ [] sets = sets
+selects test on_true on_false (x ∷ rest) sets =
+    picks test on_true on_false x ++ selects test on_true on_false rest (Instr.LocalSet x ∷ sets)
+
+abbrev pub is_operation : Instr → Bool
+is_operation (Instr.Const _) = false
+is_operation (Instr.Address _) = false
+is_operation (Instr.LocalGet _) = false
+is_operation _ = true
+
+abbrev pub cost : List Instr → ℕ
+cost [] = 0
+cost (it ∷ rest) = cond (is_operation it) (suc (cost rest)) (cost rest)
+
+abbrev pub is_local : List Instr → Bool
+is_local (Instr.LocalGet _ ∷ []) = true
+is_local _ = false
+
+abbrev pub longest_arm : ℕ
+longest_arm = 24
+
+abbrev pub most_cost : ℕ
+most_cost = 10
+
+abbrev pub select_code : (types : ℕ → Option ValueTy) → (test on_true on_false : List Instr) → Option (List Instr)
+select_code types test on_true on_false =
+    bind (only_if (is_local test && (leb (length on_true) longest_arm && leb (length on_false) longest_arm)) tt) λ _.
+      bind (effects types on_true [] []) λ a.
+        bind (effects types on_false [] []) λ b.
+          let code = selects test a b (all_set a (all_set b [])) [] in
+          only_if (leb (cost code) most_cost && (leb (length on_true) (length code) && leb (length on_false) (length code)))
+            code
+
+abbrev pub branch_code : (types : ℕ → Option ValueTy) → (test on_true on_false : List Instr) → List Instr
+branch_code types test on_true on_false = elim (select_code types test on_true on_false) [
+  | some code ↦ code
+  | none ↦ test ++ (Instr.Eqz Ty.I64 ∷ if_else nothing on_false on_true)
+]

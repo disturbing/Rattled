@@ -11,6 +11,7 @@ pub mod Library
 pub mod Listing
 pub mod Mini
 pub mod Runs
+pub mod Selecting
 pub mod Sections
 pub mod Tables
 pub mod Types

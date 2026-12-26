@@ -9,6 +9,8 @@ pub mod Encoded
 pub mod Held
 pub from Held use fields as mini-words-Word-fields
 pub mod Joining
+pub mod Reversed
 pub mod Runs
 pub mod Same
+pub mod Selecting
 pub mod Whole
