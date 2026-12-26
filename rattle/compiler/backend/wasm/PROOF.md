@@ -145,6 +145,19 @@ the repository's CI does. It has Node make an instance of each module, and looks
 
 `tests/unproved/wasm32.sh` builds library modules too, but only compares them with each other.
 
+## What the proofs of words and selects say, and leave
+
+A contract of `mini` holds for every `Meaning` of the handles of types, and says what AnTT's `Word` a result stands for
+(`word_of` in `codegen/specs/Held.antt`). A contract about code holds for every `Names`, and says that the list has the
+tokens of AnTT's nested code (`IsCode` in `codegen/specs/Same.antt`).
+
+- **No name's address is 0** (`HasNoNull`): `select_code` and `branch_code` ask for it, since a division by an address
+  counts as one that never traps, while AnTT sees the number itself. `place_in` gives 0 for a name with no place. So
+  step 8 has to show that nothing is placed at 0, and to choose `Names` that give another number for a name that the
+  code does not have. The tokens are then the same.
+- **`selecting.rt` is proved in two steps**: it computes what `codegen/specs/Selecting.antt` says of lists, and
+  `codegen/proofs/Selects.antt` proves that this is what `WasmBackend.Selecting` says of the code that they stand for.
+
 ## Each function, and what it has to equal
 
 `tests/proof_list.py` checks that each function of `codegen` is here. A name with nothing after it is that of the
@@ -249,9 +262,9 @@ needn't give the same.
   - otherwise: `text` (a message); `fmt` (a message); `describe` (a message); `size_of` (`total`); `set_place` (how `numbered` and `laid` add places); `place_of` (`find`); `mode_of` (the stack's end is a constant there)
 - [ ] **`resume.rt`**
   - otherwise: `from_label` (as in `RattleDenotation.Coroutine`); `what_is_left` (the end of `inside` and `inside_arms` there); `resumed` (as there, with `entries` and `or_abort`)
-- [ ] **`selecting.rt`**
-  - as in `WasmBackend.Selecting`: `local_type`, `value_in`, `is_divisor`, `never_traps`, `effect`, `effects`, `all_set`, `cost`, `select_code`, `branch_code`
-  - otherwise: `on_one` (cases of `effect`); `on_two` (cases of `effect`)
+- [x] **`selecting.rt`**
+  - as in `WasmBackend.Selecting`: `local_type`, `value_in`, `is_divisor`, `never_traps`, `effect`, `effects`, `all_set`, `select_code`, `branch_code`
+  - otherwise: `is_worth_it` (`cost`, up to `most_cost`); `type_of` (`Wasm.Step.ty_of`); `on_one` (cases of `effect`); `on_two` (cases of `effect`)
 - [ ] **`sinking.rt`**
   - as in `WasmBackend.Sinking`: `operand_ok`, `operands_ok`, `place_ok`, `argument_ok`, `arguments_ok`, `callee_ok`, `rvalue_ok`, `sink_body`, `sink_statement`, `built_in`, `sink_function`
   - otherwise: `window_at` (the start of `window`, with `prefixed`); `sink_to_nested` (`sink_body` up to a statement with others in it); `begin_side` (the side in `window`); `after_side` (the rest of `window`); `next_arm` (`sink_statement` of a `Switch`); `go_on` (the rest of `sink_body`); `statement` (the statement of a nested body, built again); `has` (the predicate `dead`)

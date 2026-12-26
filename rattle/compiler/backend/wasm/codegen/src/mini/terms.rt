@@ -230,7 +230,7 @@ pub fn by_halves(is_quotient: bool, a: &Number, b: &Number) -> Number
 
 fn half_of(is_quotient: bool, half: Half, a: &Number, b: &Number) -> Word
     ensures {
-        (m : Meaning) → word_of m result ≡ 
+        (m : Meaning) → word_of m result ≡
             held.long_of is_quotient (held.half_of half) (word_of m a.now.low) (word_of m a.now.high) (word_of m b.now.low)
               (word_of m b.now.high)
     }
