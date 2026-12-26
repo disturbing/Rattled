@@ -79,12 +79,15 @@ $programs = (New-Item -ItemType Directory "$work\programs").FullName
 Copy-Item "$reference\programs\*" $programs
 $names = (Get-ChildItem "$programs\*.rt").BaseName
 $library = Get-Content "$folder\lib\x86_64-windows\std.crates"
-foreach ($name in 'hello', 'library_loans', 'word_frequency') {
-    $built = Run $rattle (@('build', '--unproved', '--baseline', '--crate-name', $name, '--output', "$name.exe") + $library + "$name=programs/$name.rt,core,std")
-    if ($built.Code -ne 0) { Fail "$name.exe is not built: $($built.Said)"; continue }
-    $ran = Run "$work\$name.exe" @()
-    if ($ran.Code -eq 0 -and (Same "$work\stdout" "$programs\$name.stdout")) { Pass "$name.exe, $((Get-Item "$work\$name.exe").Length) bytes, built in $($built.Time) ms" }
-    else { Fail "$name.exe ends with $($ran.Code) or prints something else" }
+foreach ($level in '--baseline', '-O3') {
+    foreach ($name in 'hello', 'library_loans', 'word_frequency') {
+        $exe = "$name$level.exe"
+        $built = Run $rattle (@('build', '--unproved', $level, '--crate-name', $name, '--output', $exe) + $library + "$name=programs/$name.rt,core,std")
+        if ($built.Code -ne 0) { Fail "$exe is not built: $($built.Said)"; continue }
+        $ran = Run "$work\$exe" @()
+        if ($ran.Code -eq 0 -and (Same "$work\stdout" "$programs\$name.stdout")) { Pass "$exe, $((Get-Item "$work\$exe").Length) bytes, built in $($built.Time) ms, ran in $($ran.Time) ms" }
+        else { Fail "$exe ends with $($ran.Code) or prints something else" }
+    }
 }
 
 # As in the home of someone whose name isn't ASCII. The link stands for an install there.
@@ -244,7 +247,7 @@ try {
 
 # ---- What it refuses
 
-foreach ($case in @('-O3', 'takes `--baseline`'), @('--baseline --incremental', 'takes neither'), @('--baseline --watch', 'takes neither')) {
+foreach ($case in @('--target x86_64-windows', 'needs `-O3` or `--baseline`'), @('--baseline --incremental', 'takes neither'), @('-O3 --watch', 'takes neither')) {
     $built = Run $rattle (@('build', '--unproved') + $case[0].Split(' ') + @('--crate-name', 'hello', '--output', 'no.exe') + (Get-Content "$folder\lib\x86_64-windows\std.crates") + 'hello=programs/hello.rt,core,std')
     if ($built.Code -ne 0 -and $built.Said.Contains($case[1]) -and -not (Test-Path "$work\no.exe")) { Pass "refuses $($case[0]) for Windows" }
     else { Fail "$($case[0]) for Windows: $($built.Code), $($built.Said)" }
@@ -255,7 +258,7 @@ foreach ($case in @('-O3', 'takes `--baseline`'), @('--baseline --incremental', 
 New-Item -ItemType Directory "$work\build\std" | Out-Null
 Copy-Item "$folder\bin\*" "$work\build"
 foreach ($crate in 'core', 'os', 'access', 'heap', 'global', 'alloc', 'std') {
-    foreach ($kind in @('rti', 'interface'), @('rtc', 'codegen-interface'), @('rto', 'object')) {
+    foreach ($kind in @('rti', 'interface'), @('rtc', 'codegen-interface'), @('rto', 'object'), @('rtb', 'bodies')) {
         Copy-Item "$folder\lib\x86_64-windows\$crate.$($kind[0])" "$work\build\std\$crate.$($kind[1])"
     }
 }

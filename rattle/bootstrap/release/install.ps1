@@ -130,7 +130,7 @@
         Write-Host "variables for your account`", and add this folder to Path:  $bin"
     }
     Write-Host 'To build hello.rt with the standard library, for Windows and as WebAssembly:'
-    Write-Host "  rattle build --unproved --baseline --crate-name hello --output hello.exe (Get-Content '$quoted\lib\x86_64-windows\std.crates') hello=hello.rt,core,std"
+    Write-Host "  rattle build --unproved -O3 --crate-name hello --output hello.exe (Get-Content '$quoted\lib\x86_64-windows\std.crates') hello=hello.rt,core,std"
     Write-Host "  rattle build --unproved --target wasm32 --crate-name hello --output hello.wasm (Get-Content '$quoted\lib\wasm32\std.crates') hello=hello.rt,core,std"
     Write-Host 'Nothing about this compiler, or about a program that it builds for Windows, is proved.'
 }
