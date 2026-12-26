@@ -7,7 +7,7 @@
 //! baseline generator uses the place below `rsp`. O3's code has them too: the wrapper that finds the sizes for a
 //! generic function's body has the baseline generator's frame. Nothing else may be there.
 //!
-//! No proof ties the size of the red zone to the system, so this test has to.
+//! The theorem about the code doesn't say which system it is for, so this test reads what a worker for Windows makes.
 
 use crate::each;
 use crate::program::Program;

@@ -162,15 +162,20 @@ fn can_hold(parts: usize, bytes: usize) -> bool {
     true
 }
 
-/// Windows has no red zone: the system may use the stack below `rsp` at any moment.
+/// How many bytes below the stack pointer optimized code may use. Windows may overwrite them at any time, and System V keeps
+/// 128 of them from a signal's handler. No theorem about the code says which system it is for, so each worker takes its number
+/// from here.
+#[total]
+fn red_zone(is_windows: bool) -> u32
+    ensures windows { is_windows ≡ true → result ≡ 0 }
+    ensures linux { is_windows ≡ false → result ≡ 128 }
+{
+    if is_windows { 0 } else { 128 }
+}
+
 fn options_for(is_windows: bool) -> Options {
-    let usual = Options::usual();
-    if is_windows {
-        Options {
-            red_zone: 0,
-            ..usual
-        }
-    } else {
-        usual
+    Options {
+        red_zone: red_zone(is_windows),
+        ..Options::usual()
     }
 }
