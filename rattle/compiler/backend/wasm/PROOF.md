@@ -51,7 +51,7 @@ AnTT function gives, or `None` where that gives `none`.
 - [x] 1. `syntax.rt`, `leb.rt`, `encoder.rt`: the same bytes for the same module. They need nothing else. What this
       says, what it asks of later steps, and what it can't say of library modules is under "What the encoder's proof
       says, and leaves".
-- [ ] 2. `helpers.rt`: the same three functions. Closed terms, so by computing.
+- [x] 2. `helpers.rt`: the same three functions, for any numbers that the module gives its names.
 - [ ] 3. `mini/words.rt`, `mini/terms.rt`, `mini/arithmetic.rt`: the same words, on numbers below their bounds.
 - [ ] 4. `mini/program.rt`, `mini/operands.rt`, `mini/objects.rt`, `mini/scalars.rt`, `mini/simple.rt`: the same
       commands. This rests on what `compiler/backend/abi/layout` already ensures about types and layouts.

@@ -8,4 +8,5 @@ pub mod Closing
 pub mod Encoded
 pub mod Joining
 pub mod Runs
+pub mod Same
 pub mod Whole

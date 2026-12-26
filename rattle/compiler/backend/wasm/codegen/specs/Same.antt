@@ -1,0 +1,17 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- When code and functions of `codegen` are those that the AnTT backend gives.
+
+from Rattle.wasm32.specs.Emitted use Names, function_type_of, token_of, tokens, value_ty_of
+from Rattle.wasm32.types use syntax-Function as Function, syntax-Instr as Instr
+use Wasm.Syntax as W
+from std.List use List, map
+from std.Path use ◌≡◌
+
+abbrev pub IsCode : Names → List Instr → W.Code → Type 0
+IsCode names code it = map (token_of names) code ≡ tokens it
+
+abbrev pub IsSame : Names → Function → W.Function → Type 0
+IsSame names f it =
+    (function_type_of f.ty ≡ it.type) × (map value_ty_of f.locals ≡ it.locals) × IsCode names f.body it.body
