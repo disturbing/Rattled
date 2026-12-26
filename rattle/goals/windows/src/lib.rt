@@ -14,7 +14,10 @@
 //! **Before this:** the six pull requests of the port, of which `compiler/cli` (#144), the scripts and the lines
 //! `#![targets(..)]` come last. No part here repeats one.
 //!
-//! **Order:** `first_run`, then `release`. `red_zone`, then `optimized`. `older` and `incremental` wait for `first_run` only.
+//! **Done:** .github/workflows/release-windows.yml builds, packs, installs and tests `rattle.exe` on a real Windows. The first
+//! release is toolchain-c757fd2d0.
+//!
+//! **Order:** `red_zone`, then `optimized`. `older` and `incremental` wait for nothing.
 //!
 //! **Not in this goal**
 //!
@@ -22,9 +25,7 @@
 //! - Network paths such as `\\server\share\x` for sources. compiler/cli/src/paths.rt refuses them with a reason.
 //! - What WebAssembly lacks. That is the goal for wasm32.
 
-pub mod first_run;
 pub mod incremental;
 pub mod older;
 pub mod optimized;
 pub mod red_zone;
-pub mod release;
