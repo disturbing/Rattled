@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 load("//bazel:rules.bzl", "rattle_library")
+load("//tests:defs.bzl", "theorem_test")
 
 rattle_library(
     name = "wasm32_goal",
@@ -28,4 +29,11 @@ rattle_library(
         "//compiler/pool",
         "//library/std",
     ],
+)
+
+# CI only asks for tests, so without this one nothing would prove the contracts.
+theorem_test(
+    name = "wasm32_goal_test",
+    size = "medium",
+    crate = ":wasm32_goal",
 )
