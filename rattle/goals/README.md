@@ -1,6 +1,6 @@
 # Compiler and proof backlog
 
-[Project overview](../../README.md) · [Live checklist](https://roadmap.rattled.dev/disturbing/rattle?group=1) · [Goal specification](../../skills/goals/SKILL.md) · [Review policy](../../CURATION.md)
+[Project overview](../../README.md) · [Goal checklist](https://roadmap.rattled.dev/disturbing/rattle?group=1) · [Goal specification](../../skills/goals/SKILL.md) · [Review policy](../../CURATION.md)
 
 The source baseline is [Rattled `45062730b`](https://github.com/disturbing/Rattled/commit/45062730bcf4dd5ee70f352ceeef9b29d6b6962e). Its [full run](https://github.com/disturbing/Rattled/actions/runs/52069998354) passed. The [five goals added since then](https://github.com/disturbing/Rattled/compare/45062730b...8bcb06660) specify the next work. The authoritative list of **approved** goals is the one on `origin/main`. Each crate’s `BUILD.bazel` lists its open parts under `unproved`.
 
