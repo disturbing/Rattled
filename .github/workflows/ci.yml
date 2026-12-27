@@ -740,9 +740,18 @@ jobs:
     if: github.event_name != 'push' && needs.hygiene.outputs.antt == 'true'
     uses: ./.github/workflows/antt.yml
 
+  # Only a manual run of CI on the Intel verification branch tests the native port.
+  intel-verification:
+    needs: hygiene
+    if: |
+      github.event_name == 'workflow_dispatch' &&
+      github.repository_id == '1506883524' &&
+      github.ref == 'refs/heads/verify/intel-rattled'
+    uses: ./.github/workflows/intel-mac.yml
+
   result:
     name: ci
-    needs: [contract-guard, hygiene, published-compiler, rattle-tests, wasm-logic, elaborator]
+    needs: [contract-guard, hygiene, published-compiler, rattle-tests, wasm-logic, elaborator, intel-verification]
     if: always() && github.event_name != 'push' && github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -797,6 +806,15 @@ jobs:
             need bazel-test "$BAZEL_TEST" success
           fi
           exit "$fail"
+
+      - name: Require a passing native Intel run on the verification branch
+        if: |
+          always() && github.event_name == 'workflow_dispatch' &&
+          github.repository_id == '1506883524' &&
+          github.ref == 'refs/heads/verify/intel-rattled'
+        env:
+          INTEL_VERIFICATION: ${{ needs.intel-verification.result }}
+        run: test "$INTEL_VERIFICATION" = success
 
       - name: Discard job caches
         if: always()
