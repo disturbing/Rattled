@@ -13,9 +13,9 @@ A small fix needs none of this. Look at the open pull requests, then open one.
 
 ```sh
 git fetch --prune origin
-git ls-tree --name-only origin/main rattle/goals/     # goals; no output means that there are none
+git ls-tree -d --name-only origin/main rattle/goals/  # approved goal directories only
 git for-each-ref 'refs/remotes/origin/claim.*' --format='%(refname:lstrip=3) %(committerdate:iso) %(contents:subject)'
-gh pr list --limit 100
+gh pr list -R disturbing/rattle --limit 100
 ```
 
 The open parts of a goal are the modules that its `BUILD.bazel` lists in `unproved`. A part is taken if its newest claim is less than 24 hours old and doesn't end with `Release`. If what you want to do has no goal, propose one.
@@ -57,6 +57,8 @@ theorem_test(
 ```
 
 **The `theorem_test` is needed.** CI only asks for tests, so without one it is green and has proved nothing of the goal. Look for `//goals/tidy:tidy_test` in the log of `bazel-test`.
+
+From `rattle/`, `bazel test //goals/tidy:tidy_test //goals/tidy:tidy.weak_contracts_test` checks the declaration and asks whether its contracts say anything. Name the weak-contract test explicitly because it has the `manual` tag. Passing both checks still leaves the parts in `unproved` open.
 
 `rattle/goals/tidy/src/lib.rt` says in one sentence what is true in the end, and has a `pub mod` for each part:
 
