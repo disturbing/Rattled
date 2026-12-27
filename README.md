@@ -69,7 +69,7 @@ The [five approved goals](rattle/goals/README.md#five-goals-on-main) define **13
 | [Incremental correctness](https://github.com/disturbing/rattle/pull/168) · 2 parts | [Recheck `str` and slice implementations](https://github.com/disturbing/rattle/pull/180) and [compare two compiler builds](https://github.com/disturbing/rattle/pull/175). | An edit, a rejection and an undo match fresh builds. Report median and p95 for body and dependency edits separately. |
 | [UTF-8 contracts](https://github.com/disturbing/rattle/pull/169) · 2 parts | Strengthen encoding and decoding guarantees in the library. | Prove the untouched buffer suffix, preservation of invalid input and the exact error location, including truncation. |
 | [ARM64 branches](https://github.com/disturbing/rattle/pull/170) · 3 parts | Check the encoder, [Lean model](https://github.com/disturbing/rattle/pull/176) and both linkers. | Show where `B` and `BL` land. Decode calls in fresh and edited ELF and Mach-O programs. |
-| [Native releases](https://github.com/disturbing/rattle/pull/171) · 4 parts | Exercise Apple silicon installs, ARM64 Linux library proofs and the Intel Mac port. | Run programs from clean installs, check the ARM64 proof limits and pass the native Intel suite. |
+| [Native releases](https://github.com/disturbing/rattle/pull/171) · 4 parts | Exercise [Apple silicon installs](https://github.com/disturbing/rattle/pull/181), ARM64 Linux library proofs and the Intel Mac port. | Run programs from clean installs, check the ARM64 proof limits and pass the native Intel suite. |
 
 The [older Windows compiler](https://github.com/disturbing/rattle/pull/174) needs a [Windows guest test](rattle/goals/windows/src/older.rt) on emulated Nehalem. The [WebAssembly proposal](rattle/goals/README.md#webassembly-proposal) needs a decision about functions with layouts the backend cannot represent.
 
@@ -169,7 +169,7 @@ rattle verdict --target "$T" --crate-name room --output checked-room \
   --checked-logic checked $(cat "$R/logic.words") room.theorem
 ```
 
-The first step checks the logic once. The next proves the program’s contracts. The last emits an executable with the target-specific guarantee below. **Try changing the call to `remaining(60, 61)` and rerun `rattle theorem`.** It fails at `remaining-requires`. The caller can no longer show that `61 ≤ 60`.
+The first step checks the logic once. The next proves the program’s contracts. The last emits an executable with the [guarantee for your target](#targets-and-guarantees). **Try changing the call to `remaining(60, 61)` and rerun `rattle theorem`.** It fails at `remaining-requires`. The caller can no longer show that `61 ≤ 60`.
 
 The Linux and macOS preview offers recorded library proofs for x86-64-v3 Linux and Apple silicon. To add them, run `RATTLE_PROOFS=1 sh install.sh`. For projects with dependencies, see [building from source](rattle/README.md#building-from-source), [the crate guide](rattle/docs/GUIDE.md#setting-up-a-crate) and [proofs by hand](rattle/docs/BY_HAND.md).
 
