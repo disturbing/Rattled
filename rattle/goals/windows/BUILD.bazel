@@ -6,10 +6,7 @@ load("//tests:defs.bzl", "theorem_test")
 
 rattle_library(
     name = "windows_goal",
-    unproved = [
-        "incremental",
-        "older",
-    ],
+    unproved = ["older"],
     deps = ["//library/std"],
 )
 
