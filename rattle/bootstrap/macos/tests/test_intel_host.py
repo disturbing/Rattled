@@ -54,6 +54,57 @@ class IntelHost(unittest.TestCase):
         self.assertLess(crates.index(linker), crates.index("compiler/cli"))
         self.assertIn("compiler/backend/arm64:arm64_macos", crates)
 
+    def test_interpreter_optimization_is_optional(self):
+        # Include a transitive dependency. Its body hash must be available to the linker too.
+        deps = {"compiler/cli/rattle": ["compiler/interpreter"], "compiler/interpreter": ["compiler/base"],
+                "compiler/base": ["library/core"]}
+        commands = {}
+        fail = False
+
+        def option(words, flag):
+            return words[words.index(flag) + 1]
+
+        def run(words, check=False, **kw):
+            commands[words[1], option(words, "--crate-name")] = words
+            result = subprocess.CompletedProcess(words, 1 if fail and "-O3" in words else 0)
+            if check:
+                result.check_returncode()
+            Path(option(words, "--output")).touch()
+            return result
+
+        with tempfile.TemporaryDirectory() as folder, redirect_stdout(StringIO()), \
+             patch.object(intel.gs, "deps_of", lambda crate, target: deps.get(crate, [])), \
+             patch.object(intel.br, "lossy_casts", return_value=True), patch.object(subprocess, "run", side_effect=run):
+            out = Path(folder)
+            intel.build_stage("compiler", "linker", out / "default", 1)
+            for name in ("core", "base", "interpreter", "rattle"):
+                self.assertIn("--baseline", commands["object", name])
+                self.assertNotIn(("bodies", name), commands)
+
+            commands.clear()
+            intel.build_stage("compiler", "linker", out / "optimized", 1, optimize_interpreter=True)
+            self.assertIn(("link", "rattle"), commands)
+            self.assertIn("--baseline", commands["object", "rattle"])
+            self.assertEqual({name for step, name in commands if step == "bodies"}, {"core", "base", "interpreter"})
+            for name in ("core", "base", "interpreter"):
+                self.assertEqual(option(commands["bodies", name], "--target"), intel.TARGET)
+            for name in ("core", "base"):
+                words = commands["object", name]
+                self.assertEqual(option(words, "--fuel"), "0")
+                self.assertNotIn("--target", words)
+            words = commands["object", "interpreter"]
+            self.assertIn("-O3", words)
+            self.assertIn("--profile", words)
+            self.assertEqual(option(words, "--target"), intel.TARGET)
+            self.assertEqual([Path(it).name for it in words if it.endswith(".bodies")],
+                             ["interpreter.bodies", "core.bodies", "base.bodies"])
+
+            commands.clear()
+            fail = True
+            with self.assertRaises(subprocess.CalledProcessError):
+                intel.build_stage("compiler", "linker", out / "failed", 1, optimize_interpreter=True)
+            self.assertNotIn(("link", "rattle"), commands)
+
     def test_cache_key_includes_target(self):
         with tempfile.TemporaryDirectory() as folder:
             compiler = Path(__file__)

@@ -107,10 +107,11 @@ def compile_graph(
     skip_existing: bool = False,
     target: str = "arm64-macos",
     code: tuple[str, ...] = ("mir",),
+    code_by_crate: dict[str, tuple[str, ...]] | None = None,
 ) -> list[str]:
     """Compile interface, codegen-interface, and mir for `target_crate` and all its deps.
 
-    `code` is the step in place of mir, with its options.
+    `code` is the step in place of mir, with its options. `code_by_crate` may override it for individual crates.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     crates = gs.all_crates(target_crate, target)
@@ -144,10 +145,11 @@ def compile_graph(
 
         def do_code(c: str) -> str:
             cname = crate_name(c)
-            output = out_dir / f"{cname}.{code[0]}"
+            selected = code_by_crate.get(c, code) if code_by_crate else code
+            output = out_dir / f"{cname}.{selected[0]}"
             if skip_existing and output.exists():
                 return c
-            run_step(compiler, out_dir, c, code[0], [*code[1:], root_map[c]], dep_map[c], target)
+            run_step(compiler, out_dir, c, selected[0], [*selected[1:], root_map[c]], dep_map[c], target)
             return c
 
         wave = 0

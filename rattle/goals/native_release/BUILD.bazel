@@ -9,7 +9,6 @@ rattle_library(
     unproved = [
         "apple",
         "intel_archive",
-        "intel_host",
         "linux_proofs",
     ],
     deps = ["//library/std"],

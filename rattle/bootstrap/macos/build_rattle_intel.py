@@ -15,7 +15,8 @@ then with the result, and the two have to be equal. An Intel Mac's compiler link
 tests the result of `self-host` on native hardware and leaves the program test results in OUT2/programs.json.
 
 A crate's `x86_64-macos.deps` names what only its files for this target use. The code is the baseline's, as in
-../../bootstrap.sh, and needs a processor with AVX2.
+../../bootstrap.sh, and needs a processor with AVX2. The optional self-host experiment requests -O3 for the interpreter
+in both native stages. The cross-built seed and native acceptance checks stay the same.
 """
 from pathlib import Path
 import argparse
@@ -57,8 +58,28 @@ def build_linker(compiler, folder, jobs):
     return link(compiler, "x86_64-linux", crates, folder, "link_macos")
 
 
-def build_stage(compiler, linker, folder, jobs):
-    crates = br.compile_graph(compiler, "compiler/cli/rattle", folder, jobs=jobs, target=TARGET, code=OBJECT)
+def interpreter_objects(compiler, folder, parts):
+    """Keep the dependency body hashes the linker checks, using the baseline generator below the interpreter."""
+    for crate in parts:
+        name = br.crate_name(crate)
+        # The dev object step takes no target. Its input bodies already selected the Intel Mac sources.
+        mode = ["--fuel", "0"]
+        if crate == "compiler/interpreter":
+            mode = ["-O3", "--target", TARGET, "--profile", "compiler/cli/rattle/profile.txt"]
+        below = gs.all_crates(crate, TARGET)[:-1]
+        bodies = [folder / f"{br.crate_name(dep)}.bodies" for dep in [crate, *below]]
+        words = [compiler, "object", *mode, "--threads", "1", "--library-crates", br.LIBRARY_CRATES,
+                 "--crate-name", name, "--output", folder / f"{name}.object", *bodies]
+        print(f"[object] {name} {' '.join(mode)}", flush=True)
+        subprocess.run([str(it) for it in words], check=True, cwd=br.RATTLE_DIR)
+
+
+def build_stage(compiler, linker, folder, jobs, *, optimize_interpreter=False):
+    parts = gs.all_crates("compiler/interpreter", TARGET) if optimize_interpreter else []
+    steps = {crate: ("bodies", "--threads", "1") for crate in parts}
+    crates = br.compile_graph(compiler, "compiler/cli/rattle", folder, jobs=jobs, target=TARGET, code=OBJECT,
+                              code_by_crate=steps)
+    interpreter_objects(compiler, folder, parts)
     br.run_step(compiler, folder, "compiler/antt", "shims", [str(gs.crate_root("compiler/antt"))],
                 gs.deps_of("compiler/antt", TARGET), TARGET).replace(folder / "antt.shims")
     return link(linker, TARGET, crates, folder, "rattle", IMAGE)
@@ -136,6 +157,8 @@ def main():
             step.add_argument("--antt", type=Path, help="writes the three generated crates with it first")
             step.add_argument("--jobs", type=int, default=4)
         if name == "self-host":
+            step.add_argument("--optimize-interpreter", action="store_true",
+                              help="experiment with -O3 for the interpreter in both native stages")
             step.add_argument("--dylib", type=Path, help="AnTT's library, if the shims are those that it was made from")
         step.add_argument("output", type=Path)
     check = steps.add_parser("check")
@@ -163,13 +186,15 @@ def main():
         linker = build_linker(compiler, output / "linker", given.jobs)
         rattle = build_stage(compiler, linker, output / "objects", given.jobs)
     else:
-        first = build_stage(compiler, compiler, output / "stage1", given.jobs)
+        first = build_stage(compiler, compiler, output / "stage1", given.jobs,
+                            optimize_interpreter=given.optimize_interpreter)
         library = output / "stage1/libantt_facade.dylib"
         if given.dylib:
             shutil.copyfile(given.dylib, library)
         else:
             br.build_facade_dylib(output / "stage1/antt.shims", library)
-        rattle = build_stage(first, first, output / "stage2", given.jobs)
+        rattle = build_stage(first, first, output / "stage2", given.jobs,
+                             optimize_interpreter=given.optimize_interpreter)
         if not filecmp.cmp(first, rattle, shallow=False):
             sys.exit("the two stages differ")
         print("the two stages are equal", flush=True)

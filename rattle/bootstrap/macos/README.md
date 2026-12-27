@@ -31,7 +31,9 @@ python3 -B rattle/bootstrap/macos/check_programs.py tests/language/...    # or s
 
 ## Intel Mac host check
 
-This port is under test. It builds unproved x86-64 Mach-O programs. The [earlier Intel trial](https://github.com/disturbing/rattle/actions/runs/51704014960) reached equal stages and ran hello, then timed out interpreting `loose_collections`. A release still needs a complete run on a native Intel Mac with AVX2 and macOS 15 or later.
+The Intel port builds x86-64 Mach-O programs with `--unproved`. It needs a native Intel Mac with AVX2 and macOS 15 or later. The [macOS 26 run](https://github.com/disturbing/Rattled/actions/runs/52153549167/job/161281655684) built two identical compilers and passed the native suite, including `loose_collections_interpreter_test`.
+
+The [baseline run](https://github.com/disturbing/Rattled/actions/runs/52122201818/job/161191261333) timed out on that interpreter test. To reproduce the passing build, use `--optimize-interpreter` in the self-host step below. Both stages use the compiler's checked-in profile for the interpreter at `-O3`. The build generates its dependencies from their bodies with zero optimization fuel so their hashes match what the linker expects. Without the flag, both stages use baseline code throughout. The cross-built seed is the same either way.
 
 Start in the repository root on x86-64 Linux or Apple silicon. Use a compiler and AnTT built from this revision. The first command cross-compiles the Intel seed and writes the Rust shims for its library.
 
@@ -49,8 +51,8 @@ export ANTT_CACHE_DIR="$scratch/antt" XDG_CACHE_HOME="$scratch/xdg"
 (cd antt && cargo build --release --locked)
 python3 -B "$builder" facade --shims seed/antt.shims seed
 python3 -B "$builder" self-host --compiler seed/rattle --dylib seed/libantt_facade.dylib \
-    --antt antt/target/release/antt --jobs 3 out
-python3 -B "$builder" check out
+    --antt antt/target/release/antt --jobs 3 --optimize-interpreter out
+python3 -B "$builder" check --jobs 1 out
 ```
 
 `check` compares both stages with `out/rattle`, checks the architecture of the compiler and its library, runs the ABI and runtime tests, and builds and runs hello with the default target. It runs `check_programs.py --target x86_64-macos` on `library/...` and `tests/programs/...` with a private cache. It requires a passing `loose_collections_interpreter_test` in `out/programs.json`. Checks run one at a time by default so the report can distinguish interpreter CPU time from elapsed time. The 300-second interpreter limit still applies. Discard the scratch directory afterwards.

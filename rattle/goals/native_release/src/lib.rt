@@ -10,5 +10,4 @@
 
 pub mod apple;
 pub mod intel_archive;
-pub mod intel_host;
 pub mod linux_proofs;
