@@ -1,0 +1,12 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Make the manual Apple silicon release checks repeatable in bootstrap/release. Uses no other part.
+//! On macOS 15 or later, install the archives from `package.py finish` in a private temporary home outside the checkout.
+//! Build and run hello at dev and -O3. Add the proofs with RATTLE_PROOFS=1, prove hello with the installed std,
+//! and check the MIR-only note from `verdict --target arm64-macos`. Change the promise of proved_demo from 42
+//! to 43 and require a proof failure with no theorem written.
+#[total]
+pub fn tested() {
+    todo!("bootstrap/release/test_macos.sh on Apple silicon with the compiler and proofs archives")
+}
