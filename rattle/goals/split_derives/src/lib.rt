@@ -1,0 +1,13 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! In the Rust dialect, a later `#[derive]` cannot silently change which field methods an earlier one calls.
+//!
+//! Both parts are tested independently. A verdict starts at MIR and cannot show which calls the source meant.
+//! For each new `program_test`, check the output of both the MIR interpreter and the executable. If a case
+//! must be refused instead, add an `errors_test` that points at the conflicting derive and names both traits.
+//! Keep the existing single-attribute tests and update the matching entries in tests/dialect/README.md and
+//! docs/THREAT_MODEL_DETAILS.md. Changes to compiler/elaborate need trusted-base review.
+
+pub mod clone_fields;
+pub mod partial_order;
