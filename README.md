@@ -119,7 +119,7 @@ The [goal backlog](rattle/goals/README.md) lists acceptance checks for each part
 - A later `derive` can [change which method gets called](rattle/goals/split_derives/src/lib.rt). An incremental build can [miss an invalid implementation](rattle/goals/edit_cycle/src/trait_edits.rt). Both problems can arise before a proof begins.
 - The [standard library](rattle/library/std/BUILD.bazel) still has unproved modules. Proposed work covers [UTF-8 error locations](rattle/goals/utf8_contracts/src/decode_error.rt) and [ARM64 branch destinations](rattle/goals/arm64_branches/src/branch.rt). A [wasm32 verdict](https://github.com/disturbing/rattle/pull/157) is under discussion.
 - We aim for **under 100 ms from edit to binary**. The [benchmark proposal](rattle/goals/edit_cycle/src/latency.rt) spells out how to measure it.
-- [Intel Mac support and ARM64 Linux library proof downloads](rattle/goals/native_release/src/lib.rt) remain open. On Windows, [running without AVX2](rattle/goals/windows/src/older.rt) is the last approved part.
+- [Intel Mac support and ARM64 Linux library proof downloads](rattle/goals/native_release/src/lib.rt) remain open. The [older Windows compiler](https://github.com/disturbing/rattle/pull/174) still needs [a Windows guest test](rattle/goals/windows/src/older.rt) on emulated Nehalem.
 
 To see what a larger claim looks like, follow [a partial write](rattle/tests/programs/cat/src/main.rt), [a compiler from expressions to x86](rattle/examples/exprc/README.md), [a decompressor](rattle/examples/zlib/README.md) or [a ray tracer](rattle/examples/ray_tracer/README.md).
 

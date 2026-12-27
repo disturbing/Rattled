@@ -17,9 +17,10 @@ The [128 commits since `4b0cc8e3f`](https://github.com/disturbing/rattle/compare
 
 ## Approved work
 
-**[Windows on older x86-64 processors](windows/src/older.rt)** is the remaining part of [the Windows goal](windows/src/lib.rt). The first run, release, red-zone fix, optimized builds and incremental builds have landed. The [Windows archive at `a0d1f44ef`](https://github.com/disturbing/rattle/releases/tag/toolchain-a0d1f44ef) predates [incremental and watch support](https://github.com/disturbing/rattle/pull/166).
+**[Windows on older x86-64 processors](windows/src/older.rt)** is the last open part of [the Windows goal](windows/src/lib.rt). The native compiler, release tooling, stack fix, optimized builds and [incremental and watch builds](https://github.com/disturbing/rattle/pull/166) have landed.
 
-The claim name is `claim.windows.older`. Recheck claims before starting. The compiler and the program it builds must both run on an emulated Nehalem CPU. `--baseline` selects a code generator and still needs AVX2 on Windows. The [Linux fallback](../compiler/backend/x64_v1/) shows where to start. The Windows stack check must see the original instructions before rewriting and PE linking.
+- **Processor support.** [Draft #174](https://github.com/disturbing/rattle/pull/174) adds an optional compiler for machines without AVX2. It applies the [instruction rewriter](../compiler/backend/x64_v1/) after the Windows stack check and before PE linking. Under Wine on emulated Nehalem, the compiler built and ran hello and the thread test. **The remaining test** is to [run the compiler and hello.exe in a Windows guest](https://github.com/disturbing/rattle/tree/claim.windows.older/rattle/tests/windows/older) with the same emulated processor. Check the [claim branch](https://github.com/disturbing/rattle/tree/claim.windows.older) before taking work.
+- **Release check.** The [published archive](https://github.com/disturbing/rattle/releases/tag/toolchain-a0d1f44ef) predates incremental builds. The [next release test](https://github.com/disturbing/rattle/actions/runs/52085051407) failed on a byte order mark in the installed crate list. [Draft #172](https://github.com/disturbing/rattle/pull/172) fixes the reader and requires each successful build to leave a nonempty executable.
 
 ## Existing proposal
 
@@ -35,15 +36,15 @@ Library modules, reuse between builds and threads are outside this proposal. [Dr
 
 ## Proposed goals
 
-These five crates contain **13 open parts**, three with formal contracts and ten with named tests. Each crate needs its own goal-only draft PR, approval and a place on `main` before anyone claims a part. The order below gives priority to mismatches that can survive ordinary testing. Independent parts can run in parallel once approved.
+These five crates contain **13 open parts**, three with formal contracts and ten with named tests. Each goal has a separate draft. A person must approve it and it must land on `main` before anyone claims a part. The order below gives priority to mismatches that can survive ordinary testing. Independent parts can run in parallel once approved.
 
 | Review order | Goal | Why it matters now |
 |---|---|---|
-| 1 | [Separate derives](split_derives/src/lib.rt) | The [front end](../docs/THREAT_MODEL_DETAILS.md#known-bugs-in-the-front-end) can silently select a different method. A proof over the resulting MIR cannot detect that choice. |
-| 2 | [Incremental builds](edit_cycle/src/lib.rt) | [A session can miss a trait edit](../docs/REFERENCE.md). Establish correctness before comparing warm rebuilds with the 100 ms target. |
-| 3 | [UTF-8 contracts](utf8_contracts/src/lib.rt) | Callers need the bytes that an encoder leaves alone and the error position that a conversion returns. |
-| 4 | [ARM64 direct branches](arm64_branches/src/lib.rt) | A concrete instruction can be checked against its destination in both linkers while the full machine-code theorem remains open. |
-| 5 | [Native releases](native_release/src/lib.rt) | Reproduce the Apple silicon release checks, close the ARM64 Linux proof archive gap and finish the Intel Mac trial. |
+| 1 · [#167](https://github.com/disturbing/rattle/pull/167) | [Separate derives](split_derives/src/lib.rt) | The [front end](../docs/THREAT_MODEL_DETAILS.md#known-bugs-in-the-front-end) can silently select a different method. A proof over the resulting MIR cannot detect that choice. |
+| 2 · [#168](https://github.com/disturbing/rattle/pull/168) | [Incremental builds](edit_cycle/src/lib.rt) | [A session can miss a trait edit](../docs/REFERENCE.md). Establish correctness before comparing warm rebuilds with the 100 ms target. |
+| 3 · [#169](https://github.com/disturbing/rattle/pull/169) | [UTF-8 contracts](utf8_contracts/src/lib.rt) | Callers need the bytes that an encoder leaves alone and the error position that a conversion returns. |
+| 4 · [#170](https://github.com/disturbing/rattle/pull/170) | [ARM64 direct branches](arm64_branches/src/lib.rt) | A concrete instruction can be checked against its destination in both linkers while the full machine-code theorem remains open. |
+| 5 · [#171](https://github.com/disturbing/rattle/pull/171) | [Native releases](native_release/src/lib.rt) | Reproduce the Apple silicon release checks, close the ARM64 Linux proof archive gap and finish the Intel Mac trial. |
 
 ### Acceptance checks
 
