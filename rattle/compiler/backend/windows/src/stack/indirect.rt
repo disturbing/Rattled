@@ -1,0 +1,96 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The jumps to an address in a register. Each function here gives the size of the instructions up to the end of the
+//! jump, if they are the ones that it knows. `rest` is what follows a `lea` of an address relative to `rip`.
+//!
+//! They are matched as a whole. No instruction in between counts as read, so that a jump into the middle, which could
+//! bring another address, is refused.
+
+/// The optimizing generator's `match` (`dispatch` in `jumps.rt` of `x64_layout`). Each row has four bytes, the distance
+/// to the block from the table's start:
+///
+///     lea b, [rip + table] ; movsxd t, dword [b + 4 * i] ; add t, b ; jmp t
+///
+/// `lea` is the first of these.
+pub fn through_rows(lea: &[u8], rest: &[u8]) -> Option<usize> {
+    let base = register(lea[0] >> 2 & 1, lea[2] >> 3);
+
+    let &[rex, 0x63, operand, scaled, ref after @ ..] = rest else {
+        return None;
+    };
+    if rex & 0xF8 != 0x48 || operand & 7 != 4 || scaled >> 6 != 2 || register(rex & 1, scaled) != base {
+        return None;
+    }
+    // `r13` as the base needs an offset, here 0. `rbp` with no offset would be no base at all.
+    let (mode, after) = match (operand >> 6, after) {
+        (0, after) => (0, after),
+        (1, &[0, ref after @ ..]) => (1, after),
+        _ => return None,
+    };
+    if (base & 7 == 5) != (mode == 1) {
+        return None;
+    }
+    // This index would mean that there is none.
+    if register(rex >> 1 & 1, scaled >> 3) == 4 {
+        return None;
+    }
+    let target = register(rex >> 2 & 1, operand >> 3);
+
+    let &[rex, 0x03, operand, ref after @ ..] = after else {
+        return None;
+    };
+    let is_sum = operand >> 6 == 3 && register(rex >> 2 & 1, operand >> 3) == target && register(rex & 1, operand) == base;
+    if rex & 0xFA != 0x48 || !is_sum {
+        return None;
+    }
+
+    let jump = match after {
+        &[0xFF, operand, ..] if operand & 0xF8 == 0xE0 => (operand & 7, 2),
+        &[0x41, 0xFF, operand, ..] if operand & 0xF8 == 0xE0 => (operand & 7 | 8, 3),
+        _ => return None,
+    };
+    if jump.0 == target { Some(4 + mode + 3 + jump.1) } else { None }
+}
+
+/// The baseline generator's `match` (`enter_table` in `cases.rt` of `x64_backend`), whose rows are jumps of five bytes,
+/// right after the last of these:
+///
+///     lea rcx, [rip + table] ; imul rax, rax, 5 ; add rax, rcx ; jmp rax
+pub fn through_jumps(lea: &[u8], rest: &[u8]) -> Option<usize> {
+    const REST: [u8; 9] = [0x48, 0x6B, 0xC0, 0x05, 0x48, 0x03, 0xC1, 0xFF, 0xE0];
+    if lea.starts_with(&[0x48, 0x8D, 0x0D]) && rest.starts_with(&REST) { Some(REST.len()) } else { None }
+}
+
+/// A call of a DLL's function (`jump` in `imports.rt`). The table that the `lea` finds is written by Windows' loader:
+///
+///     lea rax, [rip + table] ; mov rax, [rax + 8 * slot] ; jmp rax
+pub fn through_import(rest: &[u8]) -> Option<usize> {
+    match rest {
+        [0x48, 0x8B, 0x00, 0xFF, 0xE0, ..] => Some(5),
+        [0x48, 0x8B, 0x40, _, 0xFF, 0xE0, ..] => Some(6),
+        [0x48, 0x8B, 0x80, _, _, _, _, 0xFF, 0xE0, ..] => Some(9),
+        _ => None,
+    }
+}
+
+/// The optimizing generator's call in place of a return (`transfer` in `rewrite.rt` of `o3_emit`):
+///
+///     mov rax, [r10 - 8] ; jmp rax        r10 is a descriptor, which has its code's address there
+///     jmp r10
+///
+/// The address is a function's start, as it is for the generator's `call rax` and `call r10`, which nothing here checks
+/// either. A table's jump is never the second of these: its `lea` comes first, and has to be the start of a whole
+/// [`through_rows`].
+pub fn tail_call(code: &[u8]) -> Option<usize> {
+    match code {
+        [0x49, 0x8B, 0x42, 0xF8, 0xFF, 0xE0, ..] => Some(6),
+        [0x41, 0xFF, 0xE2, ..] => Some(3),
+        _ => None,
+    }
+}
+
+/// A register's number, from its high bit and a byte whose three lowest bits are the others.
+fn register(high: u8, low: u8) -> u8 {
+    high << 3 | low & 7
+}

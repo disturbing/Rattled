@@ -306,15 +306,18 @@ impl Bodies {
         None
     }
 
-    /// With whole summaries, which those from [`crate::Naming`] aren't.
-    fn summarized(&self) -> Bodies {
-        let mut functions = self.functions.clone();
-        for function in &mut functions {
+    /// With whole summaries, which those from [`crate::Naming`] aren't. [`Self::program`] needs them.
+    pub fn with_whole_summaries(mut self) -> Bodies {
+        for function in &mut self.functions {
             if let Some(source) = &mut function.source {
                 source.summary = Summary::of(&source.function.get(), source.summary.hint);
             }
         }
-        Bodies::new(functions, self.declarations.clone(), Vec::new())
+        self
+    }
+
+    fn summarized(&self) -> Bodies {
+        Bodies::new(self.functions.clone(), self.declarations.clone(), Vec::new()).with_whole_summaries()
     }
 
     /// The items that these lead to within the crate.

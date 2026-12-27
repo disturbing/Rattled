@@ -2,3 +2,7 @@ compiled is at least 2580: true
 shared is at least 870: true
 instantiating is at most 1340: true
 bytes is at most 2250000: true
+as many for Windows: true
+for Windows, functions that the link refuses: 0
+data is at least 3000: true
+for Linux, it would refuse some: true

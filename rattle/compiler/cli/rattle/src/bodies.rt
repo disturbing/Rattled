@@ -124,6 +124,19 @@ pub fn object(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
     disk::write_object(arguments.output, versions, arguments.limits, &object, pool)
 }
 
+/// The object that `object -O3 --whole-program` writes, for a build that has all the crates' bodies.
+#[never_panics]
+#[unconfined]
+pub fn object_of_program(
+    arguments: &Arguments<'_>,
+    crates: Vec<Bodies>,
+    pool: &Pool,
+) -> Result<Object, String> {
+    // A crate that this build has compiled doesn't say yet what its functions refer to.
+    let crates = crates.into_iter().map(|it| it.with_whole_summaries()).collect();
+    compile(arguments, vec![joined(arguments, crates)?], pool)
+}
+
 /// Compiles the first crate, over those after it.
 #[never_panics]
 #[unconfined]
@@ -254,7 +267,12 @@ fn as_one(
         crates.push(bodies);
     }
     check_versions(&all)?;
+    joined(arguments, crates)
+}
 
+/// One crate, with all that `main` or foreign code can reach of these.
+#[never_panics]
+fn joined(arguments: &Arguments<'_>, crates: Vec<Bodies>) -> Result<Bodies, String> {
     let mut roots = vec![ItemId::root(arguments.crate_name).child("main")];
     'crates: for bodies in &crates {
         driver::add_crossings(bodies.functions(), bodies.declarations(), &mut roots);

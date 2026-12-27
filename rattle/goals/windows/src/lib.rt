@@ -9,15 +9,16 @@
 //!
 //! **This isn't a proof about Windows.** Programs for it stay `--unproved`. A verdict needs a model of Windows processes and
 //! calls, which would be a goal of its own and needs a person's review. Nor may a proved crate use
-//! compiler/backend/windows. So `red_zone` alone has a contract, and the other parts are tested.
+//! compiler/backend/windows. So the parts are tested, and none has a contract.
 //!
 //! **Before this:** the six pull requests of the port, of which `compiler/cli` (#144), the scripts and the lines
 //! `#![targets(..)]` come last. No part here repeats one.
 //!
 //! **Done:** .github/workflows/release-windows.yml builds, packs, installs and tests `rattle.exe` on a real Windows. The first
-//! release is toolchain-c757fd2d0.
+//! release is toolchain-c757fd2d0. `rattle build -O3` makes Windows programs: compiler/backend/windows/src/stack.rt reads
+//! their code before the file is written, and refuses what it doesn't know.
 //!
-//! **Order:** `red_zone`, then `optimized`. `older` and `incremental` wait for nothing.
+//! **Order:** `older` and `incremental` wait for nothing.
 //!
 //! **Not in this goal**
 //!
@@ -27,5 +28,3 @@
 
 pub mod incremental;
 pub mod older;
-pub mod optimized;
-pub mod red_zone;

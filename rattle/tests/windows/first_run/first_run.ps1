@@ -7,7 +7,8 @@
 # lists? And how much stack does a spawned thread have? DIR holds rattle.exe, rattle_host.dll and std\
 # (what bootstrap/windows.sh writes). FILE is what watch.rt prints on Linux. Needs rustc, for the DLL.
 #
-#   programs  tests\windows\src and exact, built with rattle.exe and run by run.cmd
+#   programs  tests\windows\src and exact, built with rattle.exe and run by run.cmd: with --baseline, and with -O3 if std\ has
+#             the library's bodies (bootstrap/release/test_release.ps1 puts them there)
 #   watch     files: under their own lock and another's, opened to append, made read-only, deleted
 #   console   standard output and a copy of its descriptor in a real console
 #   stack     code of a DLL that uses up a spawned thread's stack. The process has to end
@@ -62,17 +63,21 @@ function Run([string]$program, [string[]]$arguments, [string]$folder) {
     return @{ Code = $code; Text = [IO.File]::ReadAllText("$work\out.txt"); Error = [IO.File]::ReadAllText("$work\err.txt").Trim() }
 }
 
-# Compiles and links a program as tests\windows\build.sh does. Returns the size of the .exe.
-function Make([string]$source, [string]$exe) {
+# Compiles and links a program as tests\windows\build.sh does, or builds it with -O3. Returns the size of the .exe.
+function Make([string]$source, [string]$exe, [string]$level) {
+    if ($level -eq '-O3') {
+        Rattle (@('build', '--unproved', '-O3', '--library-crates', $libraries, '--crate-name', 'app', '--output', $exe) + @($names | ForEach-Object { "$_=$work\library\$_.rti" }) + "app=$source,$libraries")
+        return (Get-Item $exe).Length
+    }
     $below = @($names | ForEach-Object { '--interface', "$std\$_.interface", '--codegen-interface', "$std\$_.codegen-interface" })
     Rattle (@('object', '--target', 'x86_64-windows', '--baseline', '--library-crates', $libraries, '--crate-name', 'app', '--output', "$work\app.object") + $below + $source)
     Rattle (@('link', '--unproved', '--target', 'x86_64-windows', '--library-crates', $libraries, '--crate-name', 'app', '--output', $exe, "$work\app.object") + @($names | ForEach-Object { "$std\$_.object" }))
     return (Get-Item $exe).Length
 }
 # Makes the program of `exact` with $bytes bytes of constants.
-function Probe([int]$bytes) {
+function Probe([int]$bytes, [string]$folder, [string]$level) {
     [IO.File]::WriteAllText("$work\exact.rt", [IO.File]::ReadAllText("$here\..\exact\main.rt.in").Replace('@N@', "$bytes"))
-    return Make "$work\exact.rt" "$work\programs\exact.exe"
+    return Make "$work\exact.rt" "$folder\exact.exe" $level
 }
 # The lines of each program in what run.cmd prints.
 function Parts([string[]]$lines) {
@@ -85,26 +90,37 @@ function Parts([string[]]$lines) {
     return $parts
 }
 
-'== programs'
+$levels = @('--baseline')
+if (Test-Path "$std\std.bodies") {
+    $levels += '-O3'
+    New-Item -ItemType Directory "$work\library" | Out-Null
+    foreach ($name in $names) {
+        foreach ($kind in @('interface', 'rti'), @('codegen-interface', 'rtc'), @('bodies', 'rtb')) {
+            Copy-Item "$std\$name.$($kind[0])" "$work\library\$name.$($kind[1])"
+        }
+    }
+}
+foreach ($level in $levels) { "== programs, $level"
 try {
-    New-Item -ItemType Directory "$work\programs" | Out-Null
-    foreach ($source in Get-ChildItem "$here\..\src\*.rt") { $null = Make $source.FullName "$work\programs\$($source.BaseName).exe" }
+    $folder = (New-Item -ItemType Directory "$work\programs$level").FullName
+    foreach ($source in Get-ChildItem "$here\..\src\*.rt") { $null = Make $source.FullName "$folder\$($source.BaseName).exe" $level }
     # The length at which the constants just fill their pages, which is where the file grows by one (build.sh looks at .rdata).
-    $low, $high, $base = 0, 4096, (Probe 0)
-    if ((Probe $high) -le $base) { throw '4,096 more bytes of constants did not add a page' }
+    $low, $high, $base = 0, 4096, (Probe 0 $folder $level)
+    if ((Probe $high $folder $level) -le $base) { throw '4,096 more bytes of constants did not add a page' }
     while ($high - $low -gt 1) {
         $middle = [Math]::Floor(($low + $high) / 2)
-        if ((Probe $middle) -gt $base) { $high = $middle } else { $low = $middle }
+        if ((Probe $middle $folder $level) -gt $base) { $high = $middle } else { $low = $middle }
     }
-    $null = Probe $high
+    $null = Probe $high $folder $level
     $want = Parts ([IO.File]::ReadAllLines("$here\..\expected.txt"))
-    $got = Parts @(cmd /d /c "$here\..\run.cmd" "$work\programs")
+    $got = Parts @(cmd /d /c "$here\..\run.cmd" $folder)
     foreach ($name in $want.Keys) {
         if ($got.Contains($name) -and $got[$name] -ceq $want[$name]) { "ok       ${name}: $($want[$name])" }
         else { "WRONG    ${name}: $(if ($got.Contains($name)) { $got[$name] })   (has to be: $($want[$name]))"; $failed = 1 }
     }
     if ($want.Count -ne $got.Count -or $want.Count -lt 14) { "WRONG    $($got.Count) programs ran, and expected.txt has $($want.Count)"; $failed = 1 }
 } catch { "FAILED: $_"; $failed = 1 }
+}
 
 '== files'
 try {

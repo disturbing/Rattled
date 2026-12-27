@@ -1,7 +1,7 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 #
-# build_check.ps1: tests `rattle.exe build --unproved --baseline`, whose target is x86_64-windows. Windows PowerShell 5.1.
+# build_check.ps1: tests `rattle.exe build --unproved` with `--baseline` and `-O3`, whose target is x86_64-windows. Windows PowerShell 5.1.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File build_check.ps1 [-Build DIR] [-Programs DIR] [-Work DIR] [-Plant NAME]
 #
@@ -35,13 +35,17 @@ foreach ($n in $names) {
     Copy-Item "$std\$n.interface" "$lib\$n.rti"
     Copy-Item "$std\$n.codegen-interface" "$lib\$n.rtc"
     Copy-Item "$std\$n.object" "$lib\$n.rto"
+    if (Test-Path "$std\$n.bodies") { Copy-Item "$std\$n.bodies" "$lib\$n.rtb" }
 }
+# `-O3` compiles the library again, from its bodies (.rtb), which bootstrap/windows.sh doesn't write.
+$levels = @('--baseline')
+if (Test-Path "$lib\std.rtb") { $levels += '-O3' }
 $built = @($names | ForEach-Object { "$_=$lib\$_.rti" })
 
 # It gives no `--target`: Windows is the default of rattle.exe.
-function Build([string]$name, [string]$source, [string]$out, [string[]]$more) {
+function Build([string]$name, [string]$source, [string]$out, [string[]]$more, [string]$level = '--baseline') {
     # Runs `rattle.exe build`; returns the exit code and what it printed.
-    $arguments = @('build', '--unproved', '--baseline', '--library-crates', $libraries,
+    $arguments = @('build', '--unproved', $level, '--library-crates', $libraries,
         '--crate-name', $name, '--output', $out) + $more + $built + @("$name=$source," + $libraries)
     $text = & $rattle @arguments 2>&1 | Out-String
     return @{ Code = $LASTEXITCODE; Text = $text }
@@ -66,12 +70,12 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $all = @(Get-ChildItem $programs -Directory)
 
 # 1: every program builds, runs, and prints what expected.txt says; the build says that nothing was proved.
-Step 1 "the $($all.Count) programs build, run and print what expected.txt says" {
+Step 1 "the $($all.Count) programs build with $($levels -join ' and '), run and print what expected.txt says" {
     if ($all.Count -ne 8) { return "there are $($all.Count) programs, not 8" }
     $bad = @()
-    foreach ($p in $all) {
-        $n = $p.Name
-        $r = Build 'app' "$($p.FullName)\main.rt" "$out\$n.exe" @()
+    foreach ($level in $levels) { foreach ($p in $all) {
+        $n = $p.Name + $(if ($level -eq '-O3') { '.O3' })
+        $r = Build 'app' "$($p.FullName)\main.rt" "$out\$n.exe" @() $level
         if ($r.Code -ne 0) { $bad += "$n build exit $($r.Code): $($r.Text.Trim())"; continue }
         if (-not (Says $r.Text 'nothing models Windows, so nothing about this program is proved')) { $bad += "${n}: the build did not say that nothing is proved: $($r.Text.Trim())"; continue }
         $got = & "$out\$n.exe" 2>&1 | Out-String
@@ -80,7 +84,7 @@ Step 1 "the $($all.Count) programs build, run and print what expected.txt says" 
         if ($Plant -eq 'expected' -and $n -eq 'bank') { $want = $want + 'x' }
         if ($code -ne 0) { $bad += "$n ran with exit $code" }
         elseif ($got.Replace("`r`n", "`n") -ne $want.Replace("`r`n", "`n")) { $bad += "$n printed other text" }
-    }
+    } }
     if ($bad.Count -gt 0) { return ($bad -join '; ') }
     ''
 }
@@ -179,13 +183,13 @@ Step 5 'building over a program that still runs: an error, the old file and the 
 }
 
 # 6: what the other options do for Windows. Each is refused for its own reason, and not for another that would stop the build too.
-Step 6 'a build with no --baseline, with -O3, with --incremental or with no --unproved is refused, and says why' {
+Step 6 'a dev build, and one with --incremental or with no --unproved is refused, and says why' {
     $p = $all[0]
-    $generator = 'takes `--baseline`, the one generator that makes code for Windows yet'
+    $generator = 'needs `-O3` or `--baseline`'
     $cases = @(
         @{ Options = @('--unproved'); Says = $generator },
         @{ Options = @('--target', 'x86_64-windows', '--unproved'); Says = $generator },
-        @{ Options = @('--target', 'x86_64-windows', '--unproved', '-O3'); Says = $generator },
+        @{ Options = @('--target', 'x86_64-windows', '--unproved', '-O3', '--watch'); Says = 'takes neither `--incremental` nor `--watch`' },
         @{ Options = @('--target', 'x86_64-windows', '--unproved', '--baseline', '--incremental'); Says = 'takes neither `--incremental` nor `--watch` yet' },
         @{ Options = @('--target', 'x86_64-windows', '--baseline'); Says = 'has no verdict, so it needs `--unproved`' })
     foreach ($one in $cases) {
