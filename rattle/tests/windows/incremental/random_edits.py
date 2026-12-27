@@ -40,7 +40,8 @@ parser.add_argument("--edits", type=int, default=40)
 parser.add_argument("--compare-only", action="store_true")
 options = parser.parse_args()
 compiler = os.path.abspath(options.compiler)
-with open(options.crates, encoding="utf-8") as file:
+# install.ps1 writes a byte order mark for Windows PowerShell. It isn't part of --library-crates.
+with open(options.crates, encoding="utf-8-sig") as file:
     library = file.read().split("\n")
 library = [it for it in library if it]
 pick = random.Random(options.seed)
