@@ -259,6 +259,42 @@ class Finding(unittest.TestCase):
         with self.assertRaisesRegex(toolchain.Wrong, "another compiler"):
             self.find(self.OLD, self.LISTED, manifest_key=self.NEW)
 
+    def test_only_the_pinned_manifests_use_the_pre_rename_identity(self):
+        repository = "disturbing/Rattled"
+        path = self.folder / "manifest.json"
+        path.write_bytes(b"original manifest")
+        digest = toolchain.sum_of(path)
+        pins = self.folder / "pins.json"
+        tag = toolchain.tag_of(self.OLD)
+        pins.write_text(json.dumps({tag: digest}))
+
+        def gh(*words):
+            self.calls.append(words)
+            return "signed bundle" if words[0] == "api" else ""
+
+        toolchain.verify_manifest(repository, tag, path, gh, pins)
+        download, verify = self.calls
+        self.assertEqual(download[:2], ("api", f"repos/{repository}/attestations/sha256:{digest}"))
+        bundle = Path(verify[verify.index("--bundle") + 1])
+        self.assertEqual(bundle.read_text(), "signed bundle")
+        self.assertEqual(verify, ("attestation", "verify", str(path), "--repo", "disturbing/rattle",
+                                  "--signer-workflow", "disturbing/rattle/.github/workflows/full.yml",
+                                  "--source-ref", "refs/heads/main", "--deny-self-hosted-runners", "--bundle", str(bundle)))
+
+        for repo, name in [(repository, toolchain.tag_of(self.NEW)), ("o/r", tag)]:
+            self.calls.clear()
+            toolchain.verify_manifest(repo, name, path, gh, pins)
+            verify, = self.calls
+            self.assertEqual(verify[verify.index("--repo") + 1], repo)
+            self.assertEqual(verify[verify.index("--signer-workflow") + 1], f"{repo}/.github/workflows/full.yml")
+            self.assertNotIn("--bundle", verify)
+
+        with self.assertRaisesRegex(toolchain.Wrong, "no attestation"):
+            toolchain.verify_manifest(repository, tag, path, lambda *args: "", pins)
+        path.write_bytes(b"changed manifest")
+        with self.assertRaisesRegex(toolchain.Wrong, "differs"):
+            toolchain.verify_manifest(repository, tag, path, lambda *args: self.fail("unexpected lookup"), pins)
+
 
 class Affected(Tree):
     def test_it_names_the_packages_of_changed_files(self):

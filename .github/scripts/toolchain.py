@@ -221,6 +221,28 @@ def gh(*arguments):
     return done.stdout
 
 
+def verify_manifest(repository, tag, path, run, pins=Path(__file__).with_name("pre-rename-manifests.json")):
+    # A rename moves release assets, but it cannot change an existing certificate's repository and signer.
+    # Only the manifests pinned at the move use the old identity. Get their bundles from the current repository.
+    signer = repository
+    extra = []
+    if repository == "disturbing/Rattled":
+        digest = json.loads(pins.read_text(encoding="utf-8")).get(tag)
+        if digest is not None:
+            if sum_of(path) != digest:
+                raise Wrong(f"the manifest of {tag} differs from the one published before the rename")
+            bundle = path.with_suffix(".jsonl")
+            signed = run("api", f"repos/{repository}/attestations/sha256:{digest}",
+                         "--jq", ".attestations[].bundle | @json")
+            if not signed.strip():
+                raise Wrong(f"no attestation for the manifest of {tag}")
+            bundle.write_text(signed, encoding="utf-8")
+            signer = "disturbing/rattle"
+            extra = ["--bundle", str(bundle)]
+    run("attestation", "verify", str(path), "--repo", signer, "--signer-workflow", f"{signer}/{WORKFLOW}",
+        "--source-ref", "refs/heads/main", "--deny-self-hosted-runners", *extra)
+
+
 def find(repository, folder, wanted, run=gh):
     """The tag of the release for this key, or else of the newest one. None if there is no release at all."""
     listed = run("api", "--paginate", f"repos/{repository}/releases?per_page=100",
@@ -233,8 +255,7 @@ def find(repository, folder, wanted, run=gh):
 
     folder.mkdir(parents=True, exist_ok=True)
     run("release", "download", tag, "--repo", repository, "--pattern", "manifest.json", "--dir", str(folder))
-    run("attestation", "verify", str(folder / "manifest.json"), "--repo", repository,
-        "--signer-workflow", f"{repository}/{WORKFLOW}", "--source-ref", "refs/heads/main", "--deny-self-hosted-runners")
+    verify_manifest(repository, tag, folder / "manifest.json", run)
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     if manifest["format"] != FORMAT or tag != tag_of(manifest["compiler_key"]):
         raise Wrong(f"the manifest of release {tag} is for another compiler")
