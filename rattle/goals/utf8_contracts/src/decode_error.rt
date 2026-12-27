@@ -20,5 +20,11 @@ pub fn decode(bytes: Vec<u8>) -> Result<String, (Vec<u8>, usize, Option<usize>)>
         ]
     }
 {
-    todo!("decode_error")
+    match String::from_utf8(bytes) {
+        Ok(text) => Ok(text),
+        Err(failure) => {
+            let error = failure.utf8_error();
+            Err((failure.into_bytes(), error.valid_up_to(), error.error_len()))
+        }
+    }
 }
