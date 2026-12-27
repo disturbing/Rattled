@@ -1,12 +1,12 @@
 # d-rattle
 
-[Try a proof](#try-a-proof) · [Targets](#targets-and-guarantees) · [Guide](rattle/docs/GUIDE.md) · [Backlog](rattle/goals/README.md) · [Contributing](#contributing)
+[Install](#install-and-run) · [First proof](#try-a-proof) · [Platforms](#targets-and-guarantees) · [Examples](#examples) · [Guide](rattle/docs/GUIDE.md) · [Roadmap](#roadmap) · [Contribute](#contributing)
 
-Rattle is a systems language with ownership, borrowing and contracts. You write the program in Rattle and state what it must do in [AnTT](antt/README.md). The compiler asks AnTT to check the reasoning, including arithmetic, memory access and the promises made by callers.
+**Rattle is a systems language for writing programs and proving what they do.** Its ownership and borrowing rules will look familiar if you know Rust. A function can also say what it needs from callers and what they get back. The compiler and [AnTT](antt/README.md) check whether the code keeps those promises.
 
 [**d-rattle**](https://github.com/disturbing/rattle) is a caretaker fork of [Anthropic’s Rattle](https://github.com/anthropics/rattle). We maintain community changes to the compiler, proofs, standard library and native toolchains until an official maintainer takes them on.
 
-You can build programs on Linux, macOS and Windows, and target WebAssembly. **How far does a proof go?** On x86-64-v3 Linux it can reach the bytes you run. On ARM64 it reaches the compiler’s intermediate representation. Windows and WebAssembly programs still require unproved builds.
+**How far does a proof go?** On x86-64-v3 Linux it can reach the bytes you run. On Apple silicon and ARM64 Linux it reaches the compiler’s intermediate representation. You can also build Windows and WebAssembly programs with verification turned off.
 
 > [!WARNING]
 > This research preview is unaudited and has [known correctness gaps](rattle/docs/THREAT_MODEL.md#known-holes). Use trusted code and isolated build caches. Keep it out of production.
@@ -100,7 +100,7 @@ The Unix preview offers recorded library proofs for x86-64-v3 Linux and Apple si
 
 ## Targets and guarantees
 
-A proof starts at MIR, the compiler’s intermediate representation. We trust the front end to translate the source and its contracts correctly. This table describes the [source at `45062730b`](https://github.com/disturbing/rattle/commit/45062730bcf4dd5ee70f352ceeef9b29d6b6962e). A downloaded compiler can lag behind it.
+A proof starts at MIR, the compiler’s intermediate representation. We trust the front end to translate the source and its contracts correctly. This table describes [the source at `8bcb06660`](https://github.com/disturbing/rattle/commit/8bcb06660f34fba8e73268c7b509b7fb342f6e3e). A downloaded compiler can lag behind it.
 
 | Target | What works | Where verification stops |
 |---|---|---|
@@ -112,16 +112,40 @@ A proof starts at MIR, the compiler’s intermediate representation. We trust th
 
 The [threat model](rattle/docs/THREAT_MODEL.md) explains what can still go wrong. We trust the AnTT checker, the build, the compiler executable and the correspondence between the machine models and real systems. [Foreign calls](rattle/docs/THREAT_MODEL.md#with-foreign-code) add assumptions and limit a verdict to MIR. Exhausting stack or heap can still abort a verified program.
 
-## Work in progress
+## Examples
 
-The [goal backlog](rattle/goals/README.md) lists acceptance checks for each part and [compares this fork with Rattle Foundation](rattle/goals/README.md#how-the-forks-differ).
+| Start here | What the contract says |
+|---|---|
+| [Copy a stream](rattle/tests/programs/cat/src/main.rt) | When a write accepts only part of a buffer, the next write continues with the remaining bytes. The input stream can be infinite. |
+| [Compile an expression](rattle/examples/exprc/README.md) | The generated x86 executable prints the same number that the interpreter computes. |
+| [Compress a file](rattle/examples/zlib/README.md) | A reference decoder recovers the original input. All three implementations meet the same specification, including the one with inline assembly. |
+| [Render a scene](rattle/examples/ray_tracer/README.md) | The parallel floating-point renderer produces a picture allowed by a specification over real numbers. The specification allows small geometric errors. |
 
-- A later `derive` can [change which method gets called](https://github.com/disturbing/rattle/blob/05bbfe15b1c4f828fae44e69bba0bf7966a27672/rattle/goals/split_derives/src/lib.rt). An incremental build can [miss an invalid implementation](https://github.com/disturbing/rattle/blob/9ff045f8e2c56c9a701305afe7491294fb556b52/rattle/goals/edit_cycle/src/trait_edits.rt). Both problems can arise before a proof begins.
-- The [standard library](rattle/library/std/BUILD.bazel) still has unproved modules. Proposed work covers [UTF-8 error locations](https://github.com/disturbing/rattle/blob/45691bfd598a2263f4daef6d69df7dfbe577c25a/rattle/goals/utf8_contracts/src/decode_error.rt) and [ARM64 branch destinations](https://github.com/disturbing/rattle/blob/815f8742f61e001bee0533c824c0cc794948a850/rattle/goals/arm64_branches/src/branch.rt). A [wasm32 verdict](https://github.com/disturbing/rattle/pull/157) is under discussion.
-- We aim for **under 100 ms from edit to binary**. The [benchmark proposal](https://github.com/disturbing/rattle/blob/9ff045f8e2c56c9a701305afe7491294fb556b52/rattle/goals/edit_cycle/src/latency.rt) spells out how to measure it.
-- [Intel Mac support and ARM64 Linux library proof downloads](https://github.com/disturbing/rattle/blob/12c74d2694c2e255c1bd14936136f77cf9a520f3/rattle/goals/native_release/src/lib.rt) remain open. The [older Windows compiler](https://github.com/disturbing/rattle/pull/174) still needs [a Windows guest test](rattle/goals/windows/src/older.rt) on emulated Nehalem.
+[<img src="rattle/examples/ray_tracer/room.jpg" width="520" alt="The room scene from the Rattle ray tracer">](rattle/examples/ray_tracer/README.md)
 
-To see what a larger claim looks like, follow [a partial write](rattle/tests/programs/cat/src/main.rt), [a compiler from expressions to x86](rattle/examples/exprc/README.md), [a decompressor](rattle/examples/zlib/README.md) or [a ray tracer](rattle/examples/ray_tracer/README.md).
+The ray tracer shows why the choice of contract matters. The [demo](rattle/examples/ray_tracer/demo/src/main.rt) calls a verified renderer. The [second program](rattle/examples/ray_tracer/claim/src/main.rt) also specifies the picture that the program writes.
+
+## Language and tools
+
+- **Coming from Rust?** The [Rust dialect](rattle/tests/dialect/README.md) accepts a subset of Rust in `.rs` files. Use `.rt` for contracts. The [language guide](rattle/docs/GUIDE.md#the-language) explains differences in arithmetic, ownership and panics.
+- **Working on a proof?** Start with [contracts](rattle/docs/GUIDE.md#contracts), then see [how to write a proof by hand](rattle/docs/BY_HAND.md). [`antt lsp`](antt/docs/tooling.md) shows goals and diagnostics in AnTT files. Use the [compiler workflow](skills/rattle/SKILL.md) for Rattle files.
+- **Building a project?** [Bazel](rattle/README.md#getting-started) tracks crates and proof dependencies. The [source build](rattle/README.md#building-from-source) explains how to bootstrap the self-hosted compiler. The [test guide](rattle/README.md#testing) lists the checks to run.
+
+The [current limits](rattle/docs/GUIDE.md#what-is-missing) include gaps in the standard library, incomplete proof generation and limited debug information. Some safe programs still need help from the programmer to get a proof.
+
+## Roadmap
+
+[Five goals have landed on `main`](rattle/goals/README.md#five-goals-on-main). They define [13 parts and the evidence each needs](rattle/goals/README.md#acceptance-checks). The goals record work to do. Check the [open parts and current claims](rattle/goals/README.md#check-and-claim-work) before starting.
+
+| Area | Work still open |
+|---|---|
+| [Separate derives](https://github.com/disturbing/rattle/pull/167) | Preserve the field’s `clone` and `partial_cmp` calls when a later derive adds `Copy` or `Ord`. A proof can miss a method selection error that happens before MIR. |
+| [Edit and rebuild](https://github.com/disturbing/rattle/pull/168) | Catch invalid implementations after a trait edit. Compare fresh and incremental builds and measure progress toward **under 100 ms from edit to binary**. |
+| [UTF-8](https://github.com/disturbing/rattle/pull/169) | Specify which bytes the encoder leaves untouched and where the decoder reports an error, including incomplete input. |
+| [ARM64 branches](https://github.com/disturbing/rattle/pull/170) | Check where a direct branch lands in the encoder, the processor model and both native linkers. A proof for a whole ARM64 executable remains open. |
+| [Native releases](https://github.com/disturbing/rattle/pull/171) | Test the Apple silicon installer, ship library proofs for ARM64 Linux and finish the Intel Mac compiler and installer. |
+
+The [older Windows compiler](https://github.com/disturbing/rattle/pull/174) still needs [a Windows guest test](rattle/goals/windows/src/older.rt) on emulated Nehalem. A [whole-program WebAssembly verdict](rattle/goals/README.md#webassembly-proposal) is under discussion. See [how our priorities differ from Rattle Foundation’s](rattle/goals/README.md#how-the-forks-differ).
 
 ## Contributing
 
