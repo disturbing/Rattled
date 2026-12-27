@@ -8,7 +8,6 @@ rattle_library(
     name = "edit_cycle_goal",
     unproved = [
         "latency",
-        "trait_edits",
     ],
     deps = ["//library/std"],
 )

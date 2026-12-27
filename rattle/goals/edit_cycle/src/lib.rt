@@ -8,4 +8,3 @@
 //! A speed claim also needs matched runs of tests/codegen_bench/bench.py and unchanged verified Linux x86-64 bytes.
 
 pub mod latency;
-pub mod trait_edits;
