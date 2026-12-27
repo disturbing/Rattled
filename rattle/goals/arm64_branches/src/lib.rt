@@ -1,0 +1,17 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The ARM64 linkers for Linux and macOS share a checked encoder for short jumps and calls between text items.
+//!
+//! `branch` and `model` can start independently. `linkers` uses `branch`. The Rattle contract describes the target
+//! of one instruction. The Lean check uses the same arithmetic in the A64 model. There is no formal bridge between
+//! the two systems. Changes under `arm64-model/` need Coop's review.
+//!
+//! This covers only `FixupKind::Branch`. Local labels, indirect calls, the choice of destination, image layout and
+//! the OS remain outside this goal. An ARM64 verdict still stops at MIR.
+
+#![targets("x86_64-linux", "x86_64-windows")]
+
+pub mod branch;
+pub mod linkers;
+pub mod model;
