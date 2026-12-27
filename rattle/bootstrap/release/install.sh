@@ -4,7 +4,10 @@
 #
 # Installs a prebuilt, native Rattle compiler with its standard library.
 #
-#   curl -fsSL https://github.com/disturbing/Rattled/releases/download/toolchain-VERSION/install.sh | sh
+# Download install.sh from the toolchain you want at https://github.com/disturbing/Rattled/releases
+# and run it from the download folder.
+#
+#   sh install.sh
 #
 # RATTLE_HOME       the folder to install into (default: ~/.rattle)
 # RATTLE_BIN        the folder that gets the `rattle` command (default: ~/.local/bin)
