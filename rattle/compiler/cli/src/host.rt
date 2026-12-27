@@ -21,6 +21,11 @@ pub fn links_windows() -> bool {
     false
 }
 
+/// The older Windows compiler builds for the processors it can run on. Only the bootstrap chooses this.
+pub fn windows_x64_v1() -> bool {
+    false
+}
+
 /// Whether `\` ends a folder in the paths that the program gets.
 pub fn splits_at_backslash() -> bool {
     false

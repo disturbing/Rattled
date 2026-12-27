@@ -6,7 +6,7 @@
 
 use crate::arguments::Arguments;
 use crate::stored::Input;
-use crate::{disk, messages, steps, stored};
+use crate::{disk, host, messages, steps, stored};
 use pool::Pool;
 use windows::dll::{self, Image, MAX_DLL_BYTES};
 use std::fs;
@@ -21,13 +21,14 @@ pub fn link(arguments: &Arguments<'_>, inputs: Vec<Input>, pool: &Pool) -> Resul
     };
     let objects = stored::load_whole(inputs, pool)?;
     let (limits, config) = (arguments.limits, arguments.runtime());
-    let program = windows::link_imports(
+    let program = windows::link_imports_for(
         objects,
         arguments.crate_name,
         limits,
         config,
         image.as_ref(),
         arguments.foreign_stack,
+        host::windows_x64_v1(),
         pool,
     )
     .map_err(|error| failed(arguments, &error))?;

@@ -2,36 +2,49 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 
-# Builds the compiler for Windows, as build/windows/rattle.exe, from the tree's compiler (on Linux, after bootstrap.sh).
+# Builds rattle.exe from the tree's compiler (on Linux, after bootstrap.sh).
 #
-#   windows.sh DLL
+#   windows.sh DLL                   # x86-64-v3, in build/windows
+#   windows.sh --cpu x86-64 DLL      # also runs without AVX2, in build/windows-x64-v1
 #
 # DLL is rattle_host.dll, the compiler's Rust half, which bootstrap/image/windows/build.ps1 builds on a Windows machine
 # (build/windows-host/rattle_host.dll there). The Windows machine runs rattle.exe and the DLL side by side.
+# Both builds use the same DLL, built for the ordinary x86_64-pc-windows-msvc target without extra processor features.
+# With --cpu x86-64 the compiler itself and the Windows programs it links with --baseline run on older processors.
 #
 # What it does, with the compiler that bootstrap.sh built (build/rattle, or RATTLE=...):
 #   1. checks its inputs, and says what is missing
 #   2. builds link_windows (compiler/cli/link_windows) for Linux: the program that links for Windows and has no proof
 #   3. compiles std, and the crates below compiler/cli/rattle, for x86_64-windows (`--target`; a file NAME.windows.rt takes
 #      the place of NAME.rt)
-#   4. links build/windows/rattle.exe, and checks that every function it imports from rattle_host.dll is one that the DLL
+#   4. links rattle.exe, and checks that every function it imports from rattle_host.dll is one that the DLL
 #      exports
-#   5. writes build/windows/SHA256SUMS: the sha256 of rattle.exe and of the DLL
+#   5. writes SHA256SUMS beside rattle.exe, with the sha256 of rattle.exe and of the DLL
 #
 # Nothing in here is proved: every step is `--unproved`, and the steps that prove refuse a Windows program.
 # Two runs write the same bytes (rattle/tests/windows/compiler/README.md says how to check).
-# Environment: RATTLE (the compiler), OUT (default build/windows). REUSE=1 keeps the objects of an earlier run in OUT (steps 2 and 3).
-# DLL, RATTLE and OUT are paths from the folder that the script is called in. It deletes folders in OUT. So OUT has to be the default, a
-# folder that this script made (it holds the file .made-by-windows-sh), an empty one, or none.
+# Environment: RATTLE (the compiler), OUT (defaults above). REUSE=1 keeps the objects of an earlier run for the same CPU (steps 2 and 3).
+# DLL, RATTLE and OUT are paths from the folder that the script is called in. It deletes folders in OUT. So OUT must be
+# absent, empty or a folder that this script made (it holds the file .made-by-windows-sh).
 set -euo pipefail
 
-usage() { echo "usage: windows.sh PATH-TO-rattle_host.dll" >&2; exit 2; }
+usage() { echo "usage: windows.sh [--cpu x86-64] PATH-TO-rattle_host.dll" >&2; exit 2; }
+cpu=x86-64-v3
+link_options=()
+folder=windows
+if [ "${1:-}" = --cpu ]; then
+  [ $# = 3 ] || usage
+  [ "$2" = x86-64 ] || usage
+  cpu=$2
+  link_options=(--cpu "$cpu")
+  folder=windows-x64-v1
+  shift 2
+fi
 [ $# = 1 ] || usage
 root=$(realpath "$(dirname "$0")/..")
 dll=$(realpath -m -- "$1")
 compiler=$(realpath -m -- "${RATTLE:-$root/build/rattle}")
-default=$(realpath -m -- "$root/build/windows")
-out=$(realpath -m -- "${OUT:-$default}")
+out=$(realpath -m -- "${OUT:-$root/build/$folder}")
 
 cd "$root"
 source bootstrap/steps.sh
@@ -48,13 +61,19 @@ if [ ${#missing[@]} -gt 0 ]; then
   printf '  %s\n' "${missing[@]}" >&2
   exit 1
 fi
-if [ "$out" != "$default" ] && [ -e "$out" ] && [ ! -f "$out/.made-by-windows-sh" ] &&
+if [ -e "$out" ] && [ ! -f "$out/.made-by-windows-sh" ] &&
   { [ ! -d "$out" ] || [ -n "$(ls -A -- "$out")" ]; }; then
   echo "windows.sh: $out isn't empty and this script didn't make it, so it stays" >&2
   exit 1
 fi
 mkdir -p "$out"
 touch "$out/.made-by-windows-sh"
+# The CPU of the programs rattle.exe writes is set in cli.object. Re-linking the compiler alone cannot change it.
+if [ -n "${REUSE:-}" ] && [ -f "$out/objects/rattle.object" ] &&
+  { [ ! -f "$out/objects/.cpu" ] || [ "$(cat "$out/objects/.cpu")" != "$cpu" ]; }; then
+  echo "windows.sh: can't reuse these objects for $cpu. Choose another OUT or build without REUSE" >&2
+  exit 1
+fi
 export ANTT_CACHE_DIR=$out/antt-cache
 target=x86_64-windows
 libraries=core,os,access,heap,global,alloc,std
@@ -77,12 +96,17 @@ if [ -z "${REUSE:-}" ] || [ ! -f "$out/objects/rattle.object" ]; then
   mkdir -p "$out/objects"
   (
     step() {
-      "$1" "$4" --target $target --library-crates "$libraries" \
+      local options=()
+      if [ "$3" = compiler/cli ] && [ "$cpu" = x86-64 ]; then
+        options=(--env cli/RATTLE_WINDOWS_X64_V1=1)
+      fi
+      "$1" "$4" --target "$target" --library-crates "$libraries" "${options[@]}" \
         --crate-name "$(name "$3")" --output "$2/$(name "$3").$4" "${@:5}"
     }
     export TARGET=$target
     compile "$compiler" "$out/objects" compiler/cli/rattle
   )
+  echo "$cpu" > "$out/objects/.cpu"
 fi
 
 # 4. rattle.exe. The DLL tells the linker which functions the program may import from it (`--image`).
@@ -92,7 +116,7 @@ for object in "$out"/objects/*.object; do
   [ "$object" = "$out/objects/rattle.object" ] || objects+=("$object")
 done
 rm -f "$out/rattle.exe"
-"$link_windows" link --unproved --target $target --library-crates "$libraries" --crate-name rattle \
+"$link_windows" link "${link_options[@]}" --unproved --target "$target" --library-crates "$libraries" --crate-name rattle \
   --image "$dll" --output "$out/rattle.exe" "$out/objects/rattle.object" "${objects[@]}"
 [ -s "$out/rattle.exe" ] || { echo "windows.sh: no rattle.exe was written" >&2; exit 1; }
 

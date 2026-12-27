@@ -69,19 +69,21 @@ const CLOSING: [u8; 9] = [0x48, 0x8D, 0x65, 0x08, 0x48, 0x8B, 0x6D, 0x00, 0xC3];
 const NEW_CLOSING: [u8; 9] = [0x48, 0x89, 0xEC, 0x5D, 0xC3, 0xCC, 0xCC, 0xCC, 0xCC];
 
 /// The objects, with nothing kept below `rsp`, or the name of a function whose code this doesn't understand.
-pub fn above_rsp(objects: Vec<Object>) -> Result<Vec<Object>, Name> {
+/// A link for older processors must also refuse embedded data. It will move instructions and cannot adjust
+/// an optimizing generator's jump table or keep its constants in place.
+pub fn above_rsp(objects: Vec<Object>, is_v1: bool) -> Result<Vec<Object>, Name> {
     let mut changed = Vec::new();
     for object in objects {
         let mut batches = Vec::new();
         for batch in object.batches() {
-            batches.push(raise_batch(batch)?);
+            batches.push(raise_batch(batch, is_v1)?);
         }
         changed.push(Object::from_batches(batches, object.imports().to_vec()));
     }
     Ok(changed)
 }
 
-fn raise_batch(batch: &Batch) -> Result<Batch, Name> {
+fn raise_batch(batch: &Batch, is_v1: bool) -> Result<Batch, Name> {
     let mut definitions = Vec::new();
     for definition in batch.definitions() {
         let declaration = definition.declaration();
@@ -89,6 +91,7 @@ fn raise_batch(batch: &Batch) -> Result<Batch, Name> {
             // A recipe has the form of code, since it holds distances, but nothing runs it.
             (Symbol::Recipe(_), recipe) => recipe.clone(),
             (_, Contents::Code(code)) => match raise(code) {
+                Some(it) if is_v1 && it.data != 0 => return Err(declaration.name().clone()),
                 Some(it) => Contents::Code(Code::new(it.bytes, code.relocations().to_vec())),
                 None => return Err(declaration.name().clone()),
             },
