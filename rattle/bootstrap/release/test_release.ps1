@@ -145,7 +145,7 @@ foreach ($level in @(), @('-O3')) {
     else { Fail "$name has other bytes than on Linux, or is not built: $($built.Said)" }
 }
 
-# ---- Sessions, which build again after an edit. Each module has to be a fresh build's.
+# ---- Sessions, which build again after an edit. Each module and each program has to be a fresh build's.
 
 # A `rattle build` that keeps running, whose answers and orders go through pipes.
 function Start-Session([string[]]$words) {
@@ -180,13 +180,18 @@ $gameEdits = @(
     @('an error', $game.Replace('x / 2.0', 'missing()')),
     @('the first text again', $game)
 )
-foreach ($case in @('--incremental', $false), @('--watch', $false), @('--incremental', $true), @('--watch', $true)) {
-    $mode, $isLibrary = $case
-    $kind, $file, $start, $changes = if ($isLibrary) { 'a library module', 'live.rs', $game, $gameEdits } else { 'wasm32', 'live.rt', $first, $edits }
+$forWindows = Get-Content "$folder\lib\x86_64-windows\std.crates"
+foreach ($case in @('--incremental', 'wasm32'), @('--watch', 'wasm32'), @('--incremental', 'a library module'), @('--watch', 'a library module'), @('--incremental', 'Windows'), @('--watch', 'Windows')) {
+    $mode, $kind = $case
+    $file, $start, $changes = if ($kind -eq 'a library module') { 'live.rs', $game, $gameEdits } else { 'live.rt', $first, $edits }
+    $words = if ($kind -eq 'Windows') { @('--baseline') + $forWindows }
+        elseif ($kind -eq 'wasm32') { @('--target', 'wasm32') + $library }
+        else { @('--target', 'wasm32') + $options + $modules }
+    $type = if ($kind -eq 'Windows') { 'exe' } else { 'wasm' }
     [IO.File]::WriteAllText("$work\$file", $start, $utf8)
-    $common = @('build', '--unproved', '--target', 'wasm32', '--crate-name', 'live') + $(if ($isLibrary) { $options + $modules } else { $library }) + "live=$file,core,std"
-    Remove-Item "$work\live.wasm" -ErrorAction SilentlyContinue
-    $session = Start-Session ($common + @($mode, '--output', 'live.wasm'))
+    $common = @('build', '--unproved', '--crate-name', 'live') + $words + "live=$file,core,std"
+    Remove-Item "$work\live.$type" -ErrorAction SilentlyContinue
+    $session = Start-Session ($common + @($mode, '--output', "live.$type"))
     try {
         $answer = Read-Answer $session
         if ($answer -ne 'ok') { Fail "$mode for $kind starts with '$answer'"; continue }
@@ -198,9 +203,9 @@ foreach ($case in @('--incremental', $false), @('--watch', $false), @('--increme
             if ($mode -eq '--incremental') { $session.Process.StandardInput.Write("`n"); $session.Process.StandardInput.Flush() }
             $answer = Read-Answer $session
             $time = $watch.ElapsedMilliseconds
-            $fresh = Run $rattle ($common + @('--output', 'fresh.wasm'))
-            $right = if ($fresh.Code -ne 0) { $answer -eq 'failed' -and -not (Test-Path "$work\live.wasm") }
-                else { $answer -eq 'ok' -and (Same "$work\live.wasm" "$work\fresh.wasm") }
+            $fresh = Run $rattle ($common + @('--output', "fresh.$type"))
+            $right = if ($fresh.Code -ne 0) { $answer -eq 'failed' -and -not (Test-Path "$work\live.$type") }
+                else { $answer -eq 'ok' -and (Same "$work\live.$type" "$work\fresh.$type") }
             $what = "$mode for $kind, $($edit[0]): '$answer' in $time ms, and a fresh build in $($fresh.Time) ms"
             if ($right) { Pass $what } else { Fail $what }
         }
@@ -247,7 +252,7 @@ try {
 
 # ---- What it refuses
 
-foreach ($case in @('--target x86_64-windows', 'needs `-O3` or `--baseline`'), @('--baseline --incremental', 'takes neither'), @('-O3 --watch', 'takes neither')) {
+foreach ($case in @('--target x86_64-windows', 'needs `-O3` or `--baseline`'), @('-O3 --watch', 'takes neither')) {
     $built = Run $rattle (@('build', '--unproved') + $case[0].Split(' ') + @('--crate-name', 'hello', '--output', 'no.exe') + (Get-Content "$folder\lib\x86_64-windows\std.crates") + 'hello=programs/hello.rt,core,std')
     if ($built.Code -ne 0 -and $built.Said.Contains($case[1]) -and -not (Test-Path "$work\no.exe")) { Pass "refuses $($case[0]) for Windows" }
     else { Fail "$($case[0]) for Windows: $($built.Code), $($built.Said)" }
