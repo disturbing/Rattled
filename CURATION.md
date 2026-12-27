@@ -1,10 +1,10 @@
-# d-rattle curation rules
+# Rattled curation rules
 
-This file is the contribution policy for [`disturbing/rattle`](https://github.com/disturbing/rattle), which releases as **d-rattle**. Human maintainers and AI reviewers use it to classify every pull request as Core Language or Extension, then accept, hold for trusted-base review, or reject.
+This file is the contribution policy for [`disturbing/rattle`](https://github.com/disturbing/rattle), the **Rattled** fork. Human maintainers and AI reviewers use it to classify every pull request as Core Language or Extension, then accept, hold for trusted-base review, or reject.
 
 The machine-oriented rubric (verdicts, path globs, precedence) is [`.github/AI_REVIEWER_RULES.md`](.github/AI_REVIEWER_RULES.md). Pull requests use [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md).
 
-d-rattle is a caretaker: it curates community work that [`anthropics/rattle`](https://github.com/anthropics/rattle) is not accepting, until Anthropic or another official maintainer adopts it. It is not a general Rattle ecosystem.
+Rattled curates community work on [Anthropic’s Rattle](https://github.com/anthropics/rattle) for distributed development by people and coding agents. We select changes for the compiler, proofs and native toolchains, credit their authors and measure their effect on build time and program performance.
 
 ## Core Language vs Extension
 

@@ -3,7 +3,10 @@
 #
 # Installs a prebuilt, native Rattle compiler with its standard library on 64-bit Windows, for this account alone.
 #
-#   irm https://github.com/disturbing/rattle/releases/download/toolchain-VERSION/install.ps1 | iex
+# Download install.ps1 from the toolchain you want at https://github.com/disturbing/Rattled/releases
+# and run it from the download folder.
+#
+#   .\install.ps1
 #
 # RATTLE_HOME       the folder to install into (default: %LOCALAPPDATA%\Programs\Rattle)
 # RATTLE_DOWNLOADS  another place to download from: an address, or a folder that has the archive
@@ -42,7 +45,7 @@
     $home_ = [IO.Path]::GetFullPath($home_)
     $name = "rattle-$version-$system"
     $folder = Join-Path $home_ $name
-    $downloads = if ($env:RATTLE_DOWNLOADS) { $env:RATTLE_DOWNLOADS.TrimEnd('/', '\') } else { "https://github.com/disturbing/rattle/releases/download/toolchain-$version" }
+    $downloads = if ($env:RATTLE_DOWNLOADS) { $env:RATTLE_DOWNLOADS.TrimEnd('/', '\') } else { "https://github.com/disturbing/Rattled/releases/download/toolchain-$version" }
 
     # Writes the words that give a build the compiled standard library, and those that give a proof its logic. One word a
     # line, since a folder may have a space in its name, and with a byte order mark, without which Windows PowerShell
