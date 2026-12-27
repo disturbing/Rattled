@@ -21,7 +21,7 @@ Only the interval from sending a newline to receiving `ok` counts. After startup
 
 These builds check no proof. A speed claim also needs matched [codegen benchmarks](../codegen_bench/README.md) and unchanged verified Linux x86-64 bytes.
 
-Run the harness tests without a Rattle compiler. They use fixed clock readings and a stand-in compiler.
+Bazel runs the nine harness tests with `bazel test //tests/unproved:edit_latency_test`. They use fixed clock readings and a stand-in compiler. To run them directly with Python, use
 
 ```sh
 python3 -B -m unittest discover -s tests/unproved -v
