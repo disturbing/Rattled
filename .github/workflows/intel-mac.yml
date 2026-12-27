@@ -150,7 +150,7 @@ jobs:
           set -euo pipefail
           (cd antt && cargo build --release --locked)
           python3 -B rattle/bootstrap/macos/build_rattle_intel.py self-host --compiler seed/rattle \
-            --antt antt/target/release/antt --dylib seed/libantt_facade.dylib --jobs 3 out
+            --antt antt/target/release/antt --dylib seed/libantt_facade.dylib --jobs 3 --optimize-interpreter out
           sha256=$(shasum -a 256 < out/rattle | cut -d ' ' -f 1)
           echo "Equal self-hosted stages at $GITHUB_SHA, SHA-256 $sha256" >> "$GITHUB_STEP_SUMMARY"
 
@@ -168,6 +168,25 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           overwrite: true
+
+      - name: Check the Intel archive and its installer in a private home
+        if: success()
+        run: |
+          set -euo pipefail
+          test -s out/programs.json
+          test -s build/macos-facade-dylib/Cargo.toml
+          cmp seed/antt.shims build/macos-facade-dylib/antt.shims
+          cmp seed/libantt_facade.dylib out/libantt_facade.dylib
+          work=$(mktemp -d "$TEST_TMPDIR/intel-archive.XXXXXXXX")
+          trap 'rm -rf "$work"' EXIT
+          release=rattle/bootstrap/release
+          python3 -B "$release/test_install.py"
+          python3 -B "$release/package.py" notices --system x86_64-macos "$work/notices"
+          python3 -B "$release/package.py" pack --system x86_64-macos --compiler out/rattle \
+            --notices "$work/notices" "$work/dist"
+          python3 -B "$release/package.py" finish "$work/dist"
+          (cd "$work/dist" && shasum -a 256 --check --strict SHA256SUMS)
+          bash "$release/test_intel_macos.sh" "$work/dist"
 
       - name: Discard job caches
         if: always()
