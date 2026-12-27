@@ -1,0 +1,17 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Measure warm rebuilds in a new tests/unproved/edit_latency.py. Uses no other part.
+//!
+//! Give it two compiler packages as for tests/codegen_bench/bench.py. On one x86-64 Linux host replay the same
+//! edits in two private copies of the crate chain from tests/unproved/by_item.sh. Change a function body in
+//! the app, then a constant in a dependency. Repeat 50 times, alternating values that change the app's exit status.
+//!
+//! Exclude startup. Time each newline request to its `ok` reply. Outside that interval check the program's
+//! exit status against the expected value and a fresh build. A mismatch invalidates the run.
+//! Save both revisions, host, flags, thread count and samples. Report median and p95 by edit kind beside the
+//! 100 ms target. Test the report with fixed samples. No elapsed time decides a test result.
+#[total]
+pub fn tested() {
+    todo!("python3 tests/unproved/edit_latency.py BASE CANDIDATE")
+}
