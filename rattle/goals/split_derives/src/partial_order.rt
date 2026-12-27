@@ -1,0 +1,14 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Preserve calls to a field's `partial_cmp`. Uses no other part. Check `comparison_method` in
+//! compiler/elaborate/src/derived/comparisons.rt and `derives` in compiler/elaborate/src/derived.rt.
+//!
+//! In tests/language/derives/split_order, put `#[derive(Eq, PartialEq, PartialOrd)]` then `#[derive(Ord)]`
+//! on a non-generic wrapper. Its field's two methods compare the same bytes, printing `partial` or `total`
+//! respectively for `partial_cmp` and `cmp`. Print the wrapper's `partial_cmp` of 1 against 2. Expect exactly
+//! `partial` then `Some(Less)`. The existing both_orders case exercises a single derive.
+#[total]
+pub fn tested() {
+    todo!("//tests/language/derives/split_order:all or //tests/errors:derives/split_order_test")
+}
