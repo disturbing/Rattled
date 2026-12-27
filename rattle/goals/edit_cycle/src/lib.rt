@@ -4,8 +4,7 @@
 //! A running compiler checks string and slice impls after a trait edit, and a benchmark shows how close
 //! warm rebuilds come to 100 ms on x86-64 Linux.
 //!
-//! Either part can go first. Both need tests. A session of `build --unproved --incremental` produces no verdict.
+//! See tests/unproved/edit_latency.py for the benchmark. A session of `build --unproved --incremental` produces no verdict.
 //! A speed claim also needs matched runs of tests/codegen_bench/bench.py and unchanged verified Linux x86-64 bytes.
 
-pub mod latency;
 pub mod trait_edits;
