@@ -189,6 +189,7 @@ fn derived_impl<'s>(
     path: syntax::Path<'s>,
     mut is_bounded: bool,
     is_copy: bool,
+    split_name: Option<&str>,
 ) -> Outcome<Vec<Item>>
     requires traits { HasTraits definitions.now.items }
     requires names { HasItsTraits definitions.now.items item.now }
@@ -205,7 +206,7 @@ fn derived_impl<'s>(
     let made = if is_bounded {
         let scope = headers::scope_of(definitions, entry);
         let projections = projections_in(entry.item);
-        derive_by_parameters(scope, types, item, trait_id, &projections, is_copy)
+        derive_by_parameters(scope, types, item, trait_id, &projections, is_copy, split_name)
     } else {
         derive(
             definitions,
@@ -265,6 +266,54 @@ fn push_derives<'s>(
     push_written(definitions, entry, item, batch)
 }
 
+fn derived_trait<'a>(
+    definitions: &'a Definitions,
+    module: ItemId,
+    path: syntax::Path<'a>,
+) -> Outcome<&'a Item> {
+    match built_in_trait(definitions, module, path) {
+        Some(found) => Ok(found),
+        None => Scope::new(definitions, module).trait_named(path),
+    }
+}
+
+/// Rust expands a whole `#[derive]` at once. A trait in a later attribute can't
+/// change the method at `position` in the flattened list of derive paths.
+fn derives_later<'s>(
+    definitions: &Definitions,
+    entry: &Declared<'s>,
+    mut position: usize,
+    wanted: LangItem,
+) -> bool {
+    let attributes = entry.item.attributes();
+    let mut later = false;
+    for index in 0..attributes.len() {
+        let attribute = attributes.element(index);
+        if attribute.name().as_str() != "derive" {
+            continue;
+        }
+        let arguments = attribute.arguments();
+        if !later {
+            if position < arguments.len() {
+                later = true;
+            } else {
+                position -= arguments.len();
+            }
+            continue;
+        }
+        for argument in 0..arguments.len() {
+            if let syntax::ExprKind::Path(path) = arguments.element(argument).kind()
+                && !is_macro_derive(definitions, entry, path)
+                && let Ok(found) = derived_trait(definitions, entry.home.module, path)
+                && found.lang() == Some(wanted)
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn has_copy<'s>(
     definitions: &Definitions,
     entry: &Declared<'s>,
@@ -304,14 +353,18 @@ fn push_written<'s>(
             continue;
         }
 
-        let derived = match built_in_trait(definitions, entry.home.module, path) {
-            Some(found) => found,
-            None => Scope::new(definitions, entry.home.module).trait_named(path)?,
-        };
+        let derived = derived_trait(definitions, entry.home.module, path)?;
         if !is_derivable(derived.lang()) {
             return Err((path.span(), Error::NotDerivable));
         }
 
+        let split_name = match derived.lang() {
+            Some(LangItem::LoosePartialOrd)
+                if derives_later(definitions, entry, position, LangItem::LooseOrd) => {
+                Some("impl-LoosePartialOrd-by-fields")
+            }
+            _ => None,
+        };
         let items = derived_impl(
             definitions,
             cleared(&mut batch.types),
@@ -321,6 +374,7 @@ fn push_written<'s>(
             path,
             position < bounded.len(),
             is_copy,
+            split_name,
         )?;
         batch.push_unwritten(entry.home.module, entry.origin, items);
 

@@ -1,0 +1,33 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A later derive of `Ord` leaves the field's `partial_cmp` in place.
+
+#![dialect(Rust)]
+
+use std::cmp::Ordering;
+
+#[derive(Eq, PartialEq)]
+struct Field(u8);
+
+impl PartialOrd for Field {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        println!("partial");
+        self.0.partial_cmp(&other.0)
+    }
+}
+
+impl Ord for Field {
+    fn cmp(&self, other: &Self) -> Ordering {
+        println!("total");
+        self.0.cmp(&other.0)
+    }
+}
+
+#[derive(Eq, PartialEq, PartialOrd)]
+#[derive(Ord)]
+struct Wrapper(Field);
+
+fn main() {
+    println!("{:?}", Wrapper(Field(1)).partial_cmp(&Wrapper(Field(2))));
+}

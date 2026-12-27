@@ -76,7 +76,7 @@ Rattle's `PartialEq`, `Eq`, `PartialOrd`, `Ord` and `Hash` have laws. In the dia
 - **A loose collection is another type.** `from_native` and `into_native` convert it.
 - **`HashMap::new()` and `HashSet::new()` have a fixed seed here too,** so keys that an adversary picks can make them quadratic. A program that takes such keys, like a server, has to ask for `RandomState`.
 - **Collecting into a `BTreeMap` or a `BTreeSet` drops duplicates by `cmp`,** and never asks `==`.
-- **A derived `partial_cmp` calls `cmp`,** if the type derives both and has no type parameter. That holds even if `PartialOrd` is in an earlier `#[derive]` than `Ord`.
+- **A derived `partial_cmp` calls `cmp`** if the type has no type parameter and derives `Ord` in the same or an earlier `#[derive]`. With [`Ord` in a later attribute](../language/derives/split_order/main.rt), it compares fields with `partial_cmp` instead.
 - **A derived `Hash` tells variants apart by their position, as a `usize`,** whatever the enum's `repr` and discriminants.
 - **A `Discriminant` prints as an `i64`,** so one of 2^63 or more shows as negative.
 - **Function pointers compare by address,** and so are only loose. Two mentions of one constructor, such as `Some`, have different addresses. A constant is accepted as a pattern even if a derived `==` reaches one, so `const K: W = W(Some)` doesn't match `W(Some)`.
