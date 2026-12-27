@@ -1,0 +1,14 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Use `branch` in both `FixupKind::Branch` arms in `compiler/backend/arm64/src/{lib,incremental}.rt`.
+//! Depends only on `branch`. Keep the out-of-range diagnostic and the existing fallback for large images.
+//!
+//! Extend `fields/tests` with both opcodes at byte displacements -134217728, 0 and +134217724, the next word
+//! outside each end, unaligned offsets and a pair that would fit only by wrapping across zero.
+//! Extend `tests/unproved/arm64_linker.sh` to decode direct branches in the ELF and Mach-O fixtures. Check the
+//! intended call destination on a fresh build and after an incremental edit that moves the destination.
+#[total]
+pub fn tested() {
+    todo!("//compiler/backend/arm64/fields/tests:fields_tests_run and //tests/unproved:arm64_linker_test")
+}

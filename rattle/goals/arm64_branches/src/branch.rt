@@ -1,0 +1,24 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Encode a direct branch in `compiler/backend/arm64/fields`. Uses no other part.
+//!
+//! `pc` is the byte offset of this instruction, and `target` the byte offset of its destination in the same image.
+//! The top six bits select B (5) or BL (37). The low 26 bits count signed steps of four bytes from `pc`.
+//! The equations use natural numbers so a jump past either end cannot wrap around to fit.
+#[total]
+pub fn branch(pc: u64, target: u64, link: bool) -> Option<u32>
+    ensures aligned { (w : ℕ) → result ≡ Some w → (pc % 4 ≡ 0) × (target % 4 ≡ 0) }
+    ensures opcode { (w : ℕ) → result ≡ Some w → w / (2 ^ 26) ≡ cond link 37 5 }
+    ensures forward {
+        (w : ℕ) → result ≡ Some w → w % (2 ^ 26) < 2 ^ 25 → pc + 4 * (w % (2 ^ 26)) ≡ target
+    }
+    ensures backward {
+        (w : ℕ) → result ≡ Some w → 2 ^ 25 ≤ w % (2 ^ 26) → target + 4 * (2 ^ 26 - w % (2 ^ 26)) ≡ pc
+    }
+    ensures takes {
+        pc % 4 ≡ 0 → target % 4 ≡ 0 → pc ≤ target + 2 ^ 27 → target < pc + 2 ^ 27 → result ≢ None
+    }
+{
+    todo!("branch")
+}
