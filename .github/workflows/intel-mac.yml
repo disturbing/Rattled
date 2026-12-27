@@ -89,7 +89,7 @@ jobs:
       github.event_name == 'workflow_dispatch' &&
       github.repository_id == '1506883524' &&
       github.ref == 'refs/heads/verify/intel-rattled'
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 300
     steps:
       - name: Isolate AnTT and Bazel caches
