@@ -1,0 +1,10 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Callers can prove which bytes a UTF-8 write leaves alone and where conversion to a String first fails.
+//!
+//! Keep the library's existing contracts and strengthen them in place. Each part uses the UTF-8 definitions
+//! already in core and can be proved independently.
+
+pub mod decode_error;
+pub mod encode_tail;

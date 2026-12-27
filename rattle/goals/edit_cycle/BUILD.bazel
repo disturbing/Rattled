@@ -1,0 +1,20 @@
+# Copyright 2026 d-rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_library")
+load("//tests:defs.bzl", "theorem_test")
+
+rattle_library(
+    name = "edit_cycle_goal",
+    unproved = [
+        "latency",
+        "trait_edits",
+    ],
+    deps = ["//library/std"],
+)
+
+theorem_test(
+    name = "edit_cycle_goal_test",
+    size = "small",
+    crate = ":edit_cycle_goal",
+)

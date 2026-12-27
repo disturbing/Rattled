@@ -1,0 +1,21 @@
+# Copyright 2026 d-rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_library")
+load("//tests:defs.bzl", "theorem_test")
+
+rattle_library(
+    name = "arm64_branches_goal",
+    unproved = [
+        "branch",
+        "linkers",
+        "model",
+    ],
+    deps = ["//library/std"],
+)
+
+theorem_test(
+    name = "arm64_branches_goal_test",
+    size = "small",
+    crate = ":arm64_branches_goal",
+)

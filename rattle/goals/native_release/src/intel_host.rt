@@ -1,0 +1,11 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Recheck the Intel Mac port against current main before packaging it. Goes into compiler, bootstrap/macos and
+//! tests/unproved/x86_64_macos. Uses no other part. Trial run 51704014960 reached equal stages and hello, then
+//! timed out in loose_collections_interpreter_test. Keep that test. Require equal stages and a passing native suite
+//! including that interpreter test on an Intel Mac with AVX2. Proof steps must refuse the new target.
+#[total]
+pub fn tested() {
+    todo!("intel-mac self-host and check_programs.py --target x86_64-macos library/... tests/programs/...")
+}
