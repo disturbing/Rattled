@@ -52,7 +52,7 @@ Couplet runs on top of a built Rattle checkout. Building Rattle takes hours the 
 [Rattle's README](https://github.com/anthropics/rattle/blob/main/rattle/README.md#building-from-source).
 Couplet also needs Python 3.11 or newer and `bazel` on the PATH (bazelisk works if it runs as `bazel`).
 
-In [Rattled](https://github.com/disturbing/rattle), Couplet is already in `rattle/third_party/couplet`. From
+In [Rattled](https://github.com/disturbing/Rattled), Couplet is already in `rattle/third_party/couplet`. From
 the top of the checkout, this runs the demo:
 
 ```
