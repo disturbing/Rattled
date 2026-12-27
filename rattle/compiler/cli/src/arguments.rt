@@ -121,14 +121,14 @@ options:
   --threads COUNT           how many threads to use (default: 1, or for build, up to one per processor)
   --seed NUMBER             what decides the interpret step's choices, such as its schedule (default: 0)
   --target TARGET           executable target: x86_64-linux, arm64-macos, aarch64-linux (or arm64-linux),
-                            x86_64-windows, or wasm32, for `build --unproved`. The default of build, of
+                            x86_64-windows, x86_64-macos, or wasm32, for `build --unproved`. The default of build, of
                             arm64-link and of the steps that read source and write no proof is the system that
                             rattle runs on, and x86_64-linux for the others: object, link and each step that
-                            makes or checks a proof, verdict included. On Windows it is x86_64-windows for link
-                            and for object with --baseline or -O3 too. No machine-code theorem covers ARM64 yet:
+                            makes or checks a proof, verdict included. On Windows and Intel Macs, link and object
+                            with --baseline or -O3 also default to that system. No machine-code theorem covers ARM64:
                             a verdict for these targets is about MIR only. For Windows, NAME.windows.rt takes
-                            the place of NAME.rt, and for wasm32 NAME.wasm32.rt; a step that makes or checks a
-                            proof refuses both. For ARM64, NAME.aarch64-linux.rt or NAME.arm64-macos.rt does, in
+                            the place of NAME.rt, for Intel Macs NAME.x86_64-macos.rt, and for wasm32 NAME.wasm32.rt.
+                            Proof steps refuse all three. For ARM64, NAME.aarch64-linux.rt or NAME.arm64-macos.rt does, in
                             those steps too
   --wasm-names              keep the functions' names in the module, for a profiler or a stack trace; only for
                             `--target wasm32`
@@ -261,6 +261,8 @@ pub enum Target {
     X86_64Windows,
     /// A module for a host with the imports of `backend/wasm`, with no threads.
     Wasm32,
+    /// Unverified. Only `link_macos` and an Intel Mac's compiler link Mach-O files for this target.
+    X86_64Macos,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -760,8 +762,8 @@ impl<'a> Arguments<'a> {
         let is_for_this_system = match runs_on {
             // `rattle` doesn't run in WebAssembly.
             Target::X86_64Linux | Target::Wasm32 => false,
-            // There `link` writes Windows programs, and `object` with `--baseline` or `-O3` makes code for Windows.
-            Target::X86_64Windows => self.reads_source() || matches!(self.step, Step::Link),
+            // These hosts link their own x86-64 objects, including ones from `--baseline` and `-O3`.
+            Target::X86_64Windows | Target::X86_64Macos => self.reads_source() || matches!(self.step, Step::Link),
             Target::Arm64Macos | Target::Arm64Linux => {
                 // `object` makes x86-64 code whatever its target.
                 matches!(self.step, Step::Arm64Link)
@@ -781,6 +783,7 @@ impl<'a> Arguments<'a> {
         match self.target {
             Target::X86_64Linux => None,
             Target::X86_64Windows => Some("windows"),
+            Target::X86_64Macos => Some("x86_64-macos"),
             Target::Arm64Macos => Some("arm64-macos"),
             Target::Arm64Linux => Some("aarch64-linux"),
             Target::Wasm32 if self.is_wasm_library => Some("wasm32-library"),
@@ -793,6 +796,9 @@ impl<'a> Arguments<'a> {
     /// is parsed so that `link_windows` can take it (the other programs refuse it when they link), with or without an
     /// `--image`, which for Windows is a DLL.
     fn check_target(&self, links_windows: bool) -> Result<(), String> {
+        if matches!(self.target, Target::X86_64Macos) {
+            return self.check_intel_mac();
+        }
         if self.is_windows && matches!(self.step, Step::Build) {
             self.check_windows_build(links_windows)?;
         }
@@ -928,6 +934,22 @@ impl<'a> Arguments<'a> {
         Ok(())
     }
 
+    /// Only the steps reading source without a proof and the unproved link take the Intel Mac target.
+    /// The incremental x86-64 linker patches an ELF file.
+    fn check_intel_mac(&self) -> Result<(), String> {
+        if matches!(self.step, Step::Build) && self.is_incremental {
+            return Err(String::from(
+                "error: `build --target x86_64-macos` does not take `--incremental` or `--watch` yet",
+            ));
+        }
+        if self.reads_source() || matches!(self.step, Step::Link) {
+            return Ok(());
+        }
+        Err(String::from(
+            "error: this step refuses `--target x86_64-macos`. Only steps that read source and make no proof take it, and `link` in a compiler for Intel Macs or in `link_macos`",
+        ))
+    }
+
     fn check_processor(&self) -> Result<(), String> {
         let is_used = matches!(self.step, Step::Theorem | Step::Verdict) && self.image.is_none();
         if self.uses_avx512 && !is_used {
@@ -949,10 +971,7 @@ impl<'a> Arguments<'a> {
         if self.cpu.is_none() {
             return Ok(());
         }
-        if matches!(
-            self.target,
-            Target::X86_64Linux | Target::X86_64Windows | Target::Wasm32
-        ) {
+        if !matches!(self.target, Target::Arm64Macos | Target::Arm64Linux) {
             return Err(String::from(
                 "error: `--cpu` is only supported on ARM64 targets (`arm64-macos` and `aarch64-linux`)",
             ));
@@ -1441,9 +1460,10 @@ fn parse_target(word: &str) -> Result<Target, String> {
         "aarch64-linux" | "arm64-linux" => Ok(Target::Arm64Linux),
         "x86_64-linux" => Ok(Target::X86_64Linux),
         "x86_64-windows" => Ok(Target::X86_64Windows),
+        "x86_64-macos" => Ok(Target::X86_64Macos),
         "wasm32" => Ok(Target::Wasm32),
         _ => Err(format!(
-            "error: unknown target `{word}` (expected `arm64-macos`, `aarch64-linux`, `arm64-linux`, `x86_64-linux`, `x86_64-windows`, or `wasm32`)"
+            "error: unknown target `{word}` (expected `arm64-macos`, `aarch64-linux`, `arm64-linux`, `x86_64-linux`, `x86_64-windows`, `x86_64-macos`, or `wasm32`)"
         )),
     }
 }
