@@ -9,7 +9,6 @@ rattle_library(
     unproved = [
         "branch",
         "linkers",
-        "model",
     ],
     deps = ["//library/std"],
 )
