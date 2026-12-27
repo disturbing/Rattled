@@ -27,7 +27,9 @@ We want **less than 100 ms from edit to binary** and verified `-O3` code competi
 
 ## Downloads
 
-**Use the preview for your machine.** GitHub’s [Latest](https://github.com/disturbing/Rattled/releases/latest) badge still points to the [December 23 build of the original Rattle compiler](https://github.com/disturbing/Rattled/releases/tag/toolchain-3237c1496). GitHub excludes prereleases from that badge, so the newer native installers below have their own links.
+**Use the preview for your machine.** These are pre-releases. Don’t go by GitHub’s [Latest](https://github.com/disturbing/Rattled/releases/latest) badge: it skips pre-releases and still points to the first release, which has the original Rattle compiler and runs on a Mac only in a container.
+
+A verdict that reaches the executable is for x86-64 Linux with AVX2 only. On ARM64 Linux and Apple silicon, a verdict covers MIR, not the machine code. Programs for Windows, WebAssembly and x86-64 processors without AVX2 are `--unproved`. See [targets and guarantees](#targets-and-guarantees).
 
 | Host | Toolchain preview | Installer | Checksums |
 |---|---|---|---|
