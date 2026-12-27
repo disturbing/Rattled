@@ -2,7 +2,7 @@
 
 [Project overview](../../README.md) · [Goal specification](../../skills/goals/SKILL.md) · [Review policy](../../CURATION.md)
 
-The source baseline is [d-rattle `45062730b`](https://github.com/disturbing/rattle/commit/45062730bcf4dd5ee70f352ceeef9b29d6b6962e). Its [full run](https://github.com/disturbing/rattle/actions/runs/52069998354) passed. The proposals below are separate from that result. The authoritative list of **approved** goals is the one on `origin/main`. Each crate’s `BUILD.bazel` lists its open parts under `unproved`.
+The source baseline is [d-rattle `45062730b`](https://github.com/disturbing/rattle/commit/45062730bcf4dd5ee70f352ceeef9b29d6b6962e). Its [full run](https://github.com/disturbing/rattle/actions/runs/52069998354) passed. The [five goals added since then](https://github.com/disturbing/rattle/compare/45062730b...8bcb06660) specify the next work. The authoritative list of **approved** goals is the one on `origin/main`. Each crate’s `BUILD.bazel` lists its open parts under `unproved`.
 
 ## Recent progress
 
@@ -15,14 +15,14 @@ The [128 commits since `4b0cc8e3f`](https://github.com/disturbing/rattle/compare
 | Native tooling reached [Apple silicon](https://github.com/disturbing/rattle/pull/43), [ARM64 Linux](https://github.com/disturbing/rattle/pull/86) and [Windows](https://github.com/disturbing/rattle/pull/161). [Older Linux processors](https://github.com/disturbing/rattle/pull/78) have a separate compiler. | Can each archive reproduce its advertised build and proof results? Can Windows run on the same older processors? |
 | The [ARM64 backend passed its own safety checks](https://github.com/disturbing/rattle/pull/125). The [wasm32 encoder](https://github.com/disturbing/rattle/pull/139) and [instruction selection](https://github.com/disturbing/rattle/pull/160) have agreement proofs. | Can we show where an ARM64 branch lands and connect the wasm32 pieces to a whole program? |
 
-## Approved work
+## Windows
 
 **[Windows on older x86-64 processors](windows/src/older.rt)** is the last open part of [the Windows goal](windows/src/lib.rt). The native compiler, release tooling, stack fix, optimized builds and [incremental and watch builds](https://github.com/disturbing/rattle/pull/166) have landed.
 
 - **Processor support.** [Draft #174](https://github.com/disturbing/rattle/pull/174) adds an optional compiler for machines without AVX2. It applies the [instruction rewriter](../compiler/backend/x64_v1/) after the Windows stack check and before PE linking. Under Wine on emulated Nehalem, the compiler built and ran hello and the thread test. **The remaining test** is to [run the compiler and hello.exe in a Windows guest](https://github.com/disturbing/rattle/tree/claim.windows.older/rattle/tests/windows/older) with the same emulated processor. Check the [claim branch](https://github.com/disturbing/rattle/tree/claim.windows.older) before taking work.
 - **Release check.** The [published archive](https://github.com/disturbing/rattle/releases/tag/toolchain-a0d1f44ef) predates incremental builds. The [next release test](https://github.com/disturbing/rattle/actions/runs/52085051407) failed on a byte order mark in the installed crate list. [Draft #172](https://github.com/disturbing/rattle/pull/172) fixes the reader and requires each successful build to leave a nonempty executable.
 
-## Existing proposal
+## WebAssembly proposal
 
 [Draft #157](https://github.com/disturbing/rattle/pull/157) tracks a **wasm32 verdict for a freshly built program**. The [proof inventory](../compiler/backend/wasm/PROOF.md#in-this-order) already records agreement for encoding, helpers, word operations and instruction selection. The remaining work has three paths.
 
@@ -34,11 +34,13 @@ The [128 commits since `4b0cc8e3f`](https://github.com/disturbing/rattle/compare
 
 Library modules, reuse between builds and threads are outside this proposal. [Draft #151](https://github.com/disturbing/rattle/pull/151) separately tracks keeping proofs cached across optimizer changes.
 
-## Proposed goals
+## Five goals on main
 
-These five crates contain **13 open parts**, three with formal contracts and ten with named tests. Each goal has a separate draft. A person must approve it and it must land on `main` before anyone claims a part. The order below gives priority to mismatches that can survive ordinary testing. Independent parts can run in parallel once approved.
+The [first train](https://github.com/disturbing/rattle/actions/runs/52115078081) landed four goals. The [second](https://github.com/disturbing/rattle/actions/runs/52115307687) added native releases. Together they introduced **13 parts**, three with formal contracts and ten with named tests. The table puts compiler errors that can survive ordinary testing first.
 
-| Review order | Goal | Why it matters now |
+The acceptance checks below describe the initial commitments. For current openings, check each `unproved` list and the [claim branches](#check-and-claim-work). A claim reserves a part for 24 hours after the latest push. A claim alone says nothing about which tests or proofs have passed.
+
+| Priority | Goal | Why it matters now |
 |---|---|---|
 | 1 · [#167](https://github.com/disturbing/rattle/pull/167) | [Separate derives](split_derives/src/lib.rt) | The [front end](../docs/THREAT_MODEL_DETAILS.md#known-bugs-in-the-front-end) can silently select a different method. A proof over the resulting MIR cannot detect that choice. |
 | 2 · [#168](https://github.com/disturbing/rattle/pull/168) | [Incremental builds](edit_cycle/src/lib.rt) | [A session can miss a trait edit](../docs/REFERENCE.md). Establish correctness before comparing warm rebuilds with the 100 ms target. |
@@ -95,7 +97,7 @@ git for-each-ref 'refs/remotes/origin/claim.*' --format='%(refname:lstrip=3) %(c
 gh pr list -R disturbing/rattle --limit 100
 ```
 
-Follow [the goal skill](../../skills/goals/SKILL.md) for leases, numbered reclaims, releases and closing parts. Only a successful claim push assigns work. Give each proposal its own review and acknowledge its exact [contract guard](../tools/contract-guard/README.md) report. Each proposal adds `unproved` entries and needs `NEEDS_TRUSTED_BASE_REVIEW`. The only exclusions are the new goal’s own open modules. No production crate depends on a proposal.
+Follow [the goal skill](../../skills/goals/SKILL.md) for leases, numbered reclaims, releases and closing parts. Only a successful claim push assigns work. For a new goal, open a separate draft and acknowledge its [contract guard](../tools/contract-guard/README.md) report. Changes to `unproved` require trusted-base review. Wait for approval and landing before claiming a new part.
 
 With a [built compiler](../README.md#building-from-source) on Linux, run these from `rattle/`. The query includes the weak-contract tests, which Bazel marks `manual`. A plain `bazel test //goals/...` skips them.
 
