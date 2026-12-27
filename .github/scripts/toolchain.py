@@ -5,7 +5,7 @@ toolchain.py key                      the name of this commit's compiler
 toolchain.py antt-key                 the name of its AnTT
 toolchain.py image-key SHIMS IMPORTS  the name of the image that `rattle link --image` joins the compiler to
 toolchain.py pack COMMIT FOLDER       makes the files of a release from rattle/build, as build-rattle.sh leaves it
-toolchain.py find REPOSITORY FOLDER [--may-be-missing]
+toolchain.py find REPOSITORY FOLDER [--may-be-missing | --key KEY]
                                       writes the release's manifest into FOLDER, and prints step outputs
 toolchain.py fetch REPOSITORY TAG MANIFEST_SHA256 FOLDER
                                       downloads that release's files into FOLDER, and checks each sum
@@ -298,10 +298,17 @@ def main(words):
             print(image_key(shims, imports))
         case ["pack", commit, folder]:
             pack(commit, Path(folder))
-        case ["find", repository, folder, *options] if options in ([], ["--may-be-missing"]):
-            wanted = compiler_key()
+        case ["find", repository, folder, *options]:
+            match options:
+                case [] | ["--may-be-missing"]:
+                    wanted = compiler_key()
+                case ["--key", wanted] if re.fullmatch("[0-9a-f]{64}", wanted):
+                    # The release can predate the verifier. Its checkout still determines the compiler key.
+                    pass
+                case _:
+                    raise Wrong(__doc__)
             tag = find(repository, Path(folder), wanted)
-            if not tag and not options:
+            if not tag and options != ["--may-be-missing"]:
                 raise Wrong("no compiler is published yet. Start the workflow `full` on main by hand. "
                             "It builds the first one from the pinned seed, and publishes it before it runs the tests")
             print(f"key={wanted}")

@@ -259,6 +259,23 @@ class Finding(unittest.TestCase):
         with self.assertRaisesRegex(toolchain.Wrong, "another compiler"):
             self.find(self.OLD, self.LISTED, manifest_key=self.NEW)
 
+    def test_release_lookup_uses_the_key_of_the_tested_commit(self):
+        args = ["find", "o/r", str(self.folder), "--key"]
+        tag = toolchain.tag_of(self.OLD)
+        (self.folder / "manifest.json").write_text("{}")
+        with unittest.mock.patch.object(toolchain, "find", return_value=tag) as lookup:
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                toolchain.main([*args, self.OLD])
+            lookup.assert_called_once_with("o/r", self.folder, self.OLD)
+            self.assertIn("same=true", output.getvalue().splitlines())
+            lookup.return_value = None
+            with self.assertRaisesRegex(toolchain.Wrong, "no compiler"):
+                toolchain.main([*args, self.OLD])
+            for invalid in ["", self.OLD[:16], "z" * 64, self.OLD + "\n"]:
+                with self.assertRaises(toolchain.Wrong):
+                    toolchain.main([*args, invalid])
+            self.assertEqual(lookup.call_count, 2)
+
     def test_only_the_pinned_manifests_use_the_pre_rename_identity(self):
         repository = "disturbing/Rattled"
         path = self.folder / "manifest.json"
