@@ -18,8 +18,8 @@ pub struct Executable {
 }
 
 impl Executable {
-    pub fn new(path: &str) -> Self {
-        Executable { path: String::from(path) }
+    pub fn new(arguments: &Arguments<'_>) -> Self {
+        Executable { path: String::from(arguments.output) }
     }
 
     /// Call this first, so that the old executable can't pass for that of a build that fails or crashes.

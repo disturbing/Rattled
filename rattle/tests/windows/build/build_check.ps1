@@ -183,14 +183,13 @@ Step 5 'building over a program that still runs: an error, the old file and the 
 }
 
 # 6: what the other options do for Windows. Each is refused for its own reason, and not for another that would stop the build too.
-Step 6 'a dev build, and one with --incremental or with no --unproved is refused, and says why' {
+Step 6 'a dev build, and one with -O3 --watch or with no --unproved is refused, and says why' {
     $p = $all[0]
     $generator = 'needs `-O3` or `--baseline`'
     $cases = @(
         @{ Options = @('--unproved'); Says = $generator },
         @{ Options = @('--target', 'x86_64-windows', '--unproved'); Says = $generator },
         @{ Options = @('--target', 'x86_64-windows', '--unproved', '-O3', '--watch'); Says = 'takes neither `--incremental` nor `--watch`' },
-        @{ Options = @('--target', 'x86_64-windows', '--unproved', '--baseline', '--incremental'); Says = 'takes neither `--incremental` nor `--watch` yet' },
         @{ Options = @('--target', 'x86_64-windows', '--baseline'); Says = 'has no verdict, so it needs `--unproved`' })
     foreach ($one in $cases) {
         $case = $one.Options

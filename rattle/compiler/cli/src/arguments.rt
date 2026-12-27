@@ -925,11 +925,6 @@ impl<'a> Arguments<'a> {
                 "error: `build --target x86_64-windows` needs `-O3` or `--baseline`, since it has no dev build yet. It is the default target of a `rattle` that runs on Windows, and `--target x86_64-linux` asks for the other",
             ));
         }
-        if self.is_incremental {
-            return Err(String::from(
-                "error: `build --target x86_64-windows` takes neither `--incremental` nor `--watch` yet, which patch an ELF file. `--target x86_64-linux` takes them",
-            ));
-        }
         Ok(())
     }
 

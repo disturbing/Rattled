@@ -57,18 +57,26 @@ fn a_rattle_that_runs_on_windows_takes_it_with_two_generators() {
 }
 
 #[test]
-fn it_takes_no_dev_build_and_no_incremental_build() {
+fn it_takes_no_dev_build() {
     match is_windows(&build_with(&WINDOWS), true) {
         Err(message) => assert!(message.contains("needs `-O3` or `--baseline`"), "{message}"),
         Ok(_) => panic!("took the Windows target with no level"),
     }
+}
+
+/// `-O3` refuses both for every target, since it compiles all that the program reaches as one crate.
+#[test]
+fn a_session_needs_baseline() {
     for flag in ["--incremental", "--watch"] {
         let mut options = WINDOWS.to_vec();
-        options.push("--baseline");
         options.push(flag);
+        options.push("--baseline");
+        assert_eq!(is_windows(&build_with(&options), true), Ok(true), "{flag}");
+        options.pop();
+        options.push("-O3");
         match is_windows(&build_with(&options), true) {
-            Err(message) => assert!(message.contains("neither `--incremental` nor `--watch`"), "{flag}: {message}"),
-            Ok(_) => panic!("took the Windows target with {flag}"),
+            Err(message) => assert!(message.contains("`-O3` takes neither `--incremental` nor `--watch`"), "{flag}: {message}"),
+            Ok(_) => panic!("took -O3 with {flag}"),
         }
     }
 }

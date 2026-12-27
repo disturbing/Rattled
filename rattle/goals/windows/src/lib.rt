@@ -16,9 +16,10 @@
 //!
 //! **Done:** .github/workflows/release-windows.yml builds, packs, installs and tests `rattle.exe` on a real Windows. The first
 //! release is toolchain-c757fd2d0. `rattle build -O3` makes Windows programs: compiler/backend/windows/src/stack.rt reads
-//! their code before the file is written, and refuses what it doesn't know.
+//! their code before the file is written, and refuses what it doesn't know. `--incremental` and `--watch` make them with
+//! `--baseline`: tests/windows/incremental/random_edits.py compares each build with a fresh one, also while the program runs.
 //!
-//! **Order:** `older` and `incremental` wait for nothing.
+//! **Order:** `older` waits for nothing.
 //!
 //! **Not in this goal**
 //!
@@ -26,5 +27,4 @@
 //! - Network paths such as `\\server\share\x` for sources. compiler/cli/src/paths.rt refuses them with a reason.
 //! - What WebAssembly lacks. That is the goal for wasm32.
 
-pub mod incremental;
 pub mod older;
