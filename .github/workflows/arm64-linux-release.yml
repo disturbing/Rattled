@@ -267,8 +267,10 @@ jobs:
           tar -xJf "$archive" -C unpacked --strip-components=1
           echo "$COMPILER_SHA256  unpacked/bin/rattle" | sha256sum --check --strict -
           grep -Fx "commit $commit" unpacked/BUILD-INFO
-          export ANTT_CACHE_DIR
-          ANTT_CACHE_DIR=$(mktemp -d)
+          cache=$(mktemp -d "${RUNNER_TEMP:?}/rattle-prove.XXXXXXXX")
+          trap 'rm -rf "$cache"' EXIT
+          export ANTT_CACHE_DIR="$cache/antt" XDG_CACHE_HOME="$cache/xdg"
+          mkdir "$ANTT_CACHE_DIR" "$XDG_CACHE_HOME"
           # prove_library reads each crate's own BUILD.bazel, including its exclusions.
           python3 -Bu rattle/bootstrap/macos/prove_library.py --rattle "$PWD/unpacked/bin/rattle" \
             --target aarch64-linux --interfaces "$PWD/unpacked/lib/aarch64-linux" \
@@ -286,7 +288,7 @@ jobs:
         run: |
           set -euo pipefail
           archive=$(basename dist/rattle-*-arm64-linux.tar.xz .tar.xz)
-          work=$(mktemp -d)
+          work=$(mktemp -d "${RUNNER_TEMP:?}/rattle-install.XXXXXXXX")
           trap 'rm -rf "$work"' EXIT
           cp rattle/tests/programs/hello/src/main.rt "$work/hello.rt"
           ln -s "$PWD/dist" "$work/dist"
