@@ -42,7 +42,7 @@ pub fn run(arguments: &Arguments<'_>, listed: &[Crate<'_>], pool: &Pool) -> Resu
         crates: Vec::new(),
         bases: Bases::new(),
         offered: Vec::new(),
-        executable: Executable::new(arguments.output),
+        executable: Executable::new(arguments),
         edited: Vec::new(),
         arm64,
         wasm32: wasm::State::new(),

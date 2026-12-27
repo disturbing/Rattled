@@ -1,10 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-//! The executable of an incremental build, which each link patches if it can.
+//! The executable of an incremental build, which each link patches if it can. One for Windows is linked whole each time,
+//! so it is the file that a fresh build writes.
 
 use super::stamp::Stamp;
 use cli::arguments::Arguments;
+use cli::stored::Input;
 use cli::{disk, steps};
 use codegen::{Program, Seen};
 use link::{Patch, Update};
@@ -15,9 +17,14 @@ use std::io;
 use std::os::unix::fs::FileExt;
 use std::sync::Arc;
 
+/// How many programs that earlier builds made may still run on Windows, which moves a running program's file but neither
+/// writes nor removes it.
+const MAX_RUNNING: u32 = 8;
+
 #[derive(Drop)]
 pub struct Executable {
     path: String,
+    is_windows: bool,
     /// Its name during a build, and after one that fails.
     partial: String,
     /// What the last link left.
@@ -28,10 +35,11 @@ pub struct Executable {
 
 impl Executable {
     #[never_panics]
-    pub fn new(path: &str) -> Self {
+    pub fn new(arguments: &Arguments<'_>) -> Self {
         Executable {
-            path: String::from(path),
-            partial: disk::partial_path(path),
+            path: String::from(arguments.output),
+            is_windows: arguments.is_windows,
+            partial: disk::partial_path(arguments.output),
             last: None,
             standalone: Seen::new(),
         }
@@ -44,9 +52,34 @@ impl Executable {
         if !fs::metadata(&self.path).is_ok_and(|old| old.is_file()) {
             return Ok(());
         }
+        if self.is_windows {
+            return self.set_aside_running();
+        }
         fs::rename(&self.path, &self.partial).map_err(|error| disk::cannot(
             "move", &self.path, &error,
         ))
+    }
+
+    /// Takes the first name that no running program has.
+    #[never_panics]
+    #[unconfined]
+    fn set_aside_running(&self) -> Result<(), String> {
+        let mut outcome = Ok(());
+        for number in 0..MAX_RUNNING {
+            outcome = fs::rename(&self.path, self.aside(number));
+            if outcome.is_ok() {
+                break;
+            }
+        }
+        outcome.map_err(|error| format!(
+            "{}. If programs that earlier builds made still run, end them",
+            disk::cannot("move", &self.path, &error),
+        ))
+    }
+
+    #[never_panics]
+    fn aside(&self, number: u32) -> String {
+        format!("{}.{number}", self.partial)
     }
 
     #[never_panics]
@@ -57,6 +90,14 @@ impl Executable {
         arguments: &Arguments<'_>,
         pool: &Pool,
     ) -> Result<(), String> {
+        if self.is_windows {
+            let mut inputs = Vec::new();
+            for copy in link::unshare(&objects) {
+                inputs.push(Input::Loaded(copy));
+            }
+            steps::link_inputs(arguments, inputs, pool)?;
+            return self.clean_up();
+        }
         self.check_needs_no_image(&objects)?;
 
         let mut program = match self.take_patchable() {
@@ -77,6 +118,13 @@ impl Executable {
     #[never_panics]
     #[unconfined]
     pub fn clean_up(&self) -> Result<(), String> {
+        if self.is_windows {
+            for number in 0..MAX_RUNNING {
+                // A running program's stays, for a later build to remove.
+                let _ = disk::remove_old(&self.aside(number));
+            }
+            return Ok(());
+        }
         disk::remove_old(&self.partial)
     }
 
