@@ -153,8 +153,8 @@ pub fn link_imports(
     let main = ItemId::root(main_crate).child("main");
     let needed = link_prune::prune(&objects, vec![main], pool);
     let mut needed = link_prune::without_pointees(&needed, pool);
-    // The whole objects are not used again, and freeing them is slow.
-    std::mem::forget(objects);
+    // A session links again after each edit, so they can't be left to the process's exit.
+    parallel::leave(pool, objects);
 
     if let Some(name) = imports::callback(&needed) {
         return Err(Error::Callback(name));
