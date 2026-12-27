@@ -16,5 +16,5 @@ pub fn encode_utf8(character: char, buffer: &mut [u8]) -> &str
     ensures text { result.now ≡ encode character }
     ensures bytes { buffer.new ≡ result.now ++ drop (length result.now) buffer.old }
 {
-    todo!("encode_tail")
+    character.encode_utf8(buffer)
 }
