@@ -3,9 +3,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """Packs a compiler as a release archive, and writes the installer and checksums of the archives.
 
-    package.py notices build/notices            # for macOS; Linux has bootstrap/notices.sh
+    package.py notices build/notices            # for Apple silicon. Linux has bootstrap/notices.sh
+    package.py notices --system x86_64-macos build/intel-notices
     package.py notices --system x86_64-windows build/notices
     package.py pack --system arm64-macos --compiler build/rattle --notices build/notices dist
+    package.py pack --system x86_64-macos --compiler out/rattle --notices build/intel-notices dist
     package.py pack-proofs --system arm64-macos --proofs build/library-proofs --checked build/logic-cache/checked_linux_logic dist
     package.py finish dist                      # when the archives of all systems are there
 
@@ -79,11 +81,15 @@ CRATES = {
 # The systems that an archive can be for. install.sh chooses among them.
 SYSTEMS = {
     "arm64-macos": ("rattle", "libantt_facade.dylib"),
+    "x86_64-macos": ("rattle", "libantt_facade.dylib"),
     "arm64-linux": ("rattle",),
     "x86_64-linux": ("rattle",),
     "x86_64-linux-baseline": ("rattle",),  # for processors without AVX2 and what came with it
     "x86_64-windows": ("rattle.exe", "rattle_host.dll"),
 }
+
+# The compiler refuses proof steps for the Intel Mac target.
+PROOF_SYSTEMS = tuple(it for it in SYSTEMS if it != "x86_64-macos")
 
 # How each installer writes the checksum of an archive. It gets those that it can unpack.
 INSTALLERS = {
@@ -168,7 +174,8 @@ def notices(system, output):
         if system == "x86_64-windows":
             collect_notices(target, windows_facade(Path(temp, "facade")), "x86_64-pc-windows-msvc", "notices-windows.md")
         else:
-            collect_notices(target, FACADE / "Cargo.toml", "aarch64-apple-darwin", "notices-macos.md")
+            platform = "x86_64-apple-darwin" if system == "x86_64-macos" else "aarch64-apple-darwin"
+            collect_notices(target, FACADE / "Cargo.toml", platform, "notices-macos.md")
         shutil.copytree(target, output)
 
 
@@ -207,13 +214,20 @@ def collect_notices(target, manifest, platform, template):
 # ---- Archives
 
 
-def check_macos(files):
+def check_macos(system, files):
     """The files may load only what macOS has, and name no folder of this machine."""
+    arch = system.removesuffix("-macos")
     for file in files:
+        if run("lipo", "-archs", file).strip() != arch:
+            sys.exit(f"{file} must be a thin Mach-O for {arch}")
         for line in run("otool", "-L", file).splitlines()[1:]:
             path = line.split()[0]
             if not path.startswith(("/usr/lib/", "/System/")) and path != "@loader_path/libantt_facade.dylib":
                 sys.exit(f"{file} needs {path}, which macOS doesn't have")
+        # The x86-64 linker writes an unsigned executable. Keep the exact bytes that passed the self-host test.
+        # Both dylibs and the Apple silicon executable are signed.
+        if arch == "x86_64" and file.name == "rattle" and "LC_CODE_SIGNATURE" not in run("otool", "-l", file):
+            continue
         run("codesign", "--verify", "--strict", file)
 
 
@@ -257,8 +271,8 @@ def compile_library(compiler, target, folder):
         if target.startswith(("arm64-", "aarch64-", "wasm32")):
             (folder / f"{name}.rtg").unlink()
             continue
-        # The dev generator writes the same code for both systems, so it takes no target for Windows.
-        named = () if target == "x86_64-windows" else ("--target", target)
+        # The dev generator reads the target's bodies and takes no target for Windows or Intel Macs.
+        named = () if target in ("x86_64-windows", "x86_64-macos") else ("--target", target)
         run(compiler, "object", *named, "--crate-name", name, "--output", folder / f"{name}.rts",
             folder / f"{name}.rtb", *(folder / f"{dep}.rtg" for dep in deps), cwd=RATTLE)
         run(compiler, "object", "--baseline", *flags, "--output", folder / f"{name}.rto", root,
@@ -269,7 +283,9 @@ def check_library(compiler, lib, system):
     """Builds a program from the library as it was packed, for each target and level that `build` has. A mistake in how
     the files were made would otherwise show only when somebody uses them."""
     with tempfile.TemporaryDirectory() as temp:
-        for target in TARGETS:
+        for target in targets_of(system):
+            if target == "x86_64-windows":
+                continue  # test_release.ps1 checks the Windows build modes.
             folder = lib / target
             crates = [f"{name}={folder / name}.rti" for name in CRATES]
             levels = ((), ("-O3",)) if target.startswith("wasm32") else ((), ("-O3",), ("--baseline",), ("-O3", "--whole-program"))
@@ -323,8 +339,8 @@ def check_names_no_folder(root):
 
 
 def targets_of(system):
-    """Only a compiler that runs on Windows writes programs for it."""
-    return (*TARGETS, "x86_64-windows") if system == "x86_64-windows" else TARGETS
+    """Only a compiler that runs on Windows or an Intel Mac links programs for that system."""
+    return (*TARGETS, system) if system in ("x86_64-windows", "x86_64-macos") else TARGETS
 
 
 def ending_of(system):
@@ -369,7 +385,7 @@ def pack(system, compiler, library_compiler, given_notices, output, allow_dirty)
             shutil.copyfile(compiler.parent / file.name, file)
             file.chmod(0o755)
         if system.endswith("-macos"):
-            check_macos(binaries)
+            check_macos(system, binaries)
         elif "-linux" in system:
             check_linux(binaries[0])
         for target in targets_of(system):
@@ -421,6 +437,9 @@ def finish(output):
     versions = {it[1] for it in found if it}
     if not all(found) or len(versions) != 1 or any(it[2].removesuffix("-proofs") not in SYSTEMS for it in found):
         sys.exit(f"{output} has to hold archives of one commit, for systems of {', '.join(SYSTEMS)}")
+    for it in found:
+        if it[2].endswith("-proofs") and it[2].removesuffix("-proofs") not in PROOF_SYSTEMS:
+            sys.exit(f"{it[2].removesuffix('-proofs')} has no recorded proofs")
     version, installers = versions.pop(), []
     systems = ", ".join(it[2] for it in found if not it[2].endswith("-proofs"))
     for name, (ending, row) in INSTALLERS.items():
@@ -444,7 +463,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     steps = parser.add_subparsers(dest="step", required=True)
     step = steps.add_parser("notices")
-    step.add_argument("--system", choices=("arm64-macos", "x86_64-windows"), default="arm64-macos")
+    step.add_argument("--system", choices=("arm64-macos", "x86_64-macos", "x86_64-windows"), default="arm64-macos")
     step.add_argument("target", type=Path)
     step = steps.add_parser("pack")
     step.add_argument("--system", required=True, choices=SYSTEMS)
@@ -454,7 +473,7 @@ def main():
     step.add_argument("--allow-dirty", action="store_true", help="for a trial, not for a release")
     step.add_argument("output", type=Path)
     step = steps.add_parser("pack-proofs")
-    step.add_argument("--system", required=True, choices=SYSTEMS)
+    step.add_argument("--system", required=True, choices=PROOF_SYSTEMS)
     step.add_argument("--proofs", required=True, type=Path)
     step.add_argument("--checked", required=True, type=Path)
     step.add_argument("--allow-dirty", action="store_true", help="for a trial, not for a release")

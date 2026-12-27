@@ -1,4 +1,4 @@
-# Notices for Rattle on Apple silicon
+# Notices for Rattle on macOS
 
 `bin/rattle` is under the Apache License 2.0. It holds the compiler and what that adapts, and links nothing of the crates below. `bin/libantt_facade.dylib` holds AnTT, the crates below and Rust's standard library. `bootstrap/release/package.py` copies each file unchanged, and fills in the last table.
 
