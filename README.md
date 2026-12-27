@@ -1,6 +1,6 @@
 # d-rattle
 
-[Install](#install-and-run) · [First proof](#try-a-proof) · [Platforms](#targets-and-guarantees) · [Examples](#examples) · [Guide](rattle/docs/GUIDE.md) · [Roadmap](#roadmap) · [Contribute](#contributing)
+[Downloads](#downloads) · [Install](#install-and-run) · [First proof](#try-a-proof) · [Platforms](#targets-and-guarantees) · [Examples](#examples) · [Guide](rattle/docs/GUIDE.md) · [Roadmap](#roadmap) · [Contribute](#contributing)
 
 **Rattle is a systems language for writing programs and proving what they do.** Its ownership and borrowing rules will look familiar if you know Rust. A function can also say what it needs from callers and what they get back. The compiler and [AnTT](antt/README.md) check whether the code keeps those promises.
 
@@ -10,6 +10,17 @@
 
 > [!WARNING]
 > This research preview is unaudited and has [known correctness gaps](rattle/docs/THREAT_MODEL.md#known-holes). Use trusted code and isolated build caches. Keep it out of production.
+
+## Downloads
+
+**Use the preview for your machine.** GitHub’s [Latest](https://github.com/disturbing/rattle/releases/latest) badge still points to the [December 23 build of the original Rattle compiler](https://github.com/disturbing/rattle/releases/tag/toolchain-3237c1496). GitHub excludes prereleases from that badge, so the newer native installers below have their own links.
+
+| Host | Toolchain preview | Installer | Checksums |
+|---|---|---|---|
+| Linux x86-64 or ARM64, macOS 15+ on Apple silicon | [`c2ea4fecc` · Dec 26](https://github.com/disturbing/rattle/releases/tag/toolchain-c2ea4fecc) | [`install.sh`](https://github.com/disturbing/rattle/releases/download/toolchain-c2ea4fecc/install.sh) | [SHA256SUMS](https://github.com/disturbing/rattle/releases/download/toolchain-c2ea4fecc/SHA256SUMS) |
+| Windows x86-64 with AVX2 | [`a0d1f44ef` · Dec 27](https://github.com/disturbing/rattle/releases/tag/toolchain-a0d1f44ef) | [`install.ps1`](https://github.com/disturbing/rattle/releases/download/toolchain-a0d1f44ef/install.ps1) | [SHA256SUMS](https://github.com/disturbing/rattle/releases/download/toolchain-a0d1f44ef/SHA256SUMS) |
+
+The [release list](https://github.com/disturbing/rattle/releases) also counts `compiler-*` builds that [CI reuses](.github/workflows/full.yml). Look for `toolchain-*` tags with an installer for your system. [Installation steps](#install-and-run) use the exact versions above.
 
 ## Try a proof
 
@@ -38,7 +49,7 @@ For a verified build, every caller must show that `used` fits within `capacity`.
 
 ### Install and run
 
-On **Linux** (x86-64 or ARM64) or **macOS 15+** (Apple silicon), use the [native preview](https://github.com/disturbing/rattle/releases/tag/toolchain-c2ea4fecc). The installer checks the archive’s SHA-256 and writes to `~/.rattle` and `~/.local/bin`. Linux needs `curl`, `tar` and `xz`.
+On **Linux or macOS**, the installer checks the archive’s SHA-256 and writes to `~/.rattle` and `~/.local/bin`. Linux needs `curl`, `tar` and `xz`.
 
 ```sh
 curl -fsSLo install.sh https://github.com/disturbing/rattle/releases/download/toolchain-c2ea4fecc/install.sh
@@ -55,7 +66,7 @@ The program returns **15** as its exit status. This run checks one input. `--unp
 <details>
 <summary><b>Windows x86-64 with AVX2</b></summary>
 
-Use the [Windows preview](https://github.com/disturbing/rattle/releases/tag/toolchain-a0d1f44ef) and run PowerShell in the directory containing `room.rt`. The installer checks the archive and prints the path to add for your account. This version predates incremental Windows builds.
+Run PowerShell in the directory containing `room.rt`. The installer checks the archive and prints the path to add for your account. This version predates incremental Windows builds.
 
 ```powershell
 Invoke-WebRequest https://github.com/disturbing/rattle/releases/download/toolchain-a0d1f44ef/install.ps1 -OutFile install.ps1
