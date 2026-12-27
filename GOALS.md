@@ -3,7 +3,7 @@
 Order is priority: the first open goal is next.
 
 ## G-001: The READMEs name the systems and installers that we have now
-- status: open
+- status: done
 - check: `! grep -Eq 'Docker Desktop|releases/latest/download/install[.]sh|toolchain-3237c1496' README.md && ! grep -q 'Rattle only supports x86-64 Linux' rattle/README.md && grep -Eq 'releases/download/toolchain-[0-9a-f]{9}/install[.]sh' README.md && grep -Eq 'releases/download/toolchain-[0-9a-f]{9}/install[.]ps1' README.md`
 - scope: README.md, rattle/README.md
 - why: The install section still gives the first release, which has upstream's compiler and needs Docker on a Mac. Newer pre-releases run natively on Macs, Linux and Windows.
@@ -47,7 +47,7 @@ Put both into the job `docs-rules-hygiene`, so that a failure fails the job. The
 Paused: this changes the CI that judges the agents' own work, and a person merges such a change by hand.
 
 ## G-006: One command measures the time from an edit to a program
-- status: open
+- status: done
 - check: `cd rattle && bazel test //tests/edit_bench:edit_bench_test`
 - scope: rattle/tests/edit_bench/**
 - why: Builds under 100 ms after an edit are a main aim of this project, but no benchmark in the repository measures them for x86-64 Linux. `tests/codegen_bench` times only the code that comes out.
