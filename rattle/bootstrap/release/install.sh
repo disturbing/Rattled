@@ -4,7 +4,7 @@
 #
 # Installs a prebuilt, native Rattle compiler with its standard library.
 #
-#   curl -fsSL https://github.com/disturbing/rattle/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/disturbing/Rattled/releases/download/toolchain-VERSION/install.sh | sh
 #
 # RATTLE_HOME       the folder to install into (default: ~/.rattle)
 # RATTLE_BIN        the folder that gets the `rattle` command (default: ~/.local/bin)
@@ -93,7 +93,7 @@ fetch() {
 main() {
   home=${RATTLE_HOME:-$HOME/.rattle}
   bin=${RATTLE_BIN:-$HOME/.local/bin}
-  downloads=${RATTLE_DOWNLOADS:-https://github.com/disturbing/rattle/releases/download/toolchain-$version}
+  downloads=${RATTLE_DOWNLOADS:-https://github.com/disturbing/Rattled/releases/download/toolchain-$version}
 
   system=$(find_system) missing=
   if [ "$system" = x86_64-linux ]; then

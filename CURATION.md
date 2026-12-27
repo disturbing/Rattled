@@ -1,6 +1,6 @@
 # Rattled curation rules
 
-This file is the contribution policy for [`disturbing/rattle`](https://github.com/disturbing/rattle), the **Rattled** fork. Human maintainers and AI reviewers use it to classify every pull request as Core Language or Extension, then accept, hold for trusted-base review, or reject.
+This file is the contribution policy for [`disturbing/Rattled`](https://github.com/disturbing/Rattled), the **Rattled** fork. Human maintainers and AI reviewers use it to classify every pull request as Core Language or Extension, then accept, hold for trusted-base review, or reject.
 
 The machine-oriented rubric (verdicts, path globs, precedence) is [`.github/AI_REVIEWER_RULES.md`](.github/AI_REVIEWER_RULES.md). Pull requests use [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md).
 
