@@ -2,7 +2,7 @@
 
 [Project overview](../../README.md) · [Goal specification](../../skills/goals/SKILL.md) · [Review policy](../../CURATION.md)
 
-The source baseline is [d-rattle `45062730b`](https://github.com/disturbing/rattle/commit/45062730bcf4dd5ee70f352ceeef9b29d6b6962e). Its [full run](https://github.com/disturbing/rattle/actions/runs/52069998354) passed. The [five goals added since then](https://github.com/disturbing/rattle/compare/45062730b...8bcb06660) specify the next work. The authoritative list of **approved** goals is the one on `origin/main`. Each crate’s `BUILD.bazel` lists its open parts under `unproved`.
+The source baseline is [Rattled `45062730b`](https://github.com/disturbing/rattle/commit/45062730bcf4dd5ee70f352ceeef9b29d6b6962e). Its [full run](https://github.com/disturbing/rattle/actions/runs/52069998354) passed. The [five goals added since then](https://github.com/disturbing/rattle/compare/45062730b...8bcb06660) specify the next work. The authoritative list of **approved** goals is the one on `origin/main`. Each crate’s `BUILD.bazel` lists its open parts under `unproved`.
 
 ## Recent progress
 
@@ -36,9 +36,9 @@ Library modules, reuse between builds and threads are outside this proposal. [Dr
 
 ## Five goals on main
 
-The [first train](https://github.com/disturbing/rattle/actions/runs/52115078081) landed four goals. The [second](https://github.com/disturbing/rattle/actions/runs/52115307687) added native releases. Together they introduced **13 parts**, three with formal contracts and ten with named tests. The table puts compiler errors that can survive ordinary testing first.
+The [first train](https://github.com/disturbing/rattle/actions/runs/52115078081) landed four goals. The [second](https://github.com/disturbing/rattle/actions/runs/52115307687) added native releases. Together they introduced **13 parts**, three with formal contracts and ten with named tests. The [full run](https://github.com/disturbing/rattle/actions/runs/52116395229) passed with all five definitions on main. The table puts compiler errors that can survive ordinary testing first.
 
-The acceptance checks below describe the initial commitments. For current openings, check each `unproved` list and the [claim branches](#check-and-claim-work). A claim reserves a part for 24 hours after the latest push. A claim alone says nothing about which tests or proofs have passed.
+All 13 parts received initial claims. The [trait edit fix](https://github.com/disturbing/rattle/pull/180), [benchmark](https://github.com/disturbing/rattle/pull/175) and [Lean branch test](https://github.com/disturbing/rattle/pull/176) have separate implementation reviews. The acceptance checks below describe the initial commitments. For current openings, check each `unproved` list and the [claim branches](#check-and-claim-work). A claim reserves a part for 24 hours after the latest push. A claim alone says nothing about which tests or proofs have passed.
 
 | Priority | Goal | Why it matters now |
 |---|---|---|
