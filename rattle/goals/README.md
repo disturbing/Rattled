@@ -1,6 +1,6 @@
 # Compiler and proof backlog
 
-[Project overview](../../README.md) · [Goal specification](../../skills/goals/SKILL.md) · [Review policy](../../CURATION.md)
+[Project overview](../../README.md) · [Live checklist](https://roadmap.rattled.dev/disturbing/rattle?group=1) · [Goal specification](../../skills/goals/SKILL.md) · [Review policy](../../CURATION.md)
 
 The source baseline is [Rattled `45062730b`](https://github.com/disturbing/rattle/commit/45062730bcf4dd5ee70f352ceeef9b29d6b6962e). Its [full run](https://github.com/disturbing/rattle/actions/runs/52069998354) passed. The [five goals added since then](https://github.com/disturbing/rattle/compare/45062730b...8bcb06660) specify the next work. The authoritative list of **approved** goals is the one on `origin/main`. Each crate’s `BUILD.bazel` lists its open parts under `unproved`.
 
@@ -87,6 +87,8 @@ This comparison uses Rattle Foundation’s [README](https://github.com/rattle-fo
 Further research includes source-to-MIR validation, machine-code proofs beyond x86-64 Linux, verified foreign calls and [unsupported proof generation](../compiler/proving/proof-terms/README.md#what-is-unsupported). These remain open questions until there is a specific contract or test to review.
 
 ## Check and claim work
+
+The [roadmap](https://roadmap.rattled.dev/disturbing/rattle?view=progress) reads each goal’s `BUILD.bazel` on the default branch. Follow a task on the [grouped checklist](https://roadmap.rattled.dev/disturbing/rattle?group=1) to see its contract or test at the indexed commit. Finished crates leave the tree, so the chart counts the work that remains. The [claim branches](../../skills/goals/SKILL.md#claim-a-part) show who has reserved it.
 
 From the repository root, check the fork explicitly. GitHub CLI can default to the upstream project in a fork.
 

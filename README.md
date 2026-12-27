@@ -61,15 +61,21 @@ The [threat model](rattle/docs/THREAT_MODEL.md) explains what can still go wrong
 
 ## Roadmap
 
-The [five approved goals](rattle/goals/README.md#five-goals-on-main) define **13 parts**. The [backlog](rattle/goals/README.md#acceptance-checks) lists each dependency and the exact evidence needed to close it. A goal on `main` records a commitment. Its implementation can still be in review.
+[![Open Rattled goal parts by area](https://roadmap.rattled.dev/disturbing/rattle.svg?view=progress)](https://roadmap.rattled.dev/disturbing/rattle?view=progress)
+
+[Open goals](https://roadmap.rattled.dev/disturbing/rattle?top=10&hideDone=1) · [Grouped checklist](https://roadmap.rattled.dev/disturbing/rattle?group=1) · [Timeline](https://roadmap.rattled.dev/disturbing/rattle?view=timeline) · [Snapshot data](https://roadmap.rattled.dev/disturbing/rattle.json)
+
+[Rattled Roadmaps](https://github.com/disturbing/rattled.dev) checks the [goal crates](rattle/goals/) on `main` every six hours. Each open task is a part listed in `unproved`. A part can already have an owner or a draft PR. [Check claims](rattle/goals/README.md#check-and-claim-work) before starting.
+
+The chart includes [older Windows processors](rattle/goals/windows/src/older.rt) alongside the [five goals below](rattle/goals/README.md#five-goals-on-main). Those five introduced **13 parts**. The [backlog](rattle/goals/README.md#acceptance-checks) lists the dependencies and evidence each one needs.
 
 | Workstream | Underway | What closes it |
 |---|---|---|
 | [Separate derives](https://github.com/disturbing/rattle/pull/167) · 2 parts | Preserve `clone` and `partial_cmp` calls when a later derive adds `Copy` or `Ord`. | The interpreter and executable agree on the observed calls, or the compiler reports the conflict. |
 | [Incremental correctness](https://github.com/disturbing/rattle/pull/168) · 2 parts | [Recheck `str` and slice implementations](https://github.com/disturbing/rattle/pull/180) and [compare two compiler builds](https://github.com/disturbing/rattle/pull/175). | An edit, a rejection and an undo match fresh builds. Report median and p95 for body and dependency edits separately. |
 | [UTF-8 contracts](https://github.com/disturbing/rattle/pull/169) · 2 parts | Strengthen encoding and decoding guarantees in the library. | Prove the untouched buffer suffix, preservation of invalid input and the exact error location, including truncation. |
-| [ARM64 branches](https://github.com/disturbing/rattle/pull/170) · 3 parts | Check the encoder, [Lean model](https://github.com/disturbing/rattle/pull/176) and both linkers. | Show where `B` and `BL` land. Decode calls in fresh and edited ELF and Mach-O programs. |
-| [Native releases](https://github.com/disturbing/rattle/pull/171) · 4 parts | Exercise [Apple silicon installs](https://github.com/disturbing/rattle/pull/181), ARM64 Linux library proofs and the Intel Mac port. | Run programs from clean installs, check the ARM64 proof limits and pass the native Intel suite. |
+| [ARM64 branches](https://github.com/disturbing/rattle/pull/170) · 3 parts | Check the [encoder](https://github.com/disturbing/rattle/pull/184), [Lean model](https://github.com/disturbing/rattle/pull/176) and both linkers. | Show where `B` and `BL` land. Decode calls in fresh and edited ELF and Mach-O programs. |
+| [Native releases](https://github.com/disturbing/rattle/pull/171) · 4 parts | Exercise [Apple silicon installs](https://github.com/disturbing/rattle/pull/181), ARM64 Linux library proofs and the Intel Mac [compiler](https://github.com/disturbing/rattle/pull/182) and [installer](https://github.com/disturbing/rattle/pull/183). | Run programs from clean installs, check the ARM64 proof limits and pass the native Intel suite. |
 
 The [older Windows compiler](https://github.com/disturbing/rattle/pull/174) needs a [Windows guest test](rattle/goals/windows/src/older.rt) on emulated Nehalem. The [WebAssembly proposal](rattle/goals/README.md#webassembly-proposal) needs a decision about functions with layouts the backend cannot represent.
 
