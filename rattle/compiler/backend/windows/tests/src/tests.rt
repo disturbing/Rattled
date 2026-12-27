@@ -299,7 +299,7 @@ fn a_short_a_conditional_jump_and_a_call_have_to_go_there_too() {
             let mut code = vec![0x48, 0x89, 0xC8];
             code.extend_from_slice(&opcode);
             if is_short {
-                code.push((to - end) as i8 as u8);
+                code.push((to - end).to_le_bytes()[0]);
             } else {
                 code.extend_from_slice(&(to - end).to_le_bytes());
             }
@@ -324,7 +324,7 @@ fn only_a_jump_that_nothing_leads_to_may_go_to_the_end() {
 fn an_address_in_the_code_is_that_of_an_instruction() {
     // `lea r8, [to]; ret; mov rax, rcx`, with `nop` up to a size.
     let with = |to: i8, size: usize| {
-        let mut code = vec![0x4C, 0x8D, 0x05, (to - 7) as u8, if to < 7 { 0xFF } else { 0 }, if to < 7 { 0xFF } else { 0 }];
+        let mut code = vec![0x4C, 0x8D, 0x05, (to - 7).to_le_bytes()[0], if to < 7 { 0xFF } else { 0 }, if to < 7 { 0xFF } else { 0 }];
         code.push(if to < 7 { 0xFF } else { 0 });
         code.extend_from_slice(&[0xC3, 0x48, 0x89, 0xC8]);
         code.resize(size - 1, 0x90);

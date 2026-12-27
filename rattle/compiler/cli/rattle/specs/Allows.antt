@@ -22,6 +22,7 @@ allowances = [
   ("bodies::export", calls_named [ "close", "fstat", "openat", "read", "write" ]),
   ("bodies::noted", calls_named [ "write" ]),
   ("bodies::object", unrestricted),
+  ("bodies::object_of_program", unrestricted),
   ("bodies::read_all", calls_named [ "close", "fstat", "openat", "read" ]),
   ("bodies::read_own", calls_named [ "close", "fstat", "openat", "read" ]),
   ("bodies::read_reached", unrestricted),

@@ -264,7 +264,8 @@ impl<'a> Reader<'a> {
     }
 
     fn distance(&self, next: usize, size: usize) -> Option<i64> {
-        if size == 1 { Some(self.code[next - 1] as i8 as i64) } else { Some(four(self.code, next - 4)? as i64) }
+        // `as i8` would need a number that fits, but in a build with `--lossy-casts`.
+        if size == 1 { Some(i8::from_le_bytes([self.code[next - 1]]) as i64) } else { Some(four(self.code, next - 4)? as i64) }
     }
 
     /// The place this far from `from`, if it is in the code.
