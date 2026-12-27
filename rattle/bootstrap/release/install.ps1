@@ -3,7 +3,10 @@
 #
 # Installs a prebuilt, native Rattle compiler with its standard library on 64-bit Windows, for this account alone.
 #
-#   irm https://github.com/disturbing/Rattled/releases/download/toolchain-VERSION/install.ps1 | iex
+# Download install.ps1 from the toolchain you want at https://github.com/disturbing/Rattled/releases
+# and run it from the download folder.
+#
+#   .\install.ps1
 #
 # RATTLE_HOME       the folder to install into (default: %LOCALAPPDATA%\Programs\Rattle)
 # RATTLE_DOWNLOADS  another place to download from: an address, or a folder that has the archive
