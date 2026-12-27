@@ -76,7 +76,7 @@ Rattle's `PartialEq`, `Eq`, `PartialOrd`, `Ord` and `Hash` have laws. In the dia
 - **A loose collection is another type.** `from_native` and `into_native` convert it.
 - **`HashMap::new()` and `HashSet::new()` have a fixed seed here too,** so keys that an adversary picks can make them quadratic. A program that takes such keys, like a server, has to ask for `RandomState`.
 - **Collecting into a `BTreeMap` or a `BTreeSet` drops duplicates by `cmp`,** and never asks `==`.
-- **A derived `partial_cmp` calls `cmp`,** if the type derives both and has no type parameter. That holds even if `PartialOrd` is in an earlier `#[derive]` than `Ord`.
+- **A derived `partial_cmp` calls `cmp`** if the type has no type parameter and derives `Ord` in the same or an earlier `#[derive]`. With [`Ord` in a later attribute](../language/derives/split_order/main.rt), it compares fields with `partial_cmp` instead.
 - **A derived `Hash` tells variants apart by their position, as a `usize`,** whatever the enum's `repr` and discriminants.
 - **A `Discriminant` prints as an `i64`,** so one of 2^63 or more shows as negative.
 - **Function pointers compare by address,** and so are only loose. Two mentions of one constructor, such as `Some`, have different addresses. A constant is accepted as a pattern even if a derived `==` reaches one, so `const K: W = W(Some)` doesn't match `W(Some)`.
@@ -271,7 +271,7 @@ A `char` has no spare values for an enum's tag, so an `Option<char>` takes 8 byt
 
 What is left of an array after a pattern has moved some of its elements is dropped from first to last, on every path.
 
-A derived `clone` copies, and calls no field's `clone`, if the type derives `Copy` too and has no type parameter. That holds even if `Clone` is in an earlier `#[derive]` than `Copy`.
+A derived `clone` copies a type with no type parameter if `Copy` is in the same or an earlier `#[derive]`. If `Copy` comes later, it [clones each field](split_clone/src/main.rs).
 
 Moving a field out of a `Box` moves the others to the stack and frees the box, so a raw pointer to one of them dangles, if another function made it or it came from a named reference. So does any raw pointer into an array, once a pattern moves one of its elements. A borrowed constant whose type names a closure, such as `&None`, lasts only for its scope if any closure in that function uses a generic parameter, so a raw pointer to it dangles after that.
 
