@@ -1,6 +1,6 @@
 # Compiler and proof backlog
 
-[Project overview](../../README.md) · [Goal checklist](https://roadmap.rattled.dev/disturbing/rattle?group=1) · [Goal specification](../../skills/goals/SKILL.md) · [Review policy](../../CURATION.md)
+[Project overview](../../README.md) · [Goal checklist](https://roadmap.rattled.dev/disturbing/Rattled?group=1) · [Goal specification](../../skills/goals/SKILL.md) · [Review policy](../../CURATION.md)
 
 The source baseline is [Rattled `45062730b`](https://github.com/disturbing/Rattled/commit/45062730bcf4dd5ee70f352ceeef9b29d6b6962e). Its [full run](https://github.com/disturbing/Rattled/actions/runs/52069998354) passed. The [five goals added since then](https://github.com/disturbing/Rattled/compare/45062730b...8bcb06660) specify the next work. The authoritative list of **approved** goals is the one on `origin/main`. Each crate’s `BUILD.bazel` lists its open parts under `unproved`.
 
@@ -90,7 +90,7 @@ Further research includes source-to-MIR validation, machine-code proofs beyond x
 
 ## Check and claim work
 
-The [roadmap](https://roadmap.rattled.dev/disturbing/rattle?view=progress) reads each goal’s `BUILD.bazel` on the default branch. Follow a task on the [grouped checklist](https://roadmap.rattled.dev/disturbing/rattle?group=1) to see its contract or test at the indexed commit. Finished crates leave the tree, so the chart counts the work that remains. The [claim branches](../../skills/goals/SKILL.md#claim-a-part) show who has reserved it.
+The [roadmap](https://roadmap.rattled.dev/disturbing/Rattled?view=progress) reads each goal’s `BUILD.bazel` on the default branch. Follow a task on the [grouped checklist](https://roadmap.rattled.dev/disturbing/Rattled?group=1) to see its contract or test at the indexed commit. Finished crates leave the tree, so the chart counts the work that remains. The [claim branches](../../skills/goals/SKILL.md#claim-a-part) show who has reserved it.
 
 From the repository root, check the fork explicitly. GitHub CLI can default to the upstream project in a fork.
 

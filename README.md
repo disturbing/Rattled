@@ -61,11 +61,11 @@ The [threat model](rattle/docs/THREAT_MODEL.md) explains what can still go wrong
 
 ## Roadmap
 
-[![Open Rattled goal parts by area](https://roadmap.rattled.dev/disturbing/rattle.svg?view=progress)](https://roadmap.rattled.dev/disturbing/rattle?view=progress)
+[![Open Rattled goal parts by area](https://roadmap.rattled.dev/disturbing/Rattled.svg?view=progress)](https://roadmap.rattled.dev/disturbing/Rattled?view=progress)
 
-[Open goals](https://roadmap.rattled.dev/disturbing/rattle?top=10&hideDone=1) · [Grouped checklist](https://roadmap.rattled.dev/disturbing/rattle?group=1) · [Timeline](https://roadmap.rattled.dev/disturbing/rattle?view=timeline) · [Snapshot data](https://roadmap.rattled.dev/disturbing/rattle.json)
+[Open goals](https://roadmap.rattled.dev/disturbing/Rattled?top=10&hideDone=1) · [Grouped checklist](https://roadmap.rattled.dev/disturbing/Rattled?group=1) · [Timeline](https://roadmap.rattled.dev/disturbing/Rattled?view=timeline) · [Snapshot data](https://roadmap.rattled.dev/disturbing/Rattled.json)
 
-[Rattled Roadmaps](https://github.com/disturbing/rattled.dev) shows a cached snapshot of the [goal crates](rattle/goals/). Each task comes from a crate’s `unproved` list. Check the snapshot date and [current claims](rattle/goals/README.md#check-and-claim-work) before starting. An open task can already have an owner or a draft PR.
+[Rattled Roadmaps](https://github.com/disturbing/rattled.dev) checks the [goal crates](rattle/goals/) every six hours and shows the last successful snapshot. Each task comes from a crate’s `unproved` list. Check the snapshot date and [current claims](rattle/goals/README.md#check-and-claim-work) before starting. An open task can already have an owner or a draft PR.
 
 The chart includes [older Windows processors](rattle/goals/windows/src/older.rt) alongside the [five goals below](rattle/goals/README.md#five-goals-on-main). Those five introduced **13 parts**. The [backlog](rattle/goals/README.md#acceptance-checks) links every part to its implementation PR, dependencies and acceptance checks.
 
