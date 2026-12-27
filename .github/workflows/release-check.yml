@@ -241,16 +241,30 @@ jobs:
           # Job find has made sure that a branch of this repository has it.
           ref: ${{ inputs.commit }}
 
+      # A commit tested before a repository rename knows its key but only the old verification procedure.
+      - name: Get the verifier from this workflow
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.workflow_sha }}
+          path: verifier
+          sparse-checkout: |
+            .github/scripts/toolchain.py
+            .github/scripts/pre-rename-manifests.json
+          sparse-checkout-cone-mode: false
+
       - name: Take the compiler, and make the table of system calls that goes with it
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 -I .github/scripts/toolchain.py find "$GITHUB_REPOSITORY" "$RUNNER_TEMP/published" > "$RUNNER_TEMP/found"
+          key=$(python3 -I .github/scripts/toolchain.py key)
+          tool=verifier/.github/scripts/toolchain.py
+          python3 -I "$tool" find "$GITHUB_REPOSITORY" "$RUNNER_TEMP/published" --key "$key" > "$RUNNER_TEMP/found"
           cat "$RUNNER_TEMP/found"
           grep --quiet --line-regexp same=true "$RUNNER_TEMP/found"
           value() { sed -n "s/^$1=//p" "$RUNNER_TEMP/found"; }
-          python3 -I .github/scripts/toolchain.py fetch "$GITHUB_REPOSITORY" "$(value tag)" "$(value manifest_sha256)" rattle/build/seed
+          python3 -I "$tool" fetch "$GITHUB_REPOSITORY" "$(value tag)" "$(value manifest_sha256)" rattle/build/seed
           (cd rattle && bootstrap/mounts/generate.sh)
           install rattle/build/seed/rattle rattle/build/rattle
           tar --create --file "$RUNNER_TEMP/tested-compiler.tar" --directory rattle/build rattle call-table
