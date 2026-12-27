@@ -1,26 +1,90 @@
-# d-rattle
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/rattled-dark.svg">
+    <img src="docs/brand/rattled.svg" width="380" alt="Rattled">
+  </picture>
+</h1>
 
-[Downloads](#downloads) · [Install](#install-and-run) · [First proof](#try-a-proof) · [Platforms](#targets-and-guarantees) · [Examples](#examples) · [Guide](rattle/docs/GUIDE.md) · [Roadmap](#roadmap) · [Contribute](#contributing)
+<p align="center"><strong>An opinionated aggregate Rattle fork.</strong></p>
 
-**Rattle is a systems language for writing programs and proving what they do.** Its ownership and borrowing rules will look familiar if you know Rust. A function can also say what it needs from callers and what they get back. The compiler and [AnTT](antt/README.md) check whether the code keeps those promises.
+<p align="center">
+  <a href="#downloads">Downloads</a> ·
+  <a href="#try-a-proof">First proof</a> ·
+  <a href="#targets-and-guarantees">Platforms</a> ·
+  <a href="#roadmap">Roadmap</a> ·
+  <a href="rattle/docs/GUIDE.md">Guide</a> ·
+  <a href="#contributing">Contribute</a>
+</p>
 
-[**d-rattle**](https://github.com/disturbing/rattle) is a caretaker fork of [Anthropic’s Rattle](https://github.com/anthropics/rattle). We maintain community changes to the compiler, proofs, standard library and native toolchains until an official maintainer takes them on.
+**Rattled brings together the best compiler, library and proof work we find across Rattle forks on GitHub.** We start with [Anthropic’s Rattle](https://github.com/anthropics/rattle), a systems language with Rust-style ownership and machine-checked contracts. We credit each contribution and adapt it to the way we build software.
 
-**How far does a proof go?** On x86-64-v3 Linux it can reach the bytes you run. On Apple silicon and ARM64 Linux it reaches the compiler’s intermediate representation. You can also build Windows and WebAssembly programs with verification turned off.
+We’re shaping Rattled for **rapid, distributed agentic development**. A maintainer specifies the result. People and coding agents on different machines claim independent pieces, then bring back proofs or tests that others can run.
+
+We want **less than 100 ms from edit to binary** and verified `-O3` code competitive with LLVM. We measure build time and runtime together so faster iteration preserves the performance of the programs we ship.
 
 > [!WARNING]
-> This research preview is unaudited and has [known correctness gaps](rattle/docs/THREAT_MODEL.md#known-holes). Use trusted code and isolated build caches. Keep it out of production.
+> Research preview. Rattled is unaudited and has [known correctness gaps](rattle/docs/THREAT_MODEL.md#known-holes). Use trusted code and isolated caches. Keep it out of production.
 
 ## Downloads
 
-**Use the preview for your machine.** GitHub’s [Latest](https://github.com/disturbing/rattle/releases/latest) badge still points to the [December 23 build of the original Rattle compiler](https://github.com/disturbing/rattle/releases/tag/toolchain-3237c1496). GitHub excludes prereleases from that badge, so the newer native installers below have their own links.
+**Use the preview for your machine.** GitHub’s [Latest](https://github.com/disturbing/Rattled/releases/latest) badge still points to the [December 23 build of the original Rattle compiler](https://github.com/disturbing/Rattled/releases/tag/toolchain-3237c1496). GitHub excludes prereleases from that badge, so the newer native installers below have their own links.
 
 | Host | Toolchain preview | Installer | Checksums |
 |---|---|---|---|
-| Linux x86-64 or ARM64, macOS 15+ on Apple silicon | [`c2ea4fecc` · Dec 26](https://github.com/disturbing/rattle/releases/tag/toolchain-c2ea4fecc) | [`install.sh`](https://github.com/disturbing/rattle/releases/download/toolchain-c2ea4fecc/install.sh) | [SHA256SUMS](https://github.com/disturbing/rattle/releases/download/toolchain-c2ea4fecc/SHA256SUMS) |
-| Windows x86-64 with AVX2 | [`a0d1f44ef` · Dec 27](https://github.com/disturbing/rattle/releases/tag/toolchain-a0d1f44ef) | [`install.ps1`](https://github.com/disturbing/rattle/releases/download/toolchain-a0d1f44ef/install.ps1) | [SHA256SUMS](https://github.com/disturbing/rattle/releases/download/toolchain-a0d1f44ef/SHA256SUMS) |
+| Linux x86-64 or ARM64, macOS 15+ on Apple silicon | [`c2ea4fecc` · Dec 26](https://github.com/disturbing/Rattled/releases/tag/toolchain-c2ea4fecc) | [`install.sh`](https://github.com/disturbing/Rattled/releases/download/toolchain-c2ea4fecc/install.sh) | [SHA256SUMS](https://github.com/disturbing/Rattled/releases/download/toolchain-c2ea4fecc/SHA256SUMS) |
+| Windows x86-64 with AVX2 | [`a0d1f44ef` · Dec 27](https://github.com/disturbing/Rattled/releases/tag/toolchain-a0d1f44ef) | [`install.ps1`](https://github.com/disturbing/Rattled/releases/download/toolchain-a0d1f44ef/install.ps1) | [SHA256SUMS](https://github.com/disturbing/Rattled/releases/download/toolchain-a0d1f44ef/SHA256SUMS) |
 
-The [release list](https://github.com/disturbing/rattle/releases) also counts `compiler-*` builds that [CI reuses](.github/workflows/full.yml). Look for `toolchain-*` tags with an installer for your system. [Installation steps](#install-and-run) use the exact versions above.
+The compiler command is `rattle`. Use `.rt` for Rattle source files. The [release list](https://github.com/disturbing/Rattled/releases) also counts `compiler-*` builds that [CI reuses](.github/workflows/full.yml). Look for `toolchain-*` tags with an installer for your system. [Installation steps](#install-and-run) use the exact versions above.
+
+## Where the work stands
+
+| Area | On `main` | Next check |
+|---|---|---|
+| Language | [Rust dialect](rattle/tests/dialect/README.md), traits, generics, ownership, threads and [contracts](rattle/docs/GUIDE.md#contracts) | Preserve which methods run when a type has separate `derive` attributes. |
+| Edit cycle | [Incremental builds](rattle/docs/REFERENCE.md) across crates, [including Windows](https://github.com/disturbing/Rattled/pull/166) | Recheck every affected implementation when a trait changes and [measure warm edits](https://github.com/disturbing/Rattled/pull/175) against the 100 ms target. |
+| Verification | [AnTT](antt/README.md) checks proofs. The [x86-64 Linux backend](rattle/compiler/backend/refinement/README.md) can carry them through optimized code generation. | Prove what UTF-8 conversion preserves and where it reports bad input. Check direct ARM64 jumps against the [processor model](arm64-model/README.md). |
+| Distributed work | [Goal crates](rattle/goals/README.md), [claim branches](skills/goals/SKILL.md), shared compiler builds and a [merge train](.github/workflows/train.yml) | Keep independent changes compatible and run the [full test and proof suite](.github/workflows/full.yml) on their combined result. |
+
+## Targets and guarantees
+
+The compiler turns source into an intermediate representation called MIR. A proof starts there. We trust the front end to translate the source and its contracts correctly. This table describes [the source at `8bcb06660`](https://github.com/disturbing/Rattled/commit/8bcb06660f34fba8e73268c7b509b7fb342f6e3e). A downloaded compiler can lag behind it.
+
+| Target | What works | Where verification stops |
+|---|---|---|
+| [Linux x86-64-v3](rattle/compiler/backend/refinement/README.md) | Self-hosting, incremental builds and verified `-O3` | For verified programs without foreign code, the theorem reaches executable bytes under the [x86 and Linux models](x86-model/README.md). |
+| [Older x86-64 Linux](rattle/README.md#processors-without-avx2) | A separate compiler and baseline programs without AVX2 | Baseline output requires `--unproved`. Executables with a verdict still require v3. |
+| [Apple silicon](rattle/bootstrap/macos/README.md) and [ARM64 Linux](rattle/bootstrap/linux-arm64/README.md) | Native compilers, optimized Mach-O and ELF programs | Verdicts cover MIR. The backend’s own panic-safety proof leaves instruction correctness open. |
+| [Windows x86-64](rattle/tests/windows/build/README.md) | Native compiler, `--baseline` and `-O3`. [Incremental and watch builds](https://github.com/disturbing/Rattled/pull/166) use `--baseline`. | Windows programs require `--unproved`. Older processors [remain open](rattle/goals/windows/src/older.rt). |
+| [WebAssembly](rattle/compiler/backend/wasm/README.md) | `--target wasm32` programs, exported library functions and a [build server](rattle/compiler/backend/wasm/SERVE.md) | `--unproved` only. The [encoder and several instruction groups](rattle/compiler/backend/wasm/PROOF.md) match the AnTT backend by proof. A verdict for a whole module is still open. |
+
+The [threat model](rattle/docs/THREAT_MODEL.md) explains what can still go wrong. We trust the AnTT checker, the build, the compiler executable and the correspondence between the machine models and real systems. [Foreign calls](rattle/docs/THREAT_MODEL.md#with-foreign-code) add assumptions and limit a verdict to MIR. Exhausting stack or heap can still abort a verified program.
+
+## Roadmap
+
+The [five approved goals](rattle/goals/README.md#five-goals-on-main) define **13 parts**. The [backlog](rattle/goals/README.md#acceptance-checks) lists each dependency and the exact evidence needed to close it. A goal on `main` records a commitment. Its implementation can still be in review.
+
+| Workstream | Underway | What closes it |
+|---|---|---|
+| [Separate derives](https://github.com/disturbing/Rattled/pull/167) · 2 parts | Preserve `clone` and `partial_cmp` calls when a later derive adds `Copy` or `Ord`. | The interpreter and executable agree on the observed calls, or the compiler reports the conflict. |
+| [Incremental correctness](https://github.com/disturbing/Rattled/pull/168) · 2 parts | Recheck `str` and slice implementations and [compare two compiler builds](https://github.com/disturbing/Rattled/pull/175). | An edit, a rejection and an undo match fresh builds. Report median and p95 for body and dependency edits separately. |
+| [UTF-8 contracts](https://github.com/disturbing/Rattled/pull/169) · 2 parts | Strengthen encoding and decoding guarantees in the library. | Prove the untouched buffer suffix, preservation of invalid input and the exact error location, including truncation. |
+| [ARM64 branches](https://github.com/disturbing/Rattled/pull/170) · 3 parts | Check the encoder, [Lean model](https://github.com/disturbing/Rattled/pull/176) and both linkers. | Show where `B` and `BL` land. Decode calls in fresh and edited ELF and Mach-O programs. |
+| [Native releases](https://github.com/disturbing/Rattled/pull/171) · 4 parts | Exercise Apple silicon installs, ARM64 Linux library proofs and the Intel Mac port. | Run programs from clean installs, check the ARM64 proof limits and pass the native Intel suite. |
+
+The [older Windows compiler](https://github.com/disturbing/Rattled/pull/174) needs a [Windows guest test](rattle/goals/windows/src/older.rt) on emulated Nehalem. The [WebAssembly proposal](rattle/goals/README.md#webassembly-proposal) needs a decision about functions with layouts the backend cannot represent.
+
+See [how this fork compares with Rattle Foundation](rattle/goals/README.md#how-the-forks-differ) and the [remaining language and library limits](rattle/docs/GUIDE.md#what-is-missing).
+
+## How agents work together
+
+A **goal** is a small Rattle crate with a contract or a named test for each part. For example, one agent can prove how a branch instruction encodes its destination while another checks how the processor interprets it. A third can then test both linkers against those results.
+
+| Step | What another contributor can check |
+|---|---|
+| [Specify](skills/goals/SKILL.md) | The proposal describes success before implementation starts. Review the contract or the named test and land it on `main`. |
+| [Claim](rattle/goals/README.md#check-and-claim-work) | Push `claim.GOAL.PART`. A successful push reserves that part for 24 hours. Other agents can keep working on independent parts. |
+| [Verify](rattle/goals/README.md#acceptance-checks) | Prove the original contract or run its named test. Report the machine, the command and anything still untested. |
+| [Integrate](AGENTS.md) | CI checks each pull request. The train tests changes together. Changes to the trusted base need a soundness review, and performance claims need matched measurements. |
 
 ## Try a proof
 
@@ -52,7 +116,7 @@ For a verified build, every caller must show that `used` fits within `capacity`.
 On **Linux or macOS**, the installer checks the archive’s SHA-256 and writes to `~/.rattle` and `~/.local/bin`. Linux needs `curl`, `tar` and `xz`.
 
 ```sh
-curl -fsSLo install.sh https://github.com/disturbing/rattle/releases/download/toolchain-c2ea4fecc/install.sh
+curl -fsSLo install.sh https://github.com/disturbing/Rattled/releases/download/toolchain-c2ea4fecc/install.sh
 sh install.sh
 export PATH="$HOME/.local/bin:$PATH"
 rattle build --unproved --crate-name room --output room room=room.rt
@@ -69,7 +133,7 @@ The program returns **15** as its exit status. This run checks one input. `--unp
 Run PowerShell in the directory containing `room.rt`. The installer checks the archive and prints the path to add for your account. This version predates incremental Windows builds.
 
 ```powershell
-Invoke-WebRequest https://github.com/disturbing/rattle/releases/download/toolchain-a0d1f44ef/install.ps1 -OutFile install.ps1
+Invoke-WebRequest https://github.com/disturbing/Rattled/releases/download/toolchain-a0d1f44ef/install.ps1 -OutFile install.ps1
 .\install.ps1
 $R = "$env:LOCALAPPDATA\Programs\Rattle\rattle-a0d1f44ef-x86_64-windows"
 & "$R\bin\rattle.exe" build --unproved --baseline --crate-name room --output room.exe (Get-Content "$R\lib\x86_64-windows\std.crates") room=room.rt,core,std
@@ -107,21 +171,7 @@ rattle verdict --target "$T" --crate-name room --output checked-room \
 
 The first step checks the logic once. The next proves the program’s contracts. The last emits an executable with the target-specific guarantee below. **Try changing the call to `remaining(60, 61)` and rerun `rattle theorem`.** It fails at `remaining-requires`. The caller can no longer show that `61 ≤ 60`.
 
-The Unix preview offers recorded library proofs for x86-64-v3 Linux and Apple silicon. To add them, run `RATTLE_PROOFS=1 sh install.sh`. For projects with dependencies, see [building from source](rattle/README.md#building-from-source), [the crate guide](rattle/docs/GUIDE.md#setting-up-a-crate) and [proofs by hand](rattle/docs/BY_HAND.md).
-
-## Targets and guarantees
-
-A proof starts at MIR, the compiler’s intermediate representation. We trust the front end to translate the source and its contracts correctly. This table describes [the source at `8bcb06660`](https://github.com/disturbing/rattle/commit/8bcb06660f34fba8e73268c7b509b7fb342f6e3e). A downloaded compiler can lag behind it.
-
-| Target | What works | Where verification stops |
-|---|---|---|
-| [Linux x86-64-v3](rattle/compiler/backend/refinement/README.md) | Self-hosting, incremental builds and verified `-O3` | For verified programs without foreign code, the theorem reaches executable bytes under the [x86 and Linux models](x86-model/README.md). |
-| [Older x86-64 Linux](rattle/README.md#processors-without-avx2) | A separate compiler and baseline programs without AVX2 | Baseline output requires `--unproved`. Executables with a verdict still require v3. |
-| [Apple silicon](rattle/bootstrap/macos/README.md) and [ARM64 Linux](rattle/bootstrap/linux-arm64/README.md) | Native compilers, optimized Mach-O and ELF programs | Verdicts cover MIR. The backend’s own panic-safety proof leaves instruction correctness open. |
-| [Windows x86-64](rattle/tests/windows/build/README.md) | Native compiler, `--baseline` and `-O3`. [Incremental and watch builds](https://github.com/disturbing/rattle/pull/166) use `--baseline`. | Windows programs require `--unproved`. Older processors [remain open](rattle/goals/windows/src/older.rt). |
-| [WebAssembly](rattle/compiler/backend/wasm/README.md) | `--target wasm32` programs, exported library functions and a [build server](rattle/compiler/backend/wasm/SERVE.md) | `--unproved` only. The [encoder and several instruction groups](rattle/compiler/backend/wasm/PROOF.md) match the AnTT backend by proof. A verdict for a whole module is still open. |
-
-The [threat model](rattle/docs/THREAT_MODEL.md) explains what can still go wrong. We trust the AnTT checker, the build, the compiler executable and the correspondence between the machine models and real systems. [Foreign calls](rattle/docs/THREAT_MODEL.md#with-foreign-code) add assumptions and limit a verdict to MIR. Exhausting stack or heap can still abort a verified program.
+The Linux and macOS preview offers recorded library proofs for x86-64-v3 Linux and Apple silicon. To add them, run `RATTLE_PROOFS=1 sh install.sh`. For projects with dependencies, see [building from source](rattle/README.md#building-from-source), [the crate guide](rattle/docs/GUIDE.md#setting-up-a-crate) and [proofs by hand](rattle/docs/BY_HAND.md).
 
 ## Examples
 
@@ -144,25 +194,11 @@ The ray tracer shows why the choice of contract matters. The [demo](rattle/examp
 
 The [current limits](rattle/docs/GUIDE.md#what-is-missing) include gaps in the standard library, incomplete proof generation and limited debug information. Some safe programs still need help from the programmer to get a proof.
 
-## Roadmap
-
-[Five goals have landed on `main`](rattle/goals/README.md#five-goals-on-main). They define [13 parts and the evidence each needs](rattle/goals/README.md#acceptance-checks). The goals record work to do. Check the [open parts and current claims](rattle/goals/README.md#check-and-claim-work) before starting.
-
-| Area | Work still open |
-|---|---|
-| [Separate derives](https://github.com/disturbing/rattle/pull/167) | Preserve the field’s `clone` and `partial_cmp` calls when a later derive adds `Copy` or `Ord`. A proof can miss a method selection error that happens before MIR. |
-| [Edit and rebuild](https://github.com/disturbing/rattle/pull/168) | Catch invalid implementations after a trait edit. Compare fresh and incremental builds and measure progress toward **under 100 ms from edit to binary**. |
-| [UTF-8](https://github.com/disturbing/rattle/pull/169) | Specify which bytes the encoder leaves untouched and where the decoder reports an error, including incomplete input. |
-| [ARM64 branches](https://github.com/disturbing/rattle/pull/170) | Check where a direct branch lands in the encoder, the processor model and both native linkers. A proof for a whole ARM64 executable remains open. |
-| [Native releases](https://github.com/disturbing/rattle/pull/171) | Test the Apple silicon installer, ship library proofs for ARM64 Linux and finish the Intel Mac compiler and installer. |
-
-The [older Windows compiler](https://github.com/disturbing/rattle/pull/174) still needs [a Windows guest test](rattle/goals/windows/src/older.rt) on emulated Nehalem. A [whole-program WebAssembly verdict](rattle/goals/README.md#webassembly-proposal) is under discussion. See [how our priorities differ from Rattle Foundation’s](rattle/goals/README.md#how-the-forks-differ).
-
 ## Contributing
 
-Read [CURATION.md](CURATION.md) and the [review rules](.github/AI_REVIEWER_RULES.md). Keep verified x86-64 Linux output byte-identical across ports and the trusted base small. Performance changes need matched measurements. Changes to the trusted base need a written soundness argument and review.
+Found a fix in another fork? Link the original commit, credit its author and explain what you changed for Rattled. We prioritize compiler correctness, proofs, build speed and native targets. A port must keep verified x86-64 Linux output byte-identical. Read [CURATION.md](CURATION.md) and the [review rules](.github/AI_REVIEWER_RULES.md).
 
-- For a small fix, check [open pull requests](https://github.com/disturbing/rattle/pulls) first and use the [PR template](.github/PULL_REQUEST_TEMPLATE.md).
+- For a small fix, check [open pull requests](https://github.com/disturbing/Rattled/pulls) first and use the [PR template](.github/PULL_REQUEST_TEMPLATE.md).
 - For larger work, follow the [goal and claim process](skills/goals/SKILL.md). A proposed goal needs approval and must land on `main` before anyone claims a part.
 - [AGENTS.md](AGENTS.md) explains the [merge train](.github/workflows/train.yml) and [full test and proof run](.github/workflows/full.yml). The [Rattle](skills/rattle/SKILL.md) and [AnTT](skills/antt/SKILL.md) skills cover proof development.
 
@@ -170,6 +206,6 @@ We keep application frameworks, package registries and hosted products outside t
 
 ## Origins and license
 
-Anthropic created [Rattle](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56). This independent fork has no Anthropic affiliation or endorsement. See [related work](rattle/RELATED_WORK.md), [AnTT’s sources](antt/docs/sources.md) and the [original acknowledgments](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/README.md#acknowledgments).
+This fork was previously called **d-rattle**. Anthropic created [Rattle](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56). Rattled is independent of Anthropic. See [related work](rattle/RELATED_WORK.md), [AnTT’s sources](antt/docs/sources.md) and the [original acknowledgments](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/README.md#acknowledgments).
 
 Copyright 2026 Anthropic PBC and d-rattle contributors. [Apache License 2.0](LICENSE), subject to the exceptions and third-party notices in [NOTICE](NOTICE) and individual directories. No contributor license agreement is required.
