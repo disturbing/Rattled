@@ -72,7 +72,8 @@ for proof in typing verdict logic; do
 done
 # So does a step that reads no source.
 refuses 'reads no source' export --target x86_64-windows plain.linux
-refuses 'reads no source' object --target x86_64-windows plain.linux
+# The dev generator, which `object` takes with neither option, isn't asked for a target.
+refuses 'writes the same code for both systems' object --target x86_64-windows plain.linux
 # The only other target is Linux.
 refuses 'unknown target `x86_64-macos`' mir --target x86_64-macos twin/app.rt
 
