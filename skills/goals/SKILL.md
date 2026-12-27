@@ -15,7 +15,7 @@ A small fix needs none of this. Look at the open pull requests, then open one.
 git fetch --prune origin
 git ls-tree -d --name-only origin/main rattle/goals/  # approved goal directories only
 git for-each-ref 'refs/remotes/origin/claim.*' --format='%(refname:lstrip=3) %(committerdate:iso) %(contents:subject)'
-gh pr list -R disturbing/rattle --limit 100
+gh pr list -R disturbing/Rattled --limit 100
 ```
 
 The open parts of a goal are the modules that its `BUILD.bazel` lists in `unproved`. A part is taken if its newest claim is less than 24 hours old and doesn't end with `Release`. If what you want to do has no goal, propose one.
