@@ -6,7 +6,8 @@ fresh one.
 
     random_edits.py COMPILER CRATES FOLDER [--watch] [--seed NUMBER] [--edits NUMBER] [--compare-only]
 
-CRATES is the archive's lib/x86_64-windows/std.crates. After each edit:
+CRATES is the archive's lib/x86_64-windows/std.crates. Each run uses a private temporary directory under FOLDER.
+After each edit:
 
 - the session and the fresh build give the same answer, the same messages and the same bytes, or both leave no program;
 - the program prints what this script expects of the edited source;
@@ -21,6 +22,7 @@ import queue
 import random
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -38,11 +40,10 @@ parser.add_argument("--edits", type=int, default=40)
 parser.add_argument("--compare-only", action="store_true")
 options = parser.parse_args()
 compiler = os.path.abspath(options.compiler)
-with open(options.crates, encoding="utf-8") as file:
+# install.ps1 writes a byte order mark for Windows PowerShell. It isn't part of --library-crates.
+with open(options.crates, encoding="utf-8-sig") as file:
     library = file.read().split("\n")
 library = [it for it in library if it]
-os.makedirs(options.folder)
-folder = os.path.abspath(options.folder)
 pick = random.Random(options.seed)
 
 
@@ -81,7 +82,10 @@ pub fn last<T: Copy>(all: &[T], other: T) -> T {{ match all.last() {{ Some(it) =
         if "the library's files" in self.extras:
             lines.append('    println!("file {}", std::fs::metadata("there is no such file").is_ok());')
         if "the library's clock" in self.extras:
-            lines.append('    println!("clock {}", std::time::Instant::now().elapsed().as_secs() < 1000);')
+            # Keep the clock import, but check the result against a fixed interval even if the process was suspended.
+            lines.append('    let _ = std::time::Instant::now().elapsed();')
+            lines.append('    let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(low::STEP);')
+            lines.append('    println!("clock {}", when.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs());')
         if "the library's floats" in self.extras:
             lines.append('    println!("float {}", (table.len() as f64 * 4.0).sqrt() > 1.0);')
         thread = "fn part_of_thread() -> u64 { COUNT.with(|it| { it.set(it.get() + 5); it.get() }) }\n" if "the library's threads" in self.extras else ""
@@ -118,7 +122,7 @@ fn main() -> u8 {{
         if "the library's files" in self.extras:
             lines.append("file false")
         if "the library's clock" in self.extras:
-            lines.append("clock true")
+            lines.append(f"clock {self.step}")
         if "the library's floats" in self.extras:
             lines.append("float true")
         return lines
@@ -175,14 +179,15 @@ def write(files, old):
             # In one step, so that a session which watches never sees half a file.
             with open(f"{folder}/new", "w", encoding="utf-8", newline="\n") as file:
                 file.write(text)
-            for _ in range(200):
+            deadline = time.monotonic() + 2
+            while True:
                 try:
                     os.replace(f"{folder}/new", f"{folder}/{name}")
                     break
                 except PermissionError:  # On Windows, while the compiler reads it.
+                    if time.monotonic() >= deadline:
+                        raise
                     time.sleep(0.01)
-            else:
-                sys.exit(f"can't replace {name}")
     return files
 
 
@@ -258,8 +263,14 @@ def check(session, source, running):
         wrong.append(f"it answered {answer}")
     if said != fresh.stderr:
         wrong.append(f"it said {said.decode()!r}, and a fresh build {fresh.stderr.decode()!r}")
-    if content("app.exe") != content("fresh.exe"):
-        wrong.append("its program has other bytes than a fresh build's" if content("app.exe") else "it left no program")
+    # Equality alone would accept two missing files in --compare-only mode, or two stale files after an error.
+    program, reference = content("app.exe"), content("fresh.exe")
+    if is_right and (not program or not reference):
+        wrong.append("the session wrote no bytes" if not program else "the fresh build wrote no bytes")
+    elif not is_right and (program is not None or reference is not None):
+        wrong.append("the session left a program after an error" if program is not None else "the fresh build left a program after an error")
+    elif program != reference:
+        wrong.append("its program has other bytes than a fresh build's")
     if is_right and not wrong and not options.compare_only:
         ran = subprocess.run([f"{folder}/app.exe"], stdin=subprocess.DEVNULL, capture_output=True, cwd=folder, timeout=LIMIT)
         if ran.returncode != 7 or ran.stdout.decode().splitlines() != source.prints():
@@ -339,8 +350,13 @@ def main():
         for it in [session.process, *(it.process for it in running)]:
             if it.poll() is None:
                 it.kill()
+                it.wait(LIMIT)
+        session.errors.close()
     print(f"{failures} failed", flush=True)
     return min(failures, 1)
 
 
-sys.exit(main())
+os.makedirs(options.folder, exist_ok=True)
+# Windows may hold a program's file for a moment after it has ended. That it stays then says nothing about the builds.
+with tempfile.TemporaryDirectory(dir=os.path.abspath(options.folder), ignore_cleanup_errors=True) as folder:
+    sys.exit(main())
