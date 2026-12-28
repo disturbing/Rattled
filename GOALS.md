@@ -121,7 +121,7 @@ Try the README's example once with the real compiler: make the folder with a sma
 This changes CI, so the pull request stays a draft, and a person merges it by hand. The commit needs the `Contract-Change:` line that the contract guard prints, with the true reason.
 
 ## G-014: The train tells a pull request that it conflicts with main
-- status: paused
+- status: open
 - check: `c=$(git cat-file blob d822a3ace8fc3c1e255d894b335e58265a667061) && python3 -P -c "$c" && python3 .github/scripts/workflow_rules.py && python3 .github/scripts/test_ci_scripts.py`
 - scope: .github/scripts/train.py, .github/scripts/workflow_rules.py, .github/scripts/test_ci_scripts.py, .github/workflows/train.yml
 - why: The train leaves out a pull request that conflicts, and says so only in the summary of its run. #192 was left out by five trains, and nothing on the pull request said why.
