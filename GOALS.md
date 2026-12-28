@@ -93,3 +93,11 @@ Paused: this needs the owner, since it changes what we say is trusted. The check
 - why: `is_sorted` says exactly what its answer means, and these two say nothing. A program that uses them can't prove anything from the result.
 
 Paused: this needs the owner, since the standard library's contracts are trusted. The new `theorem_test` proves a small caller that learns from the result that neighbors are in order, for a closure that changes nothing. State what holds for other closures, and don't add an axiom or a stronger `requires`.
+
+## G-012: AGENTS.md says that small work is listed in GOALS.md
+- status: open
+- check: `grep -qF 'goals/GOALS.md' AGENTS.md && grep -qF 'claim.small.' AGENTS.md`
+- scope: AGENTS.md
+- why: Agents take small work from `GOALS.md` on the branch `goals`. Somebody who reads `AGENTS.md` doesn't learn that the list exists, and may do the same work twice.
+
+In "Claim work before you start it", add one short item about the list at `https://github.com/disturbing/rattled/blob/goals/GOALS.md`: it holds small goals in order of priority, each with a check. Whoever takes one first pushes the branch `claim.small.ID`, such as `claim.small.G-012`, and a claim is free again a day after its newest commit. A person or their assistant changes the list; whoever works on a goal doesn't. Keep the item to three sentences or fewer, and change nothing else.
