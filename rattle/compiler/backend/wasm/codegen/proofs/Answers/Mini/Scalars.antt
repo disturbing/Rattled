@@ -1,0 +1,27 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Scalars {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.crate.proofs.Looking use flags_give, last_bit
+from Rattle.wasm32.specs.Held use word_of
+use Rattle.wasm_theory.specs.Mini.Statements.Scalars as S
+from std.List use map, map-append
+
+pub mini-scalars-by_sign-returns : goal.mini-scalars-by_sign-returns-goal
+unfolding S.by_sign
+mini-scalars-by_sign-returns known m = grind (usual)
+
+pub mini-scalars-as_bits-loop-it-preserved : goal.mini-scalars-as_bits-loop-it-preserved-goal
+mini-scalars-as_bits-loop-it-preserved known m =
+    grind (usual, known.loop-it.invariant m, known.plus-found.ensures.value m, map-append (word_of m),
+          last_bit (map (word_of m) known.borrow-next.new) (word_of m known.in-Some.field-0.now) (word_of m known.loop-it.found))
+
+pub mini-scalars-as_bits-returns : goal.mini-scalars-as_bits-returns-goal
+mini-scalars-as_bits-returns known m =
+    grind (usual, known.loop-it.invariant m, flags_give (map (word_of m) known.args.flags.now))
+
+pub mini-scalars-impl-Program-a-as_int-returns : goal.mini-scalars-impl-Program-a-as_int-returns-goal
+mini-scalars-impl-Program-a-as_int-returns known m is = grind (usual, known.scalar.ensures.value m is)

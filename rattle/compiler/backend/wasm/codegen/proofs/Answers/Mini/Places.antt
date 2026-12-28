@@ -43,3 +43,9 @@ pub mini-program-impl-Places-find-returns : goal.mini-program-impl-Places-find-r
 mini-program-impl-Places-find-returns known =
     grind (usual, known.get.ensures.value default_hasher,
       same_values (item_eq known.args.item.now) known.args.self.now.numbers)
+
+pub mini-program-impl-Program-a-scalar-returns : goal.mini-program-impl-Program-a-scalar-returns-goal
+mini-program-impl-Program-a-scalar-returns known m is = grind (usual, known.try_view.ensures.value m is)
+
+pub mini-program-impl-Program-a-as_elements-returns : goal.mini-program-impl-Program-a-as_elements-returns-goal
+mini-program-impl-Program-a-as_elements-returns known m is = grind (usual, known.try_view.ensures.value m is)

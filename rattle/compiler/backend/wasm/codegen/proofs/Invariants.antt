@@ -10,7 +10,8 @@ from Rattle.wasm32.crate.given use
     encoder-encoded_as_importing-given, encoder-impl-Encoded-code-given,
     encoder-impl-Encoded-of-given, encoder-impl-Encoded-type_number-given,
     encoder-impl-Types-of-given, encoder-impl-Types-type_index-given, encoder-runs_of-given,
-    encoder-tys-given, leb-signed_leb-given, leb-unsigned_leb-given, mini-arithmetic-reversed-given, selecting-all_set-given,
+    encoder-tys-given, leb-signed_leb-given, leb-unsigned_leb-given, mini-arithmetic-reversed-given,
+    mini-calls-is_one_of-given, mini-objects-look_up-given, mini-scalars-as_bits-given, selecting-all_set-given,
     selecting-effects-given, selecting-is_worth_it-given, selecting-local_type-given, selecting-select_code-given,
     selecting-value_in-given, words-apart_all-given, words-fill_code-given, words-flush_code-given,
     words-fits_in-given, words-impl-Frame-f-command_code-given, words-impl-Frame-f-split_copy-given, words-spread_code-given,
@@ -22,8 +23,9 @@ from Rattle.wasm32.specs.Emitted use Names, function_type_of, token_of, tokens, 
 from Rattle.wasm32.specs.Encoded use
     Fits, HasHoles, NamesType, TypesFit, bytes_in, bytes_of, filled, index_in, names_in
 from Rattle.wasm32.specs.Groups use IsGrouped
-from Rattle.wasm32.specs.Held use command_of, parts_of, width_of, word_of
+from Rattle.wasm32.specs.Held use command_of, number_of, parts_of, width_of, word_of
 from Rattle.wasm32.specs.Holes use InOrder, filled_from
+from Rattle.wasm32.specs.Looking use bits_on, looked_up, one_of_these
 from Rattle.wasm32.specs.Runs use into
 from Rattle.wasm32.specs.Whole use
     AllHaveHoles, ListsTypes, adding_all, all_types, body_types, closings, function_exports,
@@ -38,6 +40,8 @@ from Rattle.wasm32.specs.Walk use Doable, SpreadsFit, Stands, code, doings_of, r
 from Rattle.wasm32.types use words-Pushing as Pushing
 use Rattle.wasm_theory.specs.Backend.Words as B
 use Rattle.wasm_theory.specs.Mini.Arithmetic as A
+use Rattle.wasm_theory.specs.Mini.Control as C
+use Rattle.wasm_theory.specs.Mini.Words as M
 from RattleLemmas.Quantifiers use All
 use Wasm.Encoder as E
 use Wasm.Leb as L
@@ -292,6 +296,29 @@ mini-arithmetic-reversed = record {
       IsGrouped at.args.bits at.args.total at.args.count
       → (m : Meaning)
       → word_of m at.sum ≡ A.reversed at.args.bits at.args.total (word_of m at.args.a.now) at.i;
+}
+
+-- What the entries that are left give, with what those after them gave, is what all give.
+abbrev pub mini-objects-look_up {𝓁} : mini-objects-look_up-given {𝓁, 0}
+mini-objects-look_up = record {
+  loop-key = λ at. (m : Meaning)
+      → looked_up (word_of m at.args.word.now) at.key-iterator (word_of m at.found)
+        ≡ looked_up (word_of m at.args.word.now) at.args.runs.now (M.number at.args.default);
+}
+
+abbrev pub mini-scalars-as_bits {𝓁} : mini-scalars-as_bits-given {𝓁, 0}
+mini-scalars-as_bits = record {
+  loop-it = λ at. (m : Meaning)
+      → bits_on (map (word_of m) at.it-iterator) (word_of m at.found)
+        ≡ bits_on (map (word_of m) at.args.flags.now) (M.number 0);
+}
+
+abbrev pub mini-calls-is_one_of {𝓁} : mini-calls-is_one_of-given {𝓁, 0}
+mini-calls-is_one_of = record {
+  loop-key = λ at. (m : Meaning)
+      → let bits = number_of m at.args.bits.now in
+        one_of_these at.args.is_long bits at.key-iterator (word_of m at.found)
+        ≡ one_of_these at.args.is_long bits at.others.now (C.has_key at.args.is_long bits at.last.now);
 }
 
 -- The homes that are left give what all give.

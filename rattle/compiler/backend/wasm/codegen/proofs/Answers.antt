@@ -1,6 +1,7 @@
 -- Copyright 2026 d-rattle contributors
 -- SPDX-License-Identifier: Apache-2.0
 
+pub mod Bodies
 pub mod Close
 pub mod Code
 pub mod Helpers

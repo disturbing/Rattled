@@ -1,0 +1,24 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the places of `mini` stand for in the AnTT backend, once the handles of types have a meaning.
+
+from Rattle.layout.specs.Handles use Meaning, value_of
+from Rattle.wasm32.specs.Held use Word, word_of
+from Rattle.wasm32.types use
+    mini-calls-Passed as Passed, mini-frames-Home as Home, mini-objects-Object as Object
+use Rattle.wasm_theory.specs.Mini.Frames as F
+use Rattle.wasm_theory.specs.Mini.Objects as O
+use Rattle.wasm_theory.specs.Mini.Statements.Calls as C
+
+abbrev pub passed_of : Passed → C.Passed
+passed_of (Passed.WordAt depth) = C.word_at depth
+passed_of (Passed.AddressAt depth) = C.address_at depth
+passed_of (Passed.ANumber n) = C.a_number n
+
+mod _ (m : Meaning) where
+  abbrev pub object_of : Object Word → O.Object
+  object_of it = record { address = word_of m it.address; type = value_of m it.ty }
+
+  abbrev pub home_of : Home → F.Home
+  home_of it = record { depth = it.depth; size = it.size; type = value_of m it.ty }

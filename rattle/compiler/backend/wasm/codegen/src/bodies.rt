@@ -7,6 +7,29 @@
 //!
 //! Each method that takes `out` appends to it, and gives `None` where its counterpart has no code.
 
+ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌ };
+ghost { from Rattle.layout.specs.Handles use Meaning };
+ghost { from Rattle.mir.specs.Meaning use binary_op_of, int_ty_of, rounding_of, ty_of, unary_op_of };
+ghost { from Rattle.wasm32.specs.Casting use IsForm, arithmetic_in, bits_for, comparison_in, modulus_of };
+ghost {
+  from Rattle.wasm32.specs.Emitted use
+    Names, comparison_of, float_binary_of, float_comparison_of, float_ty_of, float_unary_of,
+    function_type_of, value_ty_of
+};
+ghost { use Rattle.wasm32.specs.Emitted as emitted };
+ghost { from Rattle.wasm32.specs.Held use binary_of, command_of, width_of, word_of };
+ghost { from Rattle.wasm32.specs.Meant use home_of, passed_of };
+ghost { from Rattle.wasm32.specs.Pushed use Emits, SameCode };
+ghost { from Rattle.wasm32.specs.Same use IsCode };
+ghost { use Rattle.wasm_theory.specs.Backend.Bodies as B };
+ghost { from Rattle.wasm_theory.specs.Backend.Words use Frame as AnyFrame };
+ghost { from RattleLanguage.Types use Concrete as AnyType, scalar };
+ghost { use Wasm.Syntax as W };
+ghost { from Wasm.Syntax use done, ◌⨾◌ };
+ghost { from native.List use drop, length, take };
+ghost { from std.List use map };
+ghost { from std.Option use map as option_map };
+
 use crate::calls::call_number;
 use crate::mini::calls::{Passed, incoming, is_one_of};
 use crate::mini::frames::{Home, RESULT_DEPTH, spare_depth, storage_at};
@@ -59,20 +82,32 @@ pub const IN_A_PROGRAM: [u64; 11] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, OVERFLOWS];
 /// The first function of the program's own.
 pub const FIRST_OWN: u64 = 9;
 
-fn words(n: usize) -> Vec<crate::syntax::ValueTy> {
+fn words(n: usize) -> Vec<crate::syntax::ValueTy>
+    ensures { map value_ty_of result ≡ B.words n }
+{
     vec![WORD; n]
 }
 
-fn takes(parameters: usize, results: usize) -> FunctionType {
+fn takes(parameters: usize, results: usize) -> FunctionType
+    ensures { function_type_of result ≡ record { parameters = B.words parameters; results = B.words results; } }
+{
     FunctionType { parameters: words(parameters), results: words(results) }
 }
 
-pub fn host_types() -> Vec<FunctionType> {
+pub fn host_types() -> Vec<FunctionType>
+    ensures { map function_type_of result ≡ B.host_types }
+{
     vec![plain(), plain(), takes(7, 1), takes(1, 1), takes(2, 1), takes(3, 1)]
 }
 
-/// The host's function doesn't return.
-fn stops(out: &mut Code, host: u64) {
+/// The host's function doesn't return. In a program its number is AnTT's.
+fn stops(out: &mut Code, host: u64)
+    ensures {
+        (names : Names) (own : B.Host)
+        → names.own host ≡ B.host_index own
+        → Emits names out.old out.new (B.stops own)
+    }
+{
     out.push(Instr::Call(host));
     out.push(Instr::Unreachable);
 }
@@ -86,7 +121,9 @@ fn trap_host(kind: AbortKind) -> u64 {
 }
 
 /// Every function takes the frame pointer, the result's address and four words, and gives two words.
-pub fn function_type() -> FunctionType {
+pub fn function_type() -> FunctionType
+    ensures { (count : ℕ) → function_type_of result ≡ B.function_type count }
+{
     takes(6, 2)
 }
 
@@ -95,35 +132,49 @@ pub const FIRST_TEMPORARY: u64 = 6;
 const RESULT_LOCAL: u64 = 1;
 
 /// How a result comes back: in the function's two words, or at the address that the caller gives.
-pub fn fits_two_words(bytes: u64) -> bool {
+pub fn fits_two_words(bytes: u64) -> bool
+    ensures { result ≡ B.fits_two_words bytes }
+{
     bytes <= 16
 }
 
 /// The first 8 bytes of a home of at most 16.
-pub fn first_half(home: Home) -> Home {
+pub fn first_half(home: Home) -> Home
+    ensures { (m : Meaning) → home_of m result ≡ B.first_half (home_of m home) }
+{
     Home { depth: home.depth, size: home.size.min(8), ty: home.ty }
 }
 
 /// The rest.
-pub fn second_half(home: Home) -> Home {
+pub fn second_half(home: Home) -> Home
+    ensures { (m : Meaning) → home_of m result ≡ B.second_half (home_of m home) }
+{
     Home { depth: home.depth.saturating_sub(8), size: home.size.saturating_sub(8), ty: home.ty }
 }
 
 /// The width that a part of a home is read with: its own, or the 8 bytes that it is padded to.
-pub fn part_width(bytes: u64) -> Width {
+pub fn part_width(bytes: u64) -> Width
+    ensures { width_of result ≡ B.part_width bytes }
+{
     width_for(bytes).unwrap_or(Width::Bits64)
 }
 
 /// At most 8 bytes of a home, as one word.
-fn part_of(depth: u64, bytes: u64) -> Word {
+fn part_of(depth: u64, bytes: u64) -> Word
+    ensures { (m : Meaning) → word_of m result ≡ B.part_of depth bytes }
+{
     if bytes == 0 { Word::Number(0) } else { load(part_width(bytes), &Word::Below(depth)) }
 }
 
-fn spill_place(size: u64, index: u64) -> u64 {
+fn spill_place(size: u64, index: u64) -> u64
+    ensures { 8 * index < 2 ^ 64 → result ≡ B.spill_place size index }
+{
     size.saturating_sub(index.saturating_mul(8))
 }
 
-fn spare_place(size: u64, index: u64) -> u64 {
+fn spare_place(size: u64, index: u64) -> u64
+    ensures { index < 2 ^ 32 → B.spare_place size index < 2 ^ 64 → result ≡ B.spare_place size index }
+{
     size.saturating_add(16).saturating_add(spare_depth(index))
 }
 
@@ -146,21 +197,27 @@ impl<'h> Homes<'h> {
 
 // ---- Floats, which a word holds as their bits
 
-fn to_float(out: &mut Code, f: FloatTy) {
+fn to_float(out: &mut Code, f: FloatTy)
+    ensures { (names : Names) → Emits names out.old out.new (B.to_float (float_ty_of f)) }
+{
     if let FloatTy::F32 = f {
         out.push(Instr::Change(Conversion::WrapI64));
     }
     out.push(Instr::Change(Conversion::ToFloat(f)));
 }
 
-fn from_float(out: &mut Code, f: FloatTy) {
+fn from_float(out: &mut Code, f: FloatTy)
+    ensures { (names : Names) → Emits names out.old out.new (B.from_float (float_ty_of f)) }
+{
     out.push(Instr::Change(Conversion::ToInt(f)));
     if let FloatTy::F32 = f {
         out.push(EXTEND);
     }
 }
 
-fn float_arithmetic(op: mir::BinaryOp) -> Option<FloatBinaryOp> {
+fn float_arithmetic(op: mir::BinaryOp) -> Option<FloatBinaryOp>
+    ensures { option_map float_binary_of result ≡ arithmetic_in (binary_op_of op) }
+{
     match op {
         mir::BinaryOp::Add(_) => Some(FloatBinaryOp::Plus),
         mir::BinaryOp::Sub(_) => Some(FloatBinaryOp::Minus),
@@ -171,7 +228,9 @@ fn float_arithmetic(op: mir::BinaryOp) -> Option<FloatBinaryOp> {
     }
 }
 
-fn float_comparison(op: mir::BinaryOp) -> Option<FloatComparison> {
+fn float_comparison(op: mir::BinaryOp) -> Option<FloatComparison>
+    ensures { option_map float_comparison_of result ≡ comparison_in (binary_op_of op) }
+{
     match op {
         mir::BinaryOp::Eq => Some(FloatComparison::Equal),
         mir::BinaryOp::Ne => Some(FloatComparison::Unequal),
@@ -184,7 +243,9 @@ fn float_comparison(op: mir::BinaryOp) -> Option<FloatComparison> {
 }
 
 /// To a whole number, as a float. No instruction rounds ties away from zero: `ties_away` has that.
-fn float_whole(way: mir::Rounding) -> Option<FloatUnaryOp> {
+fn float_whole(way: mir::Rounding) -> Option<FloatUnaryOp>
+    ensures { option_map float_unary_of result ≡ B.float_whole (rounding_of way) }
+{
     match way {
         mir::Rounding::TowardZero => Some(FloatUnaryOp::Trunc),
         mir::Rounding::TowardNegative => Some(FloatUnaryOp::Floor),
@@ -195,7 +256,9 @@ fn float_whole(way: mir::Rounding) -> Option<FloatUnaryOp> {
 }
 
 /// The bits of the largest float below a half.
-fn just_below_half(f: FloatTy) -> u64 {
+fn just_below_half(f: FloatTy) -> u64
+    ensures { result ≡ B.just_below_half (float_ty_of f) }
+{
     match f {
         FloatTy::F32 => 0x3effffff,
         FloatTy::F64 => 0x3fdfffffffffffff,
@@ -204,7 +267,15 @@ fn just_below_half(f: FloatTy) -> u64 {
 
 /// An operation on one float, with its operand pushed from `start` on. Ties go away from zero by adding almost a half,
 /// with the operand's sign, and dropping the fraction; a half would be too much for the float just below one.
-fn float_steps(out: &mut Code, start: usize, op: mir::UnaryOp, f: FloatTy) -> Option<()> {
+fn float_steps(out: &mut Code, start: usize, op: mir::UnaryOp, f: FloatTy) -> Option<()>
+    ensures {
+        (names : Names) (operand : W.Code)
+        → start ≤ length out.old
+        → IsCode names (drop start out.old) operand
+        → SameCode names result (take start out.old) out.new
+            (B.float_steps (unary_op_of op) (float_ty_of f) operand)
+    }
+{
     if let mir::UnaryOp::ToWhole(_, mir::Rounding::TiesAway) = op {
         let mut again = out.get(start..)?.to_vec();
         out.push(Instr::Const(Value::FloatOf(f, just_below_half(f))));
@@ -220,7 +291,9 @@ fn float_steps(out: &mut Code, start: usize, op: mir::UnaryOp, f: FloatTy) -> Op
 
 /// The operations on one float that have an instruction. `simple` compiles the last two for a `float`, so they come
 /// here for a `maybe_nan`.
-fn float_unary_op(op: mir::UnaryOp) -> Option<FloatUnaryOp> {
+fn float_unary_op(op: mir::UnaryOp) -> Option<FloatUnaryOp>
+    ensures { option_map float_unary_of result ≡ B.float_unary_op (unary_op_of op) }
+{
     match op {
         mir::UnaryOp::Sqrt(_) => Some(FloatUnaryOp::Sqrt),
         mir::UnaryOp::ToWhole(_, way) => float_whole(way),
@@ -231,7 +304,13 @@ fn float_unary_op(op: mir::UnaryOp) -> Option<FloatUnaryOp> {
 }
 
 /// With both operands on the stack. It leaves a word.
-fn float_operation(out: &mut Code, op: mir::BinaryOp, f: FloatTy) -> Option<()> {
+fn float_operation(out: &mut Code, op: mir::BinaryOp, f: FloatTy) -> Option<()>
+    ensures {
+        (names : Names)
+        → SameCode names result out.old out.new
+            (B.float_operation (binary_op_of op) (float_ty_of f))
+    }
+{
     if let Some(own) = float_arithmetic(op) {
         out.push(Instr::FloatBinary(f, own));
         from_float(out, f);
@@ -242,7 +321,9 @@ fn float_operation(out: &mut Code, op: mir::BinaryOp, f: FloatTy) -> Option<()> 
     Some(())
 }
 
-fn float_change(out: &mut Code, from: FloatTy, to: FloatTy) {
+fn float_change(out: &mut Code, from: FloatTy, to: FloatTy)
+    ensures { (names : Names) → Emits names out.old out.new (B.float_change (float_ty_of from) (float_ty_of to)) }
+{
     match (from, to) {
         (FloatTy::F32, FloatTy::F64) => out.push(Instr::Change(Conversion::Promote)),
         (FloatTy::F64, FloatTy::F32) => out.push(Instr::Change(Conversion::Demote)),
@@ -252,13 +333,17 @@ fn float_change(out: &mut Code, from: FloatTy, to: FloatTy) {
 
 // ---- Casts between numbers, of at most 64 bits
 
-fn sign_of(ty: IntTy) -> Sign {
+fn sign_of(ty: IntTy) -> Sign
+    ensures { emitted.sign_of result ≡ B.sign_of (int_ty_of ty) }
+{
     if ty.is_signed() { Sign::Signed } else { Sign::Unsigned }
 }
 
 /// With an integer's word on the stack, whose bits past the type's own may be anything: they become the
 /// sign's, or zeros. `None` for a type that no word holds.
-fn whole_code(out: &mut Code, ty: IntTy) -> Option<()> {
+fn whole_code(out: &mut Code, ty: IntTy) -> Option<()>
+    ensures { (names : Names) → SameCode names result out.old out.new (B.whole_code (int_ty_of ty)) }
+{
     let w = match ty {
         IntTy::U64 | IntTy::I64 => return Some(()),
         IntTy::U8 | IntTy::I8 => Width::Bits8,
@@ -275,14 +360,27 @@ fn whole_code(out: &mut Code, ty: IntTy) -> Option<()> {
 }
 
 /// The nearest float, with ties to even.
-fn int_to_float(out: &mut Code, ty: IntTy, f: FloatTy) -> Option<()> {
+fn int_to_float(out: &mut Code, ty: IntTy, f: FloatTy) -> Option<()>
+    ensures {
+        (names : Names)
+        → SameCode names result out.old out.new
+            (B.int_to_float (int_ty_of ty) (float_ty_of f))
+    }
+{
     whole_code(out, ty)?;
     out.push(Instr::Change(Conversion::Convert(f, Ty::I64, sign_of(ty))));
     Some(())
 }
 
 /// The smaller or the larger of the float on the stack and the one with these bits.
-fn bounded(out: &mut Code, f: FloatTy, op: FloatBinaryOp, of_f32: u64, of_f64: u64) {
+fn bounded(out: &mut Code, f: FloatTy, op: FloatBinaryOp, of_f32: u64, of_f64: u64)
+    ensures {
+        (names : Names)
+        → Emits names out.old out.new
+            (W.const (W.float_of (float_ty_of f) (bits_for f of_f32 of_f64))
+              ⨾ (W.float_binary (float_ty_of f) (float_binary_of op) ⨾ done))
+    }
+{
     let bits = if let FloatTy::F32 = f { of_f32 } else { of_f64 };
     out.push(Instr::Const(Value::FloatOf(f, bits)));
     out.push(Instr::FloatBinary(f, op));
@@ -290,7 +388,13 @@ fn bounded(out: &mut Code, f: FloatTy, op: FloatBinaryOp, of_f32: u64, of_f64: u
 
 /// Rounds toward zero, stops at the ends of the type's range, and gives 0 for a NaN. A type that is narrower than
 /// 32 bits has its ends set on the float, where a NaN stays one.
-fn float_to_int(out: &mut Code, f: FloatTy, ty: IntTy) -> Option<()> {
+fn float_to_int(out: &mut Code, f: FloatTy, ty: IntTy) -> Option<()>
+    ensures {
+        (names : Names)
+        → SameCode names result out.old out.new
+            (B.float_to_int (float_ty_of f) (int_ty_of ty))
+    }
+{
     let (most, least) = (FloatBinaryOp::Minimum, FloatBinaryOp::Maximum);
     let to = match ty {
         IntTy::U64 | IntTy::I64 => Ty::I64,
@@ -331,7 +435,14 @@ enum Form {
 
 /// The code of a cast between these, one of them a float. Every kind of cast has the same: where MIR's strict
 /// ones need a number that fits, this gives that number.
-fn cast_code(out: &mut Code, from: Form, into: Form) -> Option<()> {
+fn cast_code(out: &mut Code, from: Form, into: Form) -> Option<()>
+    ensures {
+        (names : Names) (old new : AnyType)
+        → IsForm from old
+        → IsForm into new
+        → SameCode names result out.old out.new (B.cast_code old new)
+    }
+{
     match (from, into) {
         (Form::AsAWord(_), Form::AsAWord(_)) => return None,
         (Form::AsAWord(ty), Form::AsAFloat(f)) => int_to_float(out, ty, f)?,
@@ -342,13 +453,15 @@ fn cast_code(out: &mut Code, from: Form, into: Form) -> Option<()> {
 }
 
 /// The modulus that widens a system call's operand of this type with zeros, or 0 if it needs none.
-fn call_modulus(ty: MirTy) -> Option<u64> {
+fn call_modulus(ty: MirTy) -> Option<u64>
+    ensures { option_map modulus_of result ≡ B.call_modulus (scalar (ty_of ty)) }
+{
     match ty {
         MirTy::Bool | MirTy::Int(IntTy::U8 | IntTy::I8) => Some(1 << 8),
         MirTy::Int(IntTy::U16 | IntTy::I16) => Some(1 << 16),
         MirTy::Int(IntTy::U32 | IntTy::I32) => Some(1 << 32),
         MirTy::Int(IntTy::U64 | IntTy::I64) => Some(0),
-        MirTy::RawPointer | MirTy::NonNull => Some(0),
+        MirTy::Usize | MirTy::Isize | MirTy::RawPointer | MirTy::NonNull => Some(0),
         _ => None,
     }
 }
@@ -364,7 +477,9 @@ struct Pair {
     opposite: bool,
 }
 
-fn comparison(op: Binary) -> Option<Comparison> {
+fn comparison(op: Binary) -> Option<Comparison>
+    ensures { option_map comparison_of result ≡ B.comparison (binary_of op) }
+{
     match op {
         Binary::IsEqual => Some(Comparison::Eq),
         Binary::IsBelow => Some(Comparison::Lt(Sign::Unsigned)),
@@ -392,14 +507,18 @@ fn compared_in(command: &Command) -> Option<(u64, bool, Binary, &Word, &Word)> {
     }
 }
 
-fn reads_home(depth: u64, word: &Word) -> bool {
+fn reads_home(depth: u64, word: &Word) -> bool
+    ensures { (m : Meaning) → result ≡ B.reads_home depth (word_of m word.now) }
+{
     match word {
         Word::Load(Width::Bits8, address) => matches!(&**address, Word::Below(other) if *other == depth),
         _ => false,
     }
 }
 
-fn store_flag(depth: u64, flag: u64) -> Command {
+fn store_flag(depth: u64, flag: u64) -> Command
+    ensures { (m : Meaning) → command_of m result ≡ B.store_flag depth flag }
+{
     Command::Store(Width::Bits8, Word::Below(depth), Word::Number(flag))
 }
 
@@ -423,7 +542,12 @@ fn is_access(statement: &Statement<'_>) -> bool {
 
 // ---- Words that a call passes, with every home in the frame
 
-fn passed_code(out: &mut Code, it: Passed) {
+fn passed_code(out: &mut Code, it: Passed)
+    ensures {
+        (names : Names) (frame : AnyFrame) (limit : ℕ)
+        → Emits names out.old out.new (B.passed_code frame limit (passed_of it))
+    }
+{
     match it {
         Passed::WordAt(depth) => {
             below_code(out, depth);
@@ -442,7 +566,12 @@ fn passed_to(out: &mut Code, depth: u64, it: Passed) {
     out.push(store_word(Width::Bits64));
 }
 
-pub fn keep(out: &mut Code, temporary: u64, home: Home) {
+pub fn keep(out: &mut Code, temporary: u64, home: Home)
+    ensures {
+        (m : Meaning) (names : Names) (frame : AnyFrame) (limit : ℕ)
+        → Emits names out.old out.new (B.keep frame limit temporary (home_of m home))
+    }
+{
     if home.size == 0 {
         out.push(Instr::Drop);
         return;
@@ -455,7 +584,12 @@ pub fn keep(out: &mut Code, temporary: u64, home: Home) {
 }
 
 /// The address that a call passes for its result.
-fn place_code(out: &mut Code, home: Home) {
+fn place_code(out: &mut Code, home: Home)
+    ensures {
+        (m : Meaning) (names : Names) (frame : AnyFrame) (limit : ℕ)
+        → Emits names out.old out.new (B.place_code frame limit (home_of m home))
+    }
+{
     if fits_two_words(home.size) {
         number_code(out, 0);
     } else {
@@ -464,7 +598,12 @@ fn place_code(out: &mut Code, home: Home) {
 }
 
 /// Where a call's two words go once it is back.
-fn keep_words(out: &mut Code, temporary: u64, home: Home) {
+fn keep_words(out: &mut Code, temporary: u64, home: Home)
+    ensures {
+        (m : Meaning) (names : Names) (frame : AnyFrame) (limit : ℕ)
+        → Emits names out.old out.new (B.keep_words frame limit temporary (home_of m home))
+    }
+{
     if fits_two_words(home.size) {
         keep(out, temporary, second_half(home));
         keep(out, temporary, first_half(home));
