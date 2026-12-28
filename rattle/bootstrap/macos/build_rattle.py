@@ -106,11 +106,16 @@ def compile_graph(
     jobs: int = 8,
     skip_existing: bool = False,
     target: str = "arm64-macos",
+    code: tuple[str, ...] = ("mir",),
+    code_by_crate: dict[str, tuple[str, ...]] | None = None,
 ) -> list[str]:
-    """Compile interface, codegen-interface, and mir for `target_crate` and all its deps."""
+    """Compile interface, codegen-interface, and mir for `target_crate` and all its deps.
+
+    `code` is the step in place of mir, with its options. `code_by_crate` may override it for individual crates.
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
-    crates = gs.all_crates(target_crate)
-    dep_map = {c: gs.deps_of(c) for c in crates}
+    crates = gs.all_crates(target_crate, target)
+    dep_map = {c: gs.deps_of(c, target) for c in crates}
     root_map = {c: str(gs.crate_root(c)) for c in crates}
 
     # Build interfaces in topological waves (so every crate's deps finish before it starts)
@@ -119,7 +124,7 @@ def compile_graph(
     t0 = time.monotonic()
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex:
-        mir_futures: dict[str, concurrent.futures.Future] = {}
+        code_futures: dict[str, concurrent.futures.Future] = {}
 
         def do_iface(c: str) -> str:
             cname = crate_name(c)
@@ -138,12 +143,13 @@ def compile_graph(
             )
             return c
 
-        def do_mir(c: str) -> str:
+        def do_code(c: str) -> str:
             cname = crate_name(c)
-            mir_file = out_dir / f"{cname}.mir"
-            if skip_existing and mir_file.exists():
+            selected = code_by_crate.get(c, code) if code_by_crate else code
+            output = out_dir / f"{cname}.{selected[0]}"
+            if skip_existing and output.exists():
                 return c
-            run_step(compiler, out_dir, c, "mir", [root_map[c]], dep_map[c], target)
+            run_step(compiler, out_dir, c, selected[0], [*selected[1:], root_map[c]], dep_map[c], target)
             return c
 
         wave = 0
@@ -160,18 +166,18 @@ def compile_graph(
             for fut in concurrent.futures.as_completed(iface_futs):
                 c = fut.result()
                 done_iface.add(c)
-                # As soon as interfaces are ready, kick off MIR generation in background!
-                mir_futures[c] = ex.submit(do_mir, c)
+                # As soon as interfaces are ready, compile the code in the background.
+                code_futures[c] = ex.submit(do_code, c)
             remaining = [c for c in remaining if c not in done_iface]
 
-        # Wait for all MIR jobs
-        mir_done = 0
-        for fut in concurrent.futures.as_completed(mir_futures.values()):
+        # Wait for all code jobs
+        code_done = 0
+        for fut in concurrent.futures.as_completed(code_futures.values()):
             fut.result()
-            mir_done += 1
-            if mir_done % 25 == 0 or mir_done == len(crates):
+            code_done += 1
+            if code_done % 25 == 0 or code_done == len(crates):
                 dt = time.monotonic() - t0
-                print(f"[build] mir: {mir_done}/{len(crates)} ({dt:.1f}s)", flush=True)
+                print(f"[build] {code[0]}: {code_done}/{len(crates)} ({dt:.1f}s)", flush=True)
 
     return crates
 
@@ -194,7 +200,7 @@ def facade_env() -> dict[str, str]:
 
 
 def build_facade_dylib(shims_file: Path, out_dylib: Path) -> None:
-    """Build native Apple Silicon `libantt_facade.dylib` exporting all `rattle_shim_*` symbols."""
+    """Build native macOS `libantt_facade.dylib` exporting all `rattle_shim_*` symbols."""
     ws = REPO_DIR / "build" / "macos-facade-dylib"
     facade_pkg = ws / "facade-pkg"
     ws.mkdir(parents=True, exist_ok=True)
@@ -266,7 +272,7 @@ package.antt-appendvec.debug-assertions = true
     )
 
     (ws / "lib.rs").write_text(
-        """//! Native macOS Apple Silicon dynamic library exporting `antt-facade` + `rattle_shim_*`.
+        """//! Native macOS dynamic library exporting `antt-facade` + `rattle_shim_*`.
 
 pub extern crate antt_facade;
 
@@ -277,7 +283,7 @@ pub mod shims;
     )
 
     target_dir = REPO_DIR / "build" / "cargo-macos-facade"
-    print(f"[facade] building native Apple Silicon libantt_facade.dylib...", flush=True)
+    print("[facade] building native macOS libantt_facade.dylib...", flush=True)
     cmd = [
         "cargo",
         "build",

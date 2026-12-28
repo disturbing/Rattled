@@ -151,7 +151,7 @@ fn build_listed<'a>(
             // This compiles the built crates too, so the size of the source doesn't tell its work.
             pool.grow(most_threads, started);
             pool.set_brief(false);
-            if arguments.is_windows {
+            if matches!(arguments.target, Target::X86_64Windows | Target::X86_64Macos) {
                 // What `whole` writes is an ELF file, and only the linker writes the other.
                 let crates = std::mem::replace(&mut build.bodies, Vec::new());
                 let object = bodies::object_of_program(arguments, crates, pool)?;

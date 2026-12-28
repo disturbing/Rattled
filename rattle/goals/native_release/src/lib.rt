@@ -9,4 +9,3 @@
 //! only, and Intel Mac builds stay `--unproved`. The verified x86-64 Linux output must stay byte-identical.
 
 pub mod intel_archive;
-pub mod intel_host;

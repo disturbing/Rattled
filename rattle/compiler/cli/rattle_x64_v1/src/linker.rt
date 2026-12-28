@@ -5,7 +5,7 @@
 
 use crate::entry;
 use base::ItemId;
-use cli::arguments::Arguments;
+use cli::arguments::{Arguments, Target};
 use cli::stored::{self, Input};
 use cli::{disk, messages, steps};
 use hosted::{Boundary, Image};
@@ -23,7 +23,7 @@ pub fn use_version_3() {
 
 #[unconfined]
 pub fn link_inputs(arguments: &Arguments<'_>, inputs: Vec<Input>, pool: &Pool) -> Result<(), String> {
-    if IS_VERSION_3.load(Ordering::Relaxed) || arguments.is_windows {
+    if IS_VERSION_3.load(Ordering::Relaxed) || !matches!(arguments.target, Target::X86_64Linux) {
         return steps::link_inputs(arguments, inputs, pool);
     }
     if let Some(path) = arguments.image {
