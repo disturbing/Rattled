@@ -5,6 +5,9 @@
 -- and those that are compiled.
 
 from Prim.Native.Nat use ℕ
+from Rattle.backend.specs.Passed use
+    AreSteps, IsStep, has_folded, has_hollowed, has_pruned, has_pruned_from, has_rewritten, has_turned, has_vacated, no_step,
+    then_steps
 from Rattle.codegen.specs.Crate use Crate
 from Rattle.codegen.specs.Internal.Index use Every
 from Rattle.codegen.specs.Program use code_of, program_of
@@ -99,3 +102,17 @@ mod _ (limits : CompilationConfig) (main : ℕ) where
     same_rest = Joining.same_rest Joining.nothing are_rewrites applies;
     passes = Joining.passes Joining.nothing are_rewrites applies;
   })
+
+  step_passes : {old new : List Crate} → IsStep limits main old new → OnePass old new
+  step_passes (has_pruned it) = prune_passes it
+  step_passes (has_pruned_from _ it) = prune_from_passes it
+  step_passes (has_hollowed _ it) = hollow_passes it
+  step_passes (has_vacated _ it) = vacate_passes it
+  step_passes (has_folded it) = fold_passes it
+  step_passes (has_turned it) = recur_passes it
+  step_passes (has_rewritten _ are_rewrites applies) = rewrite_passes are_rewrites applies
+
+  -- What `optimized_mir` ensures.
+  pub steps_pass : {old new : List Crate} → AreSteps limits main old new → Passes old new
+  steps_pass (no_step _) = as_written _
+  steps_pass (then_steps first rest) = passed (step_passes first) (steps_pass rest)

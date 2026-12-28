@@ -5,6 +5,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod Root {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.backend.crate.needs {𝓁} as goal
 from Rattle.backend.specs.Lemmas.Linking use needs_no_copies
+from Rattle.backend.specs.Lemmas.Stepping use after_steps
 from Rattle.beside.specs.Lemmas use builds_alone
 
 pub build-returns-then-is_empty : goal.build-returns-then-is_empty-goal
@@ -21,3 +22,8 @@ over_library-returns known =
     implements.builds _ (record {
       each = λ foreign holds is_tame. needs_no_copies _ (built.each foreign holds is_tame);
     })
+
+pub optimized_mir-returns : goal.optimized_mir-returns-goal
+optimized_mir-returns known =
+    after_steps (rw known.in_ok-units.is at known.run-units.ensures.steps)
+      (rw (known.in_ok-made.is, known.as_slice.ensures.value) at known.mir_alone-made.ensures.value)

@@ -4,7 +4,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Answers {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.wasm32_input.crate.needs {𝓁} as goal
-from Rattle.wasm32_input.specs.Lemmas.Passes use and_then, hollow_passes, prune_passes, vacate_passes
+from Rattle.wasm32_input.specs.Lemmas.Passes use and_then, hollow_passes, prune_passes, steps_pass, vacate_passes
 from Rattle.wasm_theory.specs.Backend.Proof.PlatformOptimized use as_written, passed
 
 pub without_methods-returns-else-hollow : goal.without_methods-returns-else-hollow-goal
@@ -31,3 +31,7 @@ pruned-returns known =
     let hollowed = rw known.in_ok-hollowed.is at known.without_methods-hollowed.ensures.value in
     let vacated = rw known.in_ok-vacated.is at known.without_statics-vacated.ensures.value in
     passed (prune_passes _ _ kept) (and_then hollowed vacated)
+
+pub units-returns-in-Some : goal.units-returns-in-Some-goal
+units-returns-in-Some known =
+    steps_pass _ _ (rw (known.in_ok-optimized_mir.is, known.in-Some.is) at known.optimized_mir.ensures.value)

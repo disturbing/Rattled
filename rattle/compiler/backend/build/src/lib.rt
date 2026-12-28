@@ -23,6 +23,8 @@ mod units;
 
 ghost { from Rattle.backend.specs.Build use Builds };
 ghost { from Rattle.backend.specs.Internal use BuildsFrom };
+ghost { from Rattle.backend.specs.Passed use AreSteps };
+ghost { from RattleLemmas.Options use IfSome };
 ghost { from RattleLemmas.Results use IfOk };
 
 use base::ItemId;
@@ -126,27 +128,23 @@ where
 /// Run the target-independent part of O3 for a generator which consumes MIR.
 /// Keep indirect calls on the generic ABI: the ARM64 generator does its own
 /// monomorphization and does not use the x86 runtime's descriptor copies.
+/// Atomic operations stay as they are, whatever `config` says.
 pub fn optimized_mir<level l>(
     program: Program<'_>,
-    mut config: Config,
+    config: Config,
     pool: &Pool,
 ) -> Result<Option<Vec<Unit>>, BuildError>
 where
     l >= 1,
     logic l
+    ensures { IfOk result λ it. IfSome it (AreSteps program.limits program.main program.crates.now) }
 {
     let units = passes::run(config.passes(), program, pool)?;
-    let Some(optimizer) = config.optimizer_mut() else {
+    let Some(optimizer) = config.optimizer() else {
         return Ok(None);
     };
-    optimizer.budget.specializes_pointers = false;
-    let optimized = optimize::run(
-        units, Some(optimizer), program, &profile::Profile::none(), &Outgrown::none(), pool,
-    )?;
-    match optimized.units {
-        Units::Changed(kept) => Ok(Some(kept)),
-        Units::Given(_) => Ok(None),
-    }
+    let made = optimize::mir_alone(units.as_slice(), optimizer, program, pool)?;
+    Ok(Some(made))
 }
 
 fn run_stages<level l>(

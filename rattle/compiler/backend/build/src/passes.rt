@@ -4,6 +4,7 @@
 //! The passes that take a whole program to one that stands for it, in any order.
 
 ghost { from Rattle.backend.specs.Internal use StandsBeside };
+ghost { from Rattle.backend.specs.Passed use AreSteps };
 ghost { from RattleLemmas.Results use IfOk };
 
 use crate::Program;
@@ -37,6 +38,7 @@ where
     l >= 1,
     logic l
     ensures { IfOk result (StandsBeside program.limits program.crates.now program.main) }
+    ensures steps { IfOk result (AreSteps program.limits program.main program.crates.now) }
 {
     let mut units = Units::Given(program.crates);
     for pass in passes {
@@ -55,6 +57,7 @@ where
     l >= 1,
     logic l
     ensures { IfOk result (StandsBeside program.limits units program.main) }
+    ensures steps { IfOk result (AreSteps program.limits program.main units) }
 {
     match pass {
         Pass::Prune => prune(units, program, pool),
@@ -73,6 +76,7 @@ where
     l >= 1,
     logic l
     ensures { IfOk result (StandsBeside program.limits units program.main) }
+    ensures steps { IfOk result (AreSteps program.limits program.main units) }
 {
     match pruning::prune(units.as_slice(), program.main, pool) {
         Ok(kept) => Ok(Units::Changed(kept)),
@@ -89,6 +93,7 @@ where
     l >= 1,
     logic l
     ensures { IfOk result (StandsBeside program.limits units program.main) }
+    ensures steps { IfOk result (AreSteps program.limits program.main units) }
 {
     let Some(hollowed) = pruning::hollow(units.as_slice(), program.main, &[], pool) else {
         return Ok(units);
@@ -102,6 +107,7 @@ where
     l >= 1,
     logic l
     ensures { StandsBeside program.limits units program.main result }
+    ensures steps { AreSteps program.limits program.main units result }
 {
     Units::Changed(fold_loads_before(units.as_slice(), marked_inline(program.hints), pool))
 }
@@ -115,6 +121,7 @@ where
     l >= 1,
     logic l
     ensures { IfOk result (StandsBeside program.limits units program.main) }
+    ensures steps { IfOk result (AreSteps program.limits program.main units) }
 {
     let named = named_by(program.assembly);
     let Some(vacated) = pruning::vacate(

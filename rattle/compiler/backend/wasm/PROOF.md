@@ -65,7 +65,7 @@ AnTT function gives, or `None` where that gives `none`.
 - [ ] 10. `lib.rt`: the theorem above. Its second half is done: `goals/wasm32/specs/Claim.antt` proves that the claim
       follows from it. What that leaves to trust is under "What the claim says of a file".
 - [ ] 11. `input` and `build/wasm.rt`: that what is pruned and optimized before stands for the program (`ArePassed`).
-      Without `-O3` that is proved (`pruned` in `input/src/lib.rt`). `input/src/again.rt` has to give what `pruning` gives.
+      `units` in `input/src/lib.rt` ensures it. `input/src/again.rt` has to give what `pruning` gives.
 - [ ] 12. `verdict --target wasm32`, which writes a module only with the theorem. Then `--unproved` isn't needed.
 
 What `mini` is the same as has a proof only about x86-64's use of it. That is no matter: only equality is asked here.
