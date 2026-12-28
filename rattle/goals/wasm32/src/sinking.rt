@@ -3,6 +3,7 @@
 
 //! Builds the value of a panic only in the branch that reads it. Goes into `sinking.rt` of `compiler/backend/wasm/codegen`. Uses no
 //! other part. Step 9 of `PROOF.md`.
+//! Scope: rattle/compiler/backend/wasm/codegen/src/sinking.rt, rattle/compiler/backend/wasm/codegen/specs/Sinking.antt, rattle/compiler/backend/wasm/codegen/proofs/Sinking.antt, rattle/compiler/backend/wasm/codegen/proofs/Answers/Sinking.antt
 
 ghost { from Rattle.mir.specs.Items use function_of };
 ghost { from Rattle.mir.types use item-Entry as Entry };

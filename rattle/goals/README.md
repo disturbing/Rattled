@@ -30,7 +30,7 @@ The [128 commits since `4b0cc8e3f`](https://github.com/disturbing/Rattled/compar
 - `claim` brings the AnTT backend theorem into scope. `input` must connect the program before and after optimization to that claim.
 - `verdict` needs `file`, `input` and `claim`. It must emit a module only under the specified host and fuel assumptions.
 
-**A maintainer decision blocks `file`.** When `layout` cannot describe a type, for example one with more than 65,536 parts, the two backends can emit different bytes. The draft asks whether to refuse the entire affected function. The answer also affects `commands`, `bodies` and `data`.
+**Where `layout` gives up, the whole function is refused.** When it cannot describe a type, for example one with more than 65,536 parts, the two backends could emit different bytes. A maintainer has decided that such a function becomes a stub, which `file` allows. `commands`, `bodies` and `data` build on that.
 
 Library modules, reuse between builds and threads are outside this proposal. [Draft #151](https://github.com/disturbing/Rattled/pull/151) separately tracks keeping proofs cached across optimizer changes.
 
@@ -98,6 +98,8 @@ git ls-tree -d --name-only origin/main rattle/goals/
 git for-each-ref 'refs/remotes/origin/claim.*' --format='%(refname:lstrip=3) %(committerdate:iso) %(contents:subject)'
 gh pr list -R disturbing/Rattled --limit 100
 ```
+
+[SETTINGS](SETTINGS) says how a program reads these goals: their order, how a contract is proved, and the marks behind a module in lib.rt. A part marked `// a person` is not for a program that works by itself. Its test passes already and can't tell whether the work is done, or it needs a special machine or a person's review.
 
 Follow [the goal skill](../../skills/goals/SKILL.md) for leases, numbered reclaims, releases and closing parts. Only a successful claim push assigns work. For a new goal, open a separate draft and acknowledge its [contract guard](../tools/contract-guard/README.md) report. Changes to `unproved` require trusted-base review. Wait for approval and landing before claiming a new part.
 

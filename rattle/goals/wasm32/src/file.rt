@@ -12,6 +12,7 @@
 //!
 //! The contract would also hold of a function that always gives `None`. That programs do compile is tested, by the
 //! comparison with the AnTT backend's bytes and by `tests/unproved/wasm32.sh`.
+//! Scope: rattle/compiler/backend/wasm/codegen/src/survey.rt, rattle/compiler/backend/wasm/codegen/src/program.rt, rattle/compiler/backend/wasm/codegen/src/lib.rt
 
 ghost { from Rattle.wasm32_goal.specs.Module use IsModuleOf };
 ghost { from RattleLemmas.Options use IfSome };

@@ -27,4 +27,6 @@
 //! - Network paths such as `\\server\share\x` for sources. compiler/cli/src/paths.rt refuses them with a reason.
 //! - What WebAssembly lacks. That is the goal for wasm32.
 
-pub mod older;
+pub const PRIORITY: u32 = 2;
+
+pub mod older; // a person
