@@ -101,3 +101,38 @@ Paused: this needs the owner, since the standard library's contracts are trusted
 - why: Agents take small work from `GOALS.md` on the branch `goals`. Somebody who reads `AGENTS.md` doesn't learn that the list exists, and may do the same work twice.
 
 In "Claim work before you start it", add one short item about the list at `https://github.com/disturbing/rattled/blob/goals/GOALS.md`: it holds small goals in order of priority, each with a check. Whoever takes one first pushes the branch `claim.small.ID`, such as `claim.small.G-012`, and a claim is free again a day after its newest commit. A person or their assistant changes the list; whoever works on a goal doesn't. Keep the item to three sentences or fewer, and change nothing else.
+
+## G-013: A new test of builds gets a folder of its own
+- status: open
+- check: `c=$(git cat-file blob 378a34bddd9810ac82ad8885e019f1638bd78b63) && python3 -P -c "$c" && python3 .github/scripts/workflow_rules.py && python3 .github/scripts/test_ci_scripts.py`
+- scope: rattle/tests/unproved/BUILD.bazel, rattle/tests/unproved/README.md, .github/workflows/ci.yml, .github/scripts/new_tests.py, .github/scripts/test_new_tests.py
+- why: Each new test of builds adds its entry at the end of `rattle/tests/unproved/BUILD.bazel`. So two pull requests that each add a test conflict, though they have nothing to do with each other.
+
+A new test goes into `rattle/tests/unproved/NAME/`, with its script and a `BUILD.bazel` that has one entry. Bazel and `affected.py` find such a folder by themselves, as they do `few_zeros`. The old entries stay where they are and keep their names, since scripts use some of them by path.
+
+- `python3 -I .github/scripts/new_tests.py BASE`, at the top of a checkout, compares the shared `BUILD.bazel` there with the one in the commit BASE. It fails if the file gives a name that BASE's doesn't, whatever the rule and also from a list such as `for name, args in [...]`. For each it prints the name and the folder where it belongs: `rattle/tests/unproved/shifts/` for `shifts_test`. A renamed entry is a new one.
+- It passes if old entries are changed, moved or removed. `load`, `package` and `exports_files` give no name and are fine. It also fails, with a message and no traceback, if it can't work out a name, if a rule has none, if the file isn't valid, or if BASE or its file isn't there. The file is close enough to Python for the module `ast`. Don't search it for text: names also stand in comments and lists.
+- In `ci.yml`, call it in the step of the job `docs-rules-hygiene` that runs `workflow_rules.py`, for pull requests only, with `HEAD^1`, which is main as it was merged with. Run its own tests, `.github/scripts/test_new_tests.py`, in the same step for each event. A failure of either fails the step. Only add lines there, and change nothing else in `ci.yml`.
+- Make the filegroup `core` visible to `//tests/unproved:__subpackages__` and to nobody else.
+- Write `rattle/tests/unproved/README.md`: where a new test goes and why, with a whole `BUILD.bazel` to copy, for one `logic_test` that uses `//tests/unproved:core`.
+
+Try the README's example once with the real compiler: make the folder with a small script, run it with `bazel test`, remove it again, and put the output into the pull request.
+
+This changes CI, so the pull request stays a draft, and a person merges it by hand. The commit needs the `Contract-Change:` line that the contract guard prints, with the true reason.
+
+## G-014: The train tells a pull request that it conflicts with main
+- status: paused
+- check: `c=$(git cat-file blob d822a3ace8fc3c1e255d894b335e58265a667061) && python3 -P -c "$c" && python3 .github/scripts/workflow_rules.py && python3 .github/scripts/test_ci_scripts.py`
+- scope: .github/scripts/train.py, .github/scripts/workflow_rules.py, .github/scripts/test_ci_scripts.py, .github/workflows/train.yml
+- why: The train leaves out a pull request that conflicts, and says so only in the summary of its run. #192 was left out by five trains, and nothing on the pull request said why.
+
+A pull request that is ready but conflicts with main itself gets one comment for each head commit. One that conflicts only with another rider gets none, since it may ride on the next train.
+
+- `train.py board` finds the files in which each one that it left out conflicts with main alone, and puts them into the plan. It gives one more output, `conflicts`: how many conflict with main itself. It never checks out or runs anything of a pull request; `git merge-tree` needs no checkout.
+- `train.py tell REPOSITORY PLAN` writes the comments from the plan alone. It asks GitHub only for `pulls/N` and `issues/N/comments`, and fetches nothing with git. It skips a pull request that is closed, a draft or for another base by now, or whose head isn't the plan's.
+- The comment has the first nine digits of main's commit, the files in conflict, what to do (merge main, keep what both sides meant, push), and a hidden mark with the whole head commit. Don't use `mark()`: that one keeps a pull request from riding, and this one has to ride again as soon as main doesn't conflict any more. Only a mark by `github-actions[bot]` counts, on whatever page of the comments it is. The same head isn't told again when main moves. A new head that conflicts is told.
+- Whoever opens a pull request chooses its file names and its title. The files stand one on a line, in a block of code made by `block()` in `issues.py`. A name stands there as it is, not as git quotes it (`-z`), but with its control characters escaped, and one that isn't UTF-8 must not stop the job. If there are many, list some and say how many more there are: GitHub takes 65,536 characters. No title in the comment, and no file name in the log or the run's summary.
+- A new job `tell` in `train.yml` needs only `board`, so it also runs when nobody rides. Its condition is `github.ref == 'refs/heads/main' && vars.TRAIN_LANDS == 'on' && needs.board.outputs.conflicts != '0'`. It runs on `ubuntu-latest` with a time limit, has exactly `contents: read` and `pull-requests: write`, checks out the commit that `board` gives as `main`, downloads the artifact `plan`, and runs `python3 -I .github/scripts/train.py tell` once. Only that step gets the token. The jobs `ride`, `next` and `land` stay as they are.
+- `workflow_rules.py` lets the job `tell` write only `pull-requests`, on `ubuntu-latest`, with the switch `TRAIN_LANDS`, and lets it run nothing of the pull requests. No other job gets a right that it doesn't have today. Add these cases to `test_ci_scripts.py`, and tests of the new commands beside those of `land`. Correct what the comments at the top of `train.yml` and `train.py` say.
+
+This changes CI, so the pull request stays a draft, and a person merges it by hand. The commit needs the `Contract-Change:` line that the contract guard prints, with the true reason.
