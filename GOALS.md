@@ -71,7 +71,7 @@ Do it for integers of 32 and 64 bits, and keep the result right for narrower one
 Take the mark off before `format::format` and put it back after, so the crate's spec stays as it is. The new test formats a file with a mark and the same file without one: the results differ only by the mark, and a second run changes nothing. Correct the known limit in the README. Files with a `#!` line aren't part of this.
 
 ## G-009: ARM64 keeps values in registers in functions with a large frame
-- status: open
+- status: done
 - check: `(cd rattle && bazel query //tests/unproved:arm64_large_frame_test) && install rattle/build/seed/rattle rattle/build/rattle && (cd rattle && bazel test //compiler/backend/arm64:arm64_macos_test) && .github/scripts/build-from-published.sh && cd rattle && bazel test //tests/unproved:arm64_large_frame_test //tests/unproved:arm64_linker_test`
 - scope: rattle/compiler/backend/arm64/**, rattle/tests/unproved/**
 - why: `buf/promote.rt` moves variables into registers only where one instruction reaches their place in the frame. In a large function the others stay in memory, which makes it slow.
@@ -95,7 +95,7 @@ Paused: this needs the owner, since it changes what we say is trusted. The check
 Paused: this needs the owner, since the standard library's contracts are trusted. The new `theorem_test` proves a small caller that learns from the result that neighbors are in order, for a closure that changes nothing. State what holds for other closures, and don't add an axiom or a stronger `requires`.
 
 ## G-012: AGENTS.md says that small work is listed in GOALS.md
-- status: open
+- status: done
 - check: `grep -qF 'goals/GOALS.md' AGENTS.md && grep -qF 'claim.small.' AGENTS.md`
 - scope: AGENTS.md
 - why: Agents take small work from `GOALS.md` on the branch `goals`. Somebody who reads `AGENTS.md` doesn't learn that the list exists, and may do the same work twice.
