@@ -1,22 +1,33 @@
-# Everything, on main: the compiler from the pinned seed to its fixed point, every test and every proof.
+# On main: publishes each new compiler, and fills the shared Bazel cache. By hand: every test and every proof.
+#
+#   a landing   builds the compiler from the pinned seed to its fixed point, if its sources changed, and publishes it.
+#               Then job light runs the small suite and the tests and proofs of what landed (affected.py --main), and puts
+#               the results into the shared cache
+#   by hand     builds and publishes the same way, and then runs every test and proof instead (`everything`, which is on
+#               unless you switch it off)
+#
+# So a landing is not fully checked. A release is: release-check.yml takes the answer of a run by hand at its commit, or
+# else runs everything itself. To make one, start this by hand first, and then the release workflows with its commit. They
+# all take that one answer, and the cache keeps the results.
 #
 # It starts when something lands, and every hour, since GitHub's timers often don't fire and a run may get lost. It does
 # nothing if this commit has passed already, or has failed twice: the same sources give the same result, so a third try
-# waits for a new commit, or for someone who starts it by hand. What a workflow lands with its own token starts nothing.
-# Without a compiler change it takes minutes, as in ci.yml. With one, nothing is in the cache for the new compiler, and
-# it takes about three hours. One run builds a compiler at a time, and one tests. They don't wait for each other: until
-# main's compiler is published, every pull request has to build its own. If several wait to test, the newest does.
+# waits for a new commit, or for someone who starts it by hand. What a workflow lands with its own token starts nothing,
+# so the train starts it, with `everything` off.
+# Without a compiler change everything takes minutes. With one, nothing is in the cache for the new compiler, and it takes
+# about three hours. Of the landings, one builds a compiler at a time and one tests, and if several wait, the newest does.
 #
 # It is the only writer of the two things that pull requests take from main (see ci.yml's header):
-# - the shared Bazel cache, which job check fills as it goes. Bazel stores only what passed.
+# - the shared Bazel cache, which the jobs light and check fill as they go. Bazel stores only what passed.
 # - the published compiler, if its sources differ from every one published before. Its tag is `compiler-` and the start
 #   of the hash of those sources. It is a prerelease from the moment that its last two stages are the same bytes, so
 #   that a pull request can start from it while a test on main fails. It stays a prerelease, so releases/latest, which
-#   install.sh is fetched from, stays what it is. Its notes say what passed with it.
+#   install.sh is fetched from, stays what it is. Its notes say what passed with it, once everything ran.
 #
 # A run is good if nothing failed but what .github/known-failures.json lists (known_failures.py). Main has failures that
 # take long to fix, and a new one has to show beside them. That list may only get shorter.
-# Each new failure gets one issue, with the commits that it came between. Later runs update and close it (issues.py).
+# If everything ran, each new failure gets one issue, with the commits that it came between. The next such run updates and
+# closes it (issues.py).
 #
 # The first run needs no published compiler: build-rattle.sh starts from a seed that it pins by SHA-256. That stays
 # so for every later one, so a bad compiler that got published can't hand itself on.
@@ -30,8 +41,12 @@ on:
     - cron: '23 * * * *'
   workflow_dispatch:
     inputs:
+      everything:
+        description: Run every test and proof, as a release needs. Without it, only what a landing gets
+        type: boolean
+        default: true
       from_antt:
-        description: Also build the compiler from AnTT, with no seed (rattle/bootstrap.sh; hours)
+        description: Run everything, and also build the compiler from AnTT, with no seed (rattle/bootstrap.sh; hours)
         type: boolean
         default: false
 
@@ -56,6 +71,8 @@ jobs:
       attestations: read
     outputs:
       run: ${{ steps.decide.outputs.run }}
+      full: ${{ steps.decide.outputs.full }}
+      since: ${{ steps.since.outputs.since }}
       same: ${{ steps.find.outputs.same }}
       tag: ${{ steps.find.outputs.tag }}
       manifest_sha256: ${{ steps.find.outputs.manifest_sha256 }}
@@ -84,20 +101,25 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          # For the commits since the last check.
+          fetch-depth: 0
 
       - name: Has this commit been judged?
         id: decide
         env:
           GH_TOKEN: ${{ github.token }}
+          EVERYTHING: ${{ inputs.everything || inputs.from_antt }}
         run: |
           set -euo pipefail
           gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?filter=all&per_page=100" \
             --jq '.check_runs[] | select(.app.slug == "github-actions") | "\(.name) \(.conclusion)"' > "$RUNNER_TEMP/checks"
-          passed=$(grep -cx 'full-good success' "$RUNNER_TEMP/checks" || true)
-          failed=$(grep -cxE '(build-compiler|full-check|wasm-check) (failure|timed_out)' "$RUNNER_TEMP/checks" || true)
+          passed=$(grep -cxE '(light-check|full-good) success' "$RUNNER_TEMP/checks" || true)
+          failed=$(grep -cxE '(build-compiler|light-check) (failure|timed_out)' "$RUNNER_TEMP/checks" || true)
           # This run's own jobs of these names don't exist before this one ends.
-          under_way=$(grep -cxE '(build-compiler|publish-compiler|full-check) null' "$RUNNER_TEMP/checks" || true)
-          run=true
+          under_way=$(grep -cxE '(build-compiler|publish-compiler|light-check|full-check) null' "$RUNNER_TEMP/checks" || true)
+          run=true full=false
+          # Only a start by hand can ask for everything. A push and the timer have no inputs.
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$EVERYTHING" = true ]; then full=true; fi
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             echo "Started by hand."
           elif [ "$passed" -gt 0 ]; then
@@ -111,6 +133,26 @@ jobs:
             run=false
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+
+      # A run may be lost, and its place in the queue may go to a newer one, so the last commit is not enough.
+      - name: Since which commit does this check what landed?
+        id: since
+        if: steps.decide.outputs.run == 'true' && steps.decide.outputs.full != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for commit in $(git rev-list --first-parent --max-count=100 HEAD^); do
+            gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$commit/check-runs?filter=all&per_page=100" \
+              --jq '.check_runs[] | select(.app.slug == "github-actions") | "\(.name) \(.conclusion)"' > "$RUNNER_TEMP/checks"
+            if grep -qxE '(light-check|full-good) success' "$RUNNER_TEMP/checks"; then
+              echo "since=$commit" | tee -a "$GITHUB_OUTPUT"
+              exit
+            fi
+          done
+          echo "::error::None of the last 100 commits of main has passed. Start this by hand, with everything."
+          exit 1
 
       - name: Is its compiler published?
         id: find
@@ -132,7 +174,8 @@ jobs:
     needs: decide
     if: github.ref == 'refs/heads/main' && needs.decide.outputs.run == 'true' && needs.decide.outputs.same != 'true'
     concurrency:
-      group: full-build
+      # A landing that waits must not take the place of a release's run.
+      group: full-build${{ needs.decide.outputs.full == 'true' && '-everything' || '' }}
       cancel-in-progress: false
     runs-on: battleship-16core
     # It took 45 minutes.
@@ -322,12 +365,117 @@ jobs:
         if: always()
         run: rm -rf "${RUNNER_TEMP}/d-rattle/${GITHUB_RUN_ID}/${GITHUB_JOB}"
 
+  # After a landing: the small suite, and what the light check of a pull request with these changes would pick. Its
+  # results go into the shared cache, so that the next pull requests needn't run the same.
+  light:
+    name: light-check
+    needs: [decide, build, publish]
+    # The two others are skipped if the compiler is published already.
+    if: >-
+      github.ref == 'refs/heads/main' && !cancelled() && needs.decide.outputs.run == 'true' && needs.decide.outputs.full != 'true' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    concurrency:
+      group: light-check
+      cancel-in-progress: false
+    runs-on: battleship-16core
+    # As for bazel-test in ci.yml.
+    timeout-minutes: 300
+    # It has the secret, and GitHub gives it only to runs on main.
+    environment: main-cache
+    steps:
+      - name: Isolate AnTT and Bazel caches
+        run: |
+          set -euo pipefail
+          test -n "${RUNNER_TEMP}"
+          JOB_CACHE_ROOT="${RUNNER_TEMP}/d-rattle/${GITHUB_RUN_ID}/${GITHUB_JOB}"
+          mkdir -p \
+            "${JOB_CACHE_ROOT}/antt" \
+            "${JOB_CACHE_ROOT}/xdg" \
+            "${JOB_CACHE_ROOT}/tmp" \
+            "${JOB_CACHE_ROOT}/bazelisk"
+          {
+            echo "ANTT_CACHE_DIR=${JOB_CACHE_ROOT}/antt"
+            echo "XDG_CACHE_HOME=${JOB_CACHE_ROOT}/xdg"
+            echo "TEST_TMPDIR=${JOB_CACHE_ROOT}/tmp"
+            echo "BAZELISK_HOME=${JOB_CACHE_ROOT}/bazelisk"
+            # The same path in every run, in case a tool writes it into an output that the shared cache gets.
+            echo "BAZEL_OUTPUT_USER_ROOT=${RUNNER_TEMP}/d-rattle/bazel"
+          } >> "$GITHUB_ENV"
+          echo "Isolated caches under ${JOB_CACHE_ROOT}"
+
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          # For the commits since the last check.
+          fetch-depth: 0
+
+      - name: Use the shared Bazel cache, and add to it
+        env:
+          BATTLESHIP_BAZEL_CACHE: ${{ vars.BATTLESHIP_BAZEL_CACHE }}
+          BATTLESHIP_BAZEL_CACHE_WRITER: ${{ secrets.BATTLESHIP_BAZEL_CACHE_WRITER }}
+        run: .github/scripts/bazel-cache.sh write
+
+      - name: Take the published compiler, as a pull request does
+        env:
+          TAG: ${{ needs.publish.outputs.tag || needs.decide.outputs.tag }}
+          SHA256: ${{ needs.publish.outputs.manifest_sha256 || needs.decide.outputs.manifest_sha256 }}
+        run: |
+          set -euo pipefail
+          python3 -I .github/scripts/toolchain.py fetch "$GITHUB_REPOSITORY" "$TAG" "$SHA256" rattle/build/seed
+          install rattle/build/seed/rattle rattle/build/rattle
+          # bootstrap.sh runs this too, and it reads specs/, which don't count as the compiler's sources.
+          (cd rattle && bootstrap/mounts/generate.sh)
+
+      - name: Pick the tests
+        env:
+          SINCE: ${{ needs.decide.outputs.since }}
+        run: |
+          set -euo pipefail
+          python3 -I .github/scripts/affected.py --main "$RUNNER_TEMP/main.query" "$SINCE" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # train.py reads this step's name.
+      - name: What landed, and the small suite
+        run: |
+          .github/scripts/run-light.sh "What landed" "$RUNNER_TEMP/main.query" "${RUNNER_TEMP}/d-rattle/${GITHUB_RUN_ID}/${GITHUB_JOB}/light" \
+            --execution_log_compact_file="$RUNNER_TEMP/light.actions.zst"
+
+      - name: Collect what failed tests and actions printed
+        if: ${{ !cancelled() }}
+        run: |
+          job="${RUNNER_TEMP}/d-rattle/${GITHUB_RUN_ID}/${GITHUB_JOB}"
+          [ -f "${job}/light/events.json" ] || exit 0
+          python3 -I .github/scripts/keep-failures.py "${job}/light/events.json" "${job}/failures"
+          cp "${job}/light/report.json" "${job}/light/profile.gz" "${job}/failures" || true
+          # For public-cache.yml, as run-full.sh does. Only this line: another has the cache's password.
+          cp "$RUNNER_TEMP/light.actions.zst" "${job}/failures" || true
+          grep --only-matching --max-count=1 'host=[0-9a-f]*$' rattle/user.bazelrc > "${job}/failures/host"
+
+      - name: Keep it for a week
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failures-light
+          path: ${{ runner.temp }}/d-rattle/${{ github.run_id }}/${{ github.job }}/failures
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+
+      - name: Discard job caches
+        if: always()
+        # Bazel leaves its outputs read-only.
+        run: |
+          rm -f rattle/user.bazelrc
+          chmod -R u+w "${RUNNER_TEMP}/d-rattle" || true
+          rm -rf "${RUNNER_TEMP}/d-rattle"
+
+  # Only by hand.
   check:
     name: full-check
     needs: [decide, build, publish]
     # The two others are skipped if the compiler is published already.
     if: >-
-      github.ref == 'refs/heads/main' && !cancelled() && needs.decide.outputs.run == 'true' &&
+      github.ref == 'refs/heads/main' && !cancelled() && needs.decide.outputs.run == 'true' && needs.decide.outputs.full == 'true' &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     concurrency:
       group: full-check
@@ -421,7 +569,7 @@ jobs:
     name: wasm-check
     needs: [decide, build, publish]
     if: >-
-      github.ref == 'refs/heads/main' && !cancelled() && needs.decide.outputs.run == 'true' &&
+      github.ref == 'refs/heads/main' && !cancelled() && needs.decide.outputs.run == 'true' && needs.decide.outputs.full == 'true' &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -484,7 +632,7 @@ jobs:
         if: always()
         run: rm -rf "${RUNNER_TEMP}/d-rattle/${GITHUB_RUN_ID}/${GITHUB_JOB}"
 
-  # What the next run, the train and a release read: was main good at this commit?
+  # What the next run, the train and a release read: did every test and proof pass at this commit? A landing's run skips it.
   good:
     name: full-good
     needs: [check, wasm]
@@ -531,9 +679,10 @@ jobs:
   report:
     name: report-failures
     needs: [decide, build, publish, check, wasm]
+    # Only if everything ran, since it closes the issue of what no longer fails.
     # If a newer commit took this run's place in the queue, a job of it is cancelled, and that says nothing about main.
     if: >-
-      github.ref == 'refs/heads/main' && !cancelled() && needs.decide.outputs.run == 'true' &&
+      github.ref == 'refs/heads/main' && !cancelled() && needs.decide.outputs.run == 'true' && needs.decide.outputs.full == 'true' &&
       !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     timeout-minutes: 15

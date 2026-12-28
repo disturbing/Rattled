@@ -1,4 +1,4 @@
-# d-rattle CI for a pull request. full.yml runs everything on main, every hour that main has changed.
+# d-rattle CI for a pull request. Every test and proof runs only for a release (full.yml).
 #
 # Lightweight jobs (docs/rules/workflow hygiene, YAML parse, Windows
 # filenames) run on GitHub-hosted ubuntu-latest so public fork PRs and
@@ -20,11 +20,11 @@
 # - with the published compiler, if nothing that a compiler is built from has changed
 #   (toolchain.py).
 # - or else with the changed one, which this builds once (build-from-published.sh).
-# The rest waits for full.yml. So a pull request can pass here and still fail on main.
+# The rest waits for a release. So a pull request can pass here and still fail there.
 #
 # It once asked for every test and proof if the compiler was the published one, since the
-# shared cache has what main has run. But after each change of the compiler, main takes two
-# hours to fill it, and until then a small pull request ran all that main was running.
+# shared cache has what main has run. But main runs little after a change of the compiler, so
+# a small pull request would run nearly all of it itself.
 #
 # The check to require before merging is `ci`. It fails unless every other job passed, or
 # was rightly skipped: a skipped check would read as passed.
@@ -37,7 +37,7 @@
 # - actions/checkout persist-credentials: false
 # - Bazel's results are shared between runs, through a store on Battleship's own network.
 #   Main writes and pull requests only read:
-#   - Only job check of full.yml has the store's credential. It comes from the environment
+#   - Only the jobs light and check of full.yml have the store's credential. It comes from the environment
 #     main-cache, which GitHub gives to runs on main alone. Nobody can write without it, and
 #     bazel-cache.sh stops a job that finds otherwise.
 #   - No job here takes that secret or that environment (workflow_rules.py), and Bazel runs
@@ -671,14 +671,14 @@ jobs:
         if: needs.published-compiler.outputs.same == 'true'
         run: |
           install rattle/build/seed/rattle rattle/build/rattle
-          echo "The compiler is unchanged. This is the light check. full.yml runs every test and proof on main." >> "$GITHUB_STEP_SUMMARY"
+          echo "The compiler is unchanged. This is the light check. Every test and proof runs for a release." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build this tree's compiler with it
         id: own
         if: needs.published-compiler.outputs.same != 'true'
         run: |
           .github/scripts/build-from-published.sh
-          echo "The compiler changes. This is the light check. full.yml runs every test and proof on main." >> "$GITHUB_STEP_SUMMARY"
+          echo "The compiler changes. This is the light check. Every test and proof runs for a release." >> "$GITHUB_STEP_SUMMARY"
 
       # A compiler that was itself miscompiled wrote such code, while x86-64 programs were right. This runs none of it.
       # The condition is there until the script is.
