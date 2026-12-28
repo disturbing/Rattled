@@ -62,17 +62,47 @@ AnTT function gives, or `None` where that gives `none`.
       `bodies/uses.rt` and `bodies/choices.rt` pick the homes, and need nothing but step 0.
 - [ ] 8. `mini/data.rt`, `loading.rt`, `table.rt`, `survey.rt`, `program.rt`: the same data and the same module.
 - [ ] 9. `resume.rt`, `sinking.rt`, `checks.rt`: the same MIR.
-- [ ] 10. `lib.rt`: the theorem above.
+- [ ] 10. `lib.rt`: the theorem above. Its second half is done: `goals/wasm32/specs/Claim.antt` proves that the claim
+      follows from it. What that leaves to trust is under "What the claim says of a file".
 - [ ] 11. `input` and `build/wasm.rt`: that what is pruned and optimized before stands for the program (`ArePassed`).
       `input/src/again.rt` has to give what `pruning` gives.
 - [ ] 12. `verdict --target wasm32`, which writes a module only with the theorem. Then `--unproved` isn't needed.
 
 What `mini` is the same as has a proof only about x86-64's use of it. That is no matter: only equality is asked here.
 
-The contracts of steps 2 to 10 name AnTT's functions in the crate `wasm_theory` (`theory/`). It has `backend` but its
-proofs, `RattleMini`, and the runtime's routines as data. `theory/share.sh` writes these modules from by77er's files,
-and changes only the names of modules. Bazel runs it; for other tools, run it by hand first. `codegen/proofs/Shared.antt`
+The contracts of steps 2 to 10 name AnTT's functions in the crate `wasm_theory` (`theory/`). It has `backend` and its
+proof, what they use of `compiler`, `RattleMini` and `RattleMiniProof`, and the runtime's routines as data.
+`theory/share.sh` writes these modules from the libraries' files, and changes only the names of modules. Bazel runs it; for other tools, run it by hand first. `codegen/proofs/Shared.antt`
 shows that these definitions and the encoder's contracts meet.
+
+## What the claim says of a file
+
+`IsModuleOf` in `goals/wasm32/specs/Module.antt` says what a file of `codegen` is. `Claim.antt` there proves what follows,
+and nothing proves yet that `compile` gives such a file:
+
+| Rewrites | The claim is verified of | Theorem of by77er's |
+|---|---|---|
+| none | the crates that the source lists | `module_meets_claim` |
+| `Sinking` | crates that the passes made those of (`ArePassed`) | `module_meets_claim_sunk` |
+| `SinkingAndChecks`, for `-O3` | the same | `module_meets_claim_checked` |
+
+Each is about `made`, a module as a syntax tree, and the file is `encoded_as true made`. Rattle's proof tools check
+by77er's proofs again, as the specs of `wasm_theory`. What stays trusted is in the README under "What is trusted":
+
+- **The host keeps `HostContract`.** It is a premise. Nothing proves it of a host in `portable/`.
+- **The engine, the model and the encoding.** That an engine that reads the file runs `made` as `Wasm.Interpreter` says.
+- **The definitions that the statement names:** `WasmKeeps`, `WasmKeepsSoFar` and `HostContract`, and what they stand on.
+  They are by77er's, and nothing checks that they say what a reader takes them to say.
+
+These are premises that a build has to prove, and nothing does yet:
+
+- **`IsVerified`** of the crates, for x86-64, the source's limits and Linux's table of calls.
+- **`Lists`**: the source has all items of those crates, in their order.
+- **`ArePassed`**, for the second and third row. That is step 11.
+- **`IsModuleOf`** of the file: steps 4 to 10.
+
+The claim is the one for no arguments and no environment. That a run ends isn't promised. Of a run that runs out of fuel,
+the first row only says that MIR may have run so far. The other two say that what it did so far keeps the claim too.
 
 ## Where the algorithm differs, though the result should not
 

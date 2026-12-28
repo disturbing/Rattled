@@ -3,7 +3,7 @@
 
 # For compiler/backend/wasm/theory.
 filegroup(
-    name = "definitions",
-    srcs = glob(["src/*.antt"], exclude = ["src/Proof.antt"]),
+    name = "modules",
+    srcs = glob(["src/**/*.antt"]),
     visibility = ["//compiler/backend/wasm/theory:__pkg__"],
 )

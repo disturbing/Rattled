@@ -5,9 +5,11 @@
 # share.sh OUT FILE...: writes a module of OUT for each FILE of these libraries, with the names that modules have in
 # the crate `wasm_theory`. It changes nothing else.
 #
-#   bootstrap/backend/src/              RattleMini     OUT/Mini
-#   compiler/backend/wasm/backend/src/  WasmBackend    OUT/Backend, without its proofs
-#   compiler/backend/runtime/specs/     RattleListing  OUT/Listing, with bootstrap/mounts/listing/
+#   bootstrap/backend/src/               RattleMini       OUT/Mini
+#   bootstrap/proof/src/                 RattleMiniProof  OUT/MiniProof
+#   compiler/backend/wasm/backend/src/   WasmBackend      OUT/Backend
+#   compiler/backend/wasm/compiler/src/  WasmCompiler     OUT/Compiler
+#   compiler/backend/runtime/specs/      RattleListing    OUT/Listing, with bootstrap/mounts/listing/
 #
 # share.sh, alone, writes them all in this folder's specs/, for tools that don't read Bazel's outputs. Git ignores them.
 # Bazel runs it from share.bzl. It has to work with GNU's sed and with macOS's.
@@ -15,12 +17,12 @@ set -euo pipefail
 
 if [[ $# == 0 ]]; then
     cd "$(dirname "$0")"
-    rm -rf specs/{Mini,Backend,Listing}{,.antt}
+    rm -rf specs/{Mini,MiniProof,Backend,Compiler,Listing}{,.antt}
     rattle=../../../..
     files=()
     while read -r it; do files+=("$it"); done < <(
-        find $rattle/bootstrap/backend/src $rattle/compiler/backend/wasm/backend/src -name '*.antt' \
-            -not -path '*/wasm/backend/src/Proof*' | sort)
+        find $rattle/bootstrap/backend/src $rattle/bootstrap/proof/src $rattle/compiler/backend/wasm/backend/src \
+            $rattle/compiler/backend/wasm/compiler/src -name '*.antt' | sort)
     for it in Inputs Launch Routines Vdso; do files+=("$rattle/compiler/backend/runtime/specs/$it.antt"); done
     exec bash share.sh specs "${files[@]}" $rattle/bootstrap/mounts/listing/Listing.antt
 fi
@@ -32,6 +34,8 @@ for file; do
     listing=()
     case $file in
     *bootstrap/backend/src/*) to=Mini/${file##*bootstrap/backend/src/} ;;
+    *bootstrap/proof/src/*) to=MiniProof/${file##*bootstrap/proof/src/} ;;
+    *wasm/compiler/src/*) to=Compiler/${file##*wasm/compiler/src/} ;;
     *wasm/backend/src/*) to=Backend/${file##*wasm/backend/src/} ;;
     *runtime/specs/* | *mounts/listing/*)
         to=Listing/${file##*/}
@@ -46,8 +50,9 @@ for file; do
     mkdir -p "$(dirname "$out/$to")"
     sed -E ${listing[@]+"${listing[@]}"} \
         -e 's/(^|[^A-Za-z0-9_.])RattleMini\./\1Rattle.wasm_theory.specs.Mini./g' \
+        -e 's/(^|[^A-Za-z0-9_.])RattleMiniProof\./\1Rattle.wasm_theory.specs.MiniProof./g' \
+        -e 's/(^|[^A-Za-z0-9_.])WasmCompiler\./\1Rattle.wasm_theory.specs.Compiler./g' \
         -e 's/(^|[^A-Za-z0-9_.])WasmBackend\./\1Rattle.wasm_theory.specs.Backend./g' \
-        -e 's/(^|[^A-Za-z0-9_.])RattleListing\./\1Rattle.wasm_theory.specs.Listing./g' \
-        -e '/^pub mod Proof$/d' "$file" > "$out/$to"
+        -e 's/(^|[^A-Za-z0-9_.])RattleListing\./\1Rattle.wasm_theory.specs.Listing./g' "$file" > "$out/$to"
 done
 [[ ${#listed[@]} == 0 ]] || printf 'pub mod %s\n' "${listed[@]}" | LC_ALL=C sort > "$out/Listing.antt"

@@ -8,8 +8,9 @@ load(":share.bzl", "shared_specs")
 # The bootstrap would take a label on a line of its own for a dependency.
 shared_specs(
     name = "shared",
-    srcs = ["//bootstrap/backend:definitions", "//bootstrap/mounts:listing"] +
-           ["//compiler/backend/runtime:listing", "//compiler/backend/wasm/backend:definitions"],
+    srcs = ["//bootstrap/backend:definitions", "//bootstrap/mounts:listing", "//bootstrap/proof:modules"] +
+           ["//compiler/backend/runtime:listing", "//compiler/backend/wasm/backend:modules"] +
+           ["//compiler/backend/wasm/compiler:modules"],
 )
 
 rattle_library(
@@ -22,8 +23,12 @@ rattle_library(
         "//compiler/backend/codegen/baseline/refinement:x64_refinement",
         "//compiler/backend/link",
         "//compiler/backend/object",
+        "//compiler/backend/refinement/linux",
+        "//compiler/backend/refinement/x86:x86_processor",
         "//compiler/backend/runtime",
+        "//compiler/backend/runtime/theory:runtime_theory",
         "//compiler/backend/x86/assembler",
+        "//compiler/backend/x86/assembler/theory:assembler_theory",
         "//compiler/base",
         "//compiler/limits",
         "//library/std",

@@ -1,8 +1,11 @@
 -- Copyright 2026 d-rattle contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- share.sh writes these three from the libraries `RattleMini`, `WasmBackend` and `RattleListing`.
+-- share.sh writes these five from the libraries `RattleMini`, `RattleMiniProof`, `WasmBackend`, `WasmCompiler` and
+-- `RattleListing`.
 
 pub mod Backend
+pub mod Compiler
 pub mod Listing
 pub mod Mini
+pub mod MiniProof

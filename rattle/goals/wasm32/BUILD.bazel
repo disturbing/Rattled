@@ -11,7 +11,6 @@ rattle_library(
     unproved = [
         "bodies",
         "checks",
-        "claim",
         "commands",
         "data",
         "file",

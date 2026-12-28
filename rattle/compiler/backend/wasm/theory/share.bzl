@@ -1,10 +1,17 @@
 # Copyright 2026 d-rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The AnTT backend's definitions as a crate's specs, so that git has them once. share.sh says what it writes."""
+"""The AnTT backend and its proof as a crate's specs, so that git has them once. share.sh says what it writes."""
+
+_LIBRARIES = {
+    "bootstrap/backend/src/": "Mini",
+    "bootstrap/proof/src/": "MiniProof",
+    "compiler/backend/wasm/backend/src/": "Backend",
+    "compiler/backend/wasm/compiler/src/": "Compiler",
+}
 
 def _output(path):
-    for folder, to in [("bootstrap/backend/src/", "Mini"), ("compiler/backend/wasm/backend/src/", "Backend")]:
+    for folder, to in _LIBRARIES.items():
         if folder in path:
             rest = path.split(folder)[1]
             return "specs/%s.antt" % to if rest == "Lib.antt" else "specs/%s/%s" % (to, rest)
