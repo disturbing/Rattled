@@ -11,6 +11,7 @@
 //!
 //! A trial has done this without `-O3`, in 45 lines on top of 228 shared modules, on a branch that isn't to be merged.
 //! What it trusts then has to be in `PROOF.md`.
+//! Scope: rattle/compiler/backend/wasm/theory/**
 #[total]
 pub fn tested() {
     todo!("//compiler/backend/wasm/theory:wasm_theory_test")

@@ -11,10 +11,11 @@
 //! `simple context plan places statement ≡ some (command_of m it)`. Each command names only items that the function has
 //! noted (`CommandNoted`), and each `Spread` in it fits (`SpreadsFit`), as `command_code`'s contract asks.
 //!
-//! What `None` means where `layout` gives up is open: see `lib.rt`.
+//! Where `layout` gives up, the whole function is refused: see `lib.rt`.
 //!
 //! **Work on it has begun,** by the author of the steps before it: a flag for when `layout` gives up, and the first
 //! specs. The branch is `work/wasm32-mini-proof`. Nothing on it is checked yet.
+//! Scope: rattle/compiler/backend/wasm/codegen/src/mini/program.rt, rattle/compiler/backend/wasm/codegen/src/mini/operands.rt, rattle/compiler/backend/wasm/codegen/src/mini/objects.rt, rattle/compiler/backend/wasm/codegen/src/mini/scalars.rt, rattle/compiler/backend/wasm/codegen/src/mini/simple.rt
 #[total]
 pub fn tested() {
     todo!("//compiler/backend/wasm/codegen:wasm32_test")

@@ -88,6 +88,7 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 - **`#[total]` is needed.** Without it a function may panic, and `todo!()` would keep any contract.
 - **What no contract can say,** such as "this crate has no open goals", speed or CI, is a module with one function `pub fn tested()`. Its `todo!` names the test that shows it, such as `todo!("//compiler/backend/arm64:arm64_macos_test")`. Call such a part tested, never proved.
+- **For programs that take goals by themselves,** each open part has one line `//! Scope: PATH, PATH`, where its work happens. In lib.rt, `pub const PRIORITY: u32 = N;` gives the goal its place, and an empty line stands between two modules, so that two finished parts merge. [SETTINGS](../../rattle/goals/SETTINGS) explains the marks behind a module. A `tested` part that has no mark `// a person` names its test as a whole command between backticks, and it has to fail before the work.
 - Cut along crates, so that two parts can be proved in any order. Code and its proof stay in one part.
 - Open a **draft** pull request with nothing else in it. A person approves the goal. Don't claim or begin before it is on main.
 

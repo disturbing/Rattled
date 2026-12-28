@@ -11,6 +11,7 @@
 //!
 //! The test doesn't exist yet and comes with the part: a proved program gets a module without `--unproved`, and one with
 //! an open goal, a function without code or `--wasm-library` doesn't.
+//! Scope: rattle/compiler/cli/rattle/**, rattle/compiler/proving/prover/**, rattle/tests/unproved/wasm32_verdict.sh
 #[total]
 pub fn tested() {
     todo!("//tests/unproved:wasm32_verdict_test")

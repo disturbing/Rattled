@@ -12,6 +12,7 @@
 //!
 //! `pruning` and the optimizer have contracts of their own, but `optimized_mir` in `compiler/backend/build` has none.
 //! Whether those contracts give `ArePassed` as they are hasn't been tried.
+//! Scope: rattle/compiler/backend/wasm/input/**
 #[total]
 pub fn tested() {
     todo!("//compiler/backend/wasm/input:wasm32_input_test")
