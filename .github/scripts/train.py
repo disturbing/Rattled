@@ -14,8 +14,8 @@ are tried with just those targets, until one pull request is left that breaks wh
 and the rest is tested again. So one that breaks only together with another leaves too, and is told which came before.
 
 A group that passes makes the next one bigger, and one that doesn't halves it. The last train's number is in the name of
-its job `next`, so this needs no store. If the last full run of main has a new failure, only pull requests with the label
-`fixes-main` ride.
+its job `next`, so this needs no store. If the last check of main has a new failure, only pull requests with the label
+`fixes-main` ride. That is the light check after a landing, or a full one that a person started, whichever began last.
 
 A pull request needs no label to ride. A reviewer's OK is needed only if its title has a verdict that asks for one, if it
 touches the trusted base (both in AI_REVIEWER_RULES.md), or if a commit of it acknowledges what the contract guard found:
@@ -43,6 +43,8 @@ REVIEWED, FIXES = "reviewed", "fixes-main"
 RULES = HERE.parent / "AI_REVIEWER_RULES.md"
 FIRST, LEAST, MOST = 4, 1, 16
 LIST = ".github/known-failures.json"
+# Where full.yml says whether main is good: a job once everything ran, and a step of job light after a landing.
+VERDICTS = ("full-good", "What landed, and the small suite")
 # What affected.py writes if a change can reach every test.
 EVERYTHING = "everything"
 # With less time left than this, it starts no other trial: one of a whole group, or one of a few targets.
@@ -450,23 +452,28 @@ def last_window(repository, run=gh):
 
 
 def is_main_good(repository, run=gh):
-    """Whether the last full run that got to its tests was good. With none yet, there is no news of a failure."""
+    """Whether the last run of full.yml that got to its tests was good. With none yet, there is no news of a failure.
+
+    After a landing that is a step, since job light also fails if it never got there. Of a full run, it is a job.
+    """
     for jobs in ended(repository, "full.yml", 20, run):
-        ends = lines(jobs, "--jq", ".jobs[] | select(.name == \"full-good\") | .conclusion | @json", run=run)
-        if ends and ends[0] in ("success", "failure"):
-            return ends[0] == "success"
+        ends = lines(jobs, "--jq", ".jobs[] | [.name, .conclusion], (.steps[]? | [.name, .conclusion])", run=run)
+        ends = [end for name, end in ends if name in VERDICTS and end in ("success", "failure")]
+        if ends:
+            return "failure" not in ends
     return True
 
 
 def land(repository, plan, result, run_address, run=gh, root=None):
-    """Merges what passed, starts the full run of it, and tells who had to leave."""
+    """Merges what passed, starts full.yml for it, and tells who had to leave."""
     done = []
     try:
         merge(repository, plan, result, done, run, root)
     finally:
         # A push with the workflow's own token starts nothing, so this has to, also if only some of them landed.
         if done:
-            run("--method", "POST", f"repos/{repository}/actions/workflows/full.yml/dispatches", body={"ref": "main"})
+            run("--method", "POST", f"repos/{repository}/actions/workflows/full.yml/dispatches",
+                body={"ref": "main", "inputs": {"everything": "false"}})
     riding = {it["number"]: it for it in plan["riders"]}
     for left in result["left"]:
         if left["number"] in riding:
@@ -503,7 +510,7 @@ def merge(repository, plan, result, done, run, root):
             done.append(rider["number"])
         landed = json.loads(run(f"repos/{repository}/git/commits/{at}"))["tree"]["sha"]
         if landed != tree:
-            raise Stop(f"main has the tree {landed[:9]} now, and {tree[:9]} passed. The full run shows whether it is good")
+            raise Stop(f"main has the tree {landed[:9]} now, and {tree[:9]} passed. The check that this starts shows whether it is good")
 
 
 # ---- The commands

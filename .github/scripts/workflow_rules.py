@@ -8,6 +8,8 @@ job of it has the rights for both.
 A pull request can edit this file too. What holds against that is outside the repository: the environment main-cache
 gives its secret only to a run on main, the store refuses to write without it, and `toolchain.py find` takes only a
 compiler that full.yml attested on main. This keeps a mistake from landing.
+
+It also checks that each release workflow needs release-check.yml, which passes only if every test and proof did.
 """
 
 import json
@@ -19,6 +21,9 @@ WRITER = "BATTLESHIP_BAZEL_CACHE_WRITER"
 ENVIRONMENT = "main-cache"
 FULL = "full.yml"
 PUBLIC = "public-cache.yml"
+CHECK = "release-check.yml"
+# The jobs of full.yml that fill the shared cache: after a landing, and once a person asked for everything.
+FILL = ("light", "check")
 TRAIN, LANDS = "train.yml", "vars.TRAIN_LANDS == 'on'"
 ON_MAIN = "github.ref == 'refs/heads/main'"
 # `publish` makes the prerelease and attests it. `record` only writes into its notes what passed with it.
@@ -86,6 +91,35 @@ def others(name, workflow):
             yield f"job {job_id} must not use the environment {ENVIRONMENT}, which has the cache's secret"
         if name == "ci.yml" and writes(job.get("permissions")):
             yield f"job {job_id} must not have a right to write"
+        if name != TRAIN and {"contents", "everything"} & set(writes(job.get("permissions"))):
+            yield f"job {job_id} must not have the right to publish a release, which a person does"
+    if "release" in name and name != CHECK:
+        yield from tested(workflow["jobs"])
+
+
+def needed(jobs, job_id):
+    """All jobs that this one waits for."""
+    needs = jobs[job_id].get("needs") or []
+    found = {needs} if isinstance(needs, str) else set(needs)
+    return found.union(*(needed(jobs, it) for it in found))
+
+
+def tested(jobs):
+    """A release workflow does nothing until every test and proof has passed at its commit."""
+    job = jobs.get("tested") or {}
+    # release-windows.yml may take the answer of a run of release-check.yml, and then its job prepare asks GitHub for it.
+    if job.get("uses") != f"./.github/workflows/{CHECK}" or job.get("with") != {"commit": "${{ inputs.commit }}"} or job.get(
+            "if", "inputs.release_check == ''") != "inputs.release_check == ''":
+        yield f"must have a job tested that calls {CHECK} with the release's commit"
+    for job_id in jobs:
+        condition = str(jobs[job_id].get("if"))
+        if job_id != "tested" and "tested" not in needed(jobs, job_id):
+            yield f"job {job_id} must need job tested"
+        # Such a function takes away that all jobs before it have to pass.
+        if re.search(r"(always|cancelled|failure)\(\)", condition) and not re.search(r"&& \(?needs\.[\w-]+\.result == 'success'", condition):
+            yield f"job {job_id} must not run after a failure"
+        if "||" in condition and "may-be-published" not in json.dumps(jobs[job_id].get("steps")):
+            yield f"job {job_id} must not go around job tested"
 
 
 def steps_of_full(job_id, job, *, other_runs=False):
@@ -112,8 +146,10 @@ def full(name, workflow):
             yield f"job {job_id} must need {ON_MAIN}"
         takes_secret = "secrets." in json.dumps(job) or environment(job) is not None
         granted = writes(job.get("permissions"))
-        if takes_secret and (job_id != "check" or environment(job) != ENVIRONMENT):
-            yield f"job {job_id} must not take a secret. Only job check may, from the environment {ENVIRONMENT}"
+        if takes_secret and (job_id not in FILL or environment(job) != ENVIRONMENT):
+            yield f"job {job_id} must not take a secret. Only the jobs {' and '.join(FILL)} may, from the environment {ENVIRONMENT}"
+        if takes_secret and any({"ref", "repository"} & set(it.get("with") or {}) for it in job.get("steps") or []):
+            yield f"job {job_id} must check out nothing but the commit of main that it runs for, since it can write to the cache"
         if not granted.items() <= MAY_WRITE.get(job_id, {}).items():
             yield f"job {job_id} must not have a right to write that MAY_WRITE doesn't give it"
         if granted and job.get("runs-on") != "ubuntu-latest":

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keeps one issue for each failure of full.yml on main: opens it, updates it, and closes it once it passes.
+"""Keeps one issue for each failure of a full run of full.yml on main: opens it, updates it, and closes it once it passes.
 
 issues.py REPOSITORY COMMIT RUN [REPORT..] --live|--dry
 

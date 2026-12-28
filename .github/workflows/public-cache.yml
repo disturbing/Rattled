@@ -1,14 +1,16 @@
-# Once a day: gives the results of the newest good full run on main to everyone, through a public Bazel cache.
+# Once a day: gives the results of main's newest good runs to everyone, through a public Bazel cache.
 #
 # Whoever builds the same sources with the same compiler then takes the proofs that main has checked, and needn't check
 # them again for hours. full.yml fills the shared cache, which only our own machines reach. This copies from there what
-# that run used, with all outputs. What the public cache has already isn't sent again.
+# two of its runs used, with all outputs: the newest that ran everything, for a release, and the newest light check after a
+# landing, which has only the small suite and what landed. What the public cache has already isn't sent again.
 #
 # The public cache is a Worker of Battleship's in front of R2 (packages/public-bazel-cache there). It takes writes only
 # with the token that GitHub signs for this file on main. So nothing here has a password, and this must never run a
 # pull request's code, nor build or test anything (workflow_rules.py).
 #
-# Once a day, since each compiler changes nearly every result: about 20 GB.
+# Once a day, since each compiler changes nearly every result. The first full run was 32 GB. A light check has some 5 to
+# 12 % of its actions.
 
 name: public-cache
 
@@ -60,7 +62,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Find the newest good full run
+      - name: Find the newest good runs
         id: run
         env:
           GH_TOKEN: ${{ github.token }}
@@ -68,25 +70,37 @@ jobs:
           set -euo pipefail
           python3 -I .github/scripts/public-cache.py find "$GITHUB_REPOSITORY" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
 
-      - name: Take the names of its actions
+      - name: Take the names of the full run's actions
+        if: steps.run.outputs.full != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: failures-full
           path: ${{ runner.temp }}/d-rattle/${{ github.run_id }}/${{ github.job }}/full
-          run-id: ${{ steps.run.outputs.run }}
+          run-id: ${{ steps.run.outputs.full }}
+          github-token: ${{ github.token }}
+
+      - name: Take the names of the light run's actions
+        if: steps.run.outputs.light != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: failures-light
+          path: ${{ runner.temp }}/d-rattle/${{ github.run_id }}/${{ github.job }}/light
+          run-id: ${{ steps.run.outputs.light }}
           github-token: ${{ github.token }}
 
       - name: Send what the public cache lacks
+        if: steps.run.outputs.newest != ''
         env:
           BATTLESHIP_BAZEL_CACHE: ${{ vars.BATTLESHIP_BAZEL_CACHE }}
           PUBLIC_BAZEL_CACHE: ${{ vars.PUBLIC_BAZEL_CACHE }}
+          NEWEST: ${{ steps.run.outputs.newest }}
           COMMIT: ${{ steps.run.outputs.commit }}
         run: |
           set -euo pipefail
           cd "${RUNNER_TEMP}/d-rattle/${GITHUB_RUN_ID}/${GITHUB_JOB}"
           script=$GITHUB_WORKSPACE/.github/scripts/public-cache.py
-          python3 -I "$script" actions full/proofs.actions.zst full/tests.actions.zst actions
-          python3 -I "$script" publish actions full/host "$COMMIT" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -I "$script" actions */*.actions.zst actions
+          python3 -I "$script" publish actions "$NEWEST/host" "$COMMIT" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Discard job caches
         if: always()

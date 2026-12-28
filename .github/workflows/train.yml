@@ -4,7 +4,7 @@
 #   ride   puts them together on main and runs what the group reaches, as ci.yml does for one. If it fails, it finds
 #          who breaks it, and tests the rest again
 #   next   has the size of the next train in its name, where the next `board` reads it
-#   land   merges what passed, each as a squash, starts full.yml, and tells who had to leave
+#   land   merges what passed, each as a squash, starts full.yml's light check, and tells who had to leave
 #
 # It is dry until the repository variable TRAIN_LANDS is `on`: then `land` is skipped, and the summary of `ride` says
 # what would land. No label is needed to ride, so a draft is how to say "not yet". Only what asks for a person's
@@ -16,7 +16,7 @@
 # - `land` can write to main. It runs none of their code, on GitHub's own machine, and it takes from `ride` only who
 #   passed and the hash of the tree that passed. It makes that tree again itself, and stops if it differs.
 # - Nothing that `ride` builds or proves goes into the shared cache or a release. Only full.yml writes those.
-#   It runs on what landed within the hour, with every test.
+#   After a landing it publishes the compiler and runs a light check. Every test runs for a release.
 
 name: train
 
