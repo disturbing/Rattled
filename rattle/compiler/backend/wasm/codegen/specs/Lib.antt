@@ -13,6 +13,7 @@ pub mod Joining
 pub mod Noted
 pub mod Placed
 pub mod Pushed
+pub mod Resuming
 pub mod Reversed
 pub mod Runs
 pub mod Same

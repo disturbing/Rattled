@@ -1,0 +1,48 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Resuming ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.mir.specs.Bodies use body_of
+from Rattle.mir.specs.Bounds use statement_count
+from Rattle.wasm32.crate.given use
+    resume-entries-given, resume-push_all-given, resume-seek-given, resume-what_is_left-given
+from Rattle.wasm32.specs.Resuming use after_label, arms_onto, in_whole, sought, steps_left
+use RattleDenotation.Coroutine
+from RattleDenotation.Coroutine use append
+from native.List use length
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub resume-seek {𝓁} : resume-seek-given {𝓁, 0}
+resume-seek = record {
+  steps = λ at. sought at.args.number at.args.walk.old ≡ sought at.args.number at.walk.old;
+  steps-measure = λ at. steps_left at.walk;
+}
+
+-- What is written, inside what still holds it, is all that follows.
+abbrev pub resume-what_is_left {𝓁} : resume-what_is_left-given {𝓁, 0}
+resume-what_is_left = record {
+  holders = λ at.
+      (number : ℕ)
+      → after_label number at.args.walk ≡ in_whole number at.walk.open (some (body_of at.part));
+  holders-measure = λ at. length at.walk.open;
+}
+
+abbrev pub resume-push_all {𝓁} : resume-push_all-given {𝓁, 0}
+resume-push_all = record {
+  loop-statement = λ at.
+      append (body_of at.out.old) (body_of at.statement-iterator)
+      ≡ append (body_of at.args.out.old) (body_of at.args.body);
+  loop-statement-measure = λ at. statement_count (body_of at.statement-iterator);
+}
+
+-- The arms so far, and then those of the labels that are left, are all of them.
+abbrev pub resume-entries {𝓁} : resume-entries-given {𝓁, 0}
+resume-entries = record {
+  labels = λ at.
+      arms_onto at.arms (Coroutine.entries (body_of at.args.body.now) at.left)
+      ≡ Coroutine.entries (body_of at.args.body.now) at.args.label_count;
+  labels-measure = λ at. at.left;
+}

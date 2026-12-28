@@ -16,7 +16,6 @@ rattle_library(
         "data",
         "file",
         "input",
-        "resume",
         "sinking",
         "verdict",
     ],

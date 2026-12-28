@@ -2,6 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 mod proofs {𝓁} where
+pub mod Resuming
 pub mod LebLaws
 pub mod RunLaws
 pub mod Codes

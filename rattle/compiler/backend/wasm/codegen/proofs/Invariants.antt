@@ -3,6 +3,9 @@
 
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
+pub mod Resuming
+pub from Rattle.wasm32.crate.invariants.Resuming use
+    resume-entries, resume-push_all, resume-seek, resume-what_is_left
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.layout.specs.Handles use Meaning
 from Rattle.wasm32.crate.given use

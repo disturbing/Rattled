@@ -300,8 +300,9 @@ needn't give the same.
 - [ ] **`program.rt`**
   - as in `WasmBackend.Program`: `datum_of`, `laid`, `data_bytes`, `main_is_first`, `pieces_of` (whose steps are those of before), `module_of`, `entry`
   - otherwise: `text` (a message); `fmt` (a message); `describe` (a message); `size_of` (`total`); `set_place` (how `numbered` and `laid` add places); `place_of` (`find`); `mode_of` (the stack's end is a constant there)
-- [ ] **`resume.rt`**
-  - otherwise: `from_label` (as in `RattleDenotation.Coroutine`); `what_is_left` (the end of `inside` and `inside_arms` there); `resumed` (as there, with `entries` and `or_abort`)
+- [x] **`resume.rt`**
+  - otherwise: `from_label` (`or_abort` of `from_label` in `RattleDenotation.Coroutine`); `abort` (`or_abort none` there); `entries` (as there, without the last arm); `resumed` (as there); `seek` (the search in `from_label`, with a stack); `enter` (its step in `inside`); `enter_arms` (its step in `inside_arms`); `what_is_left` (what `from_label` gives); `held` (the end of `inside` there); `push_all` (`append` there)
+  - proved: all of it, and that it ends
 - [x] **`selecting.rt`**
   - as in `WasmBackend.Selecting`: `local_type`, `value_in`, `is_divisor`, `never_traps`, `effect`, `effects`, `all_set`, `select_code`, `branch_code`
   - otherwise: `is_worth_it` (`cost`, up to `most_cost`); `type_of` (`Wasm.Step.ty_of`); `on_one` (cases of `effect`); `on_two` (cases of `effect`)
