@@ -9,7 +9,8 @@ use Rattle.core.crate.needs {𝓁} as needs
 from Rattle.core.specs.Lemmas.Text.Str use
     after_first, before_last, between, boundary_in_front, test_cut, test_in, test_out
 from Rattle.core.specs.Lemmas.Text.Utf8 use takes_first
-from native.List use drop, get_elem?, get_elem?-eq-none, length-eq-zero_iff, set, take
+from native.List use
+    drop, drop-set_of_lt, get_elem?, get_elem?-eq-none, length-eq-zero_iff, set, take, take-append-drop
 from std.List use List, [], append-nil, append_assoc, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use some
@@ -77,7 +78,13 @@ char-impl-char-encode_utf8-loop-index-preserved it =
     let copied =
       one_more now.buffer it.encode.result now.index _ _ it.element-bytes.is
         it.element-buffer.is grind in
-    let is_next : it.index.result ≡ suc now.index = grind in (grind, cc only (copied, is_next))
+    let is_next : it.index.result ≡ suc now.index = grind in
+    (grind, cc only (copied, is_next), grind drop-set_of_lt)
+
+pub char-impl-char-encode_utf8-returns-clause-bytes :
+    needs.char-impl-char-encode_utf8-returns-clause-bytes-goal
+char-impl-char-encode_utf8-returns-clause-bytes it =
+    grind (take-append-drop it.len_utf8.result it.loop-index.buffer)
 
 pub str-index-impl-RefStr-a-between-cut_at-2-requires :
     needs.str-index-impl-RefStr-a-between-cut_at-2-requires-goal

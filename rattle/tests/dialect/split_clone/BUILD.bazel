@@ -1,0 +1,18 @@
+# Copyright 2026 d-rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+program_test(
+    name = "split_clone",
+    output = "expected.txt",
+    deps = ["//library/std"],
+)
+
+program_test(
+    name = "clone_paths",
+    srcs = ["paths.rs"],
+    output = "paths.stdout",
+    root = "paths.rs",
+    deps = ["//library/std"],
+)

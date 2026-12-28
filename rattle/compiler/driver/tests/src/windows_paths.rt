@@ -212,16 +212,16 @@ fn an_output_that_windows_takes_for_an_input_is_refused_there() {
         interface(&["o", "--codegen-output", "x/B.rti.rtc", "--codegen-interface", "x\\b.rti.RTC"]),
         interface(&["y/o.rtc", "--codegen-output", "Y\\o.rtc"]),
     ] {
-        let message = Arguments::parse_on(&all, true).err().expect("it is refused");
+        let message = Arguments::parse_on(&all, true, false).err().expect("it is refused");
         assert!(message.contains("overwrite an input") || message.contains("both outputs"), "{message}");
         // Elsewhere these are files of their own.
-        assert!(Arguments::parse_on(&all, false).is_ok(), "{all:?}");
+        assert!(Arguments::parse_on(&all, false, false).is_ok(), "{all:?}");
     }
 
     for links_windows in [false, true] {
-        assert!(Arguments::parse_on(&link("a.o", &["a.o"]), links_windows).is_err());
+        assert!(Arguments::parse_on(&link("a.o", &["a.o"]), links_windows, false).is_err());
         let others = link("x\\a.exe", &["x/a.o", "a.exe.o", "--image", "x/a.dll"]);
-        assert!(Arguments::parse_on(&others, links_windows).is_ok());
+        assert!(Arguments::parse_on(&others, links_windows, false).is_ok());
     }
 }
 

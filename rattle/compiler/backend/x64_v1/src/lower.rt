@@ -7,7 +7,7 @@ use crate::bytes;
 use crate::decode::{self, Flow, Instruction, Newer};
 use crate::replace::replace;
 use crate::routines::Routine;
-use crate::writer::{EVERYTHING, NOTHING, Set, Writer, word};
+use crate::writer::{EVERYTHING, NOTHING, Set, Writer, float, word};
 use assembler::Register::{self, *};
 use assembler::Assembler;
 use base::Name;
@@ -34,11 +34,21 @@ pub(crate) fn raw(asm: &mut Assembler, bytes: &[u8]) {
 
 /// The same objects for any x86-64 processor, and one more with the routines that they call.
 pub fn lower(objects: &[Object], pool: &Pool) -> Result<Vec<Object>, Error> {
+    lower_for(objects, pool, false)
+}
+
+/// As `lower`, with the instructions of the Windows runtime and adapters. The Windows linker must first run
+/// `stack::above_rsp` on the original code and include `routines::STACK_BYTES` in the reserve of every thread.
+pub fn lower_windows(objects: &[Object], pool: &Pool) -> Result<Vec<Object>, Error> {
+    lower_for(objects, pool, true)
+}
+
+fn lower_for(objects: &[Object], pool: &Pool, is_windows: bool) -> Result<Vec<Object>, Error> {
     let mut lowered = Vec::new();
     let mut wanted = Vec::new();
     for object in objects {
         let mut batches = Vec::new();
-        for outcome in pool.map(object.batches(), |batch: &Batch| lower_batch(batch)) {
+        for outcome in pool.map(object.batches(), |batch: &Batch| lower_batch(batch, is_windows)) {
             let (batch, more) = outcome?;
             wanted.extend(more);
             batches.push(batch);
@@ -62,7 +72,7 @@ pub fn lower(objects: &[Object], pool: &Pool) -> Result<Vec<Object>, Error> {
     Ok(lowered)
 }
 
-fn lower_batch(batch: &Batch) -> Result<(Batch, Vec<Routine>), Error> {
+fn lower_batch(batch: &Batch, is_windows: bool) -> Result<(Batch, Vec<Routine>), Error> {
     let (mut definitions, mut wanted, mut is_changed) = (Vec::new(), Vec::new(), false);
     for definition in batch.definitions() {
         let Contents::Code(code) = definition.contents() else {
@@ -76,9 +86,15 @@ fn lower_batch(batch: &Batch) -> Result<(Batch, Vec<Routine>), Error> {
             Symbol::Runtime(Runtime::Compare) => Some(bytes::compare_routine()),
             // These are data, though they lie among the code.
             Symbol::Runtime(Runtime::IgnoreAction) | Symbol::Recipe(_) | Symbol::Descriptors(_) => None,
-            // The runtime's own routines may have a convention of their own.
-            Symbol::Runtime(_) => lower_code(code, name, word(11), &mut wanted)?,
-            _ => lower_code(code, name, NOTHING, &mut wanted)?,
+            symbol => {
+                // Runtime routines can return a value in r11. The thread entry in Spawn and the Win64 shims
+                // also return to Windows with xmm6..xmm15 intact. The usual return already reads xmm6..xmm13.
+                let mut returned = if matches!(symbol, Symbol::Runtime(_)) { word(11) } else { NOTHING };
+                if is_windows && (symbol == Symbol::Runtime(Runtime::Spawn) || definition.declaration().is_foreign()) {
+                    returned |= float(14) | float(15);
+                }
+                lower_code(code, name, returned, is_windows, &mut wanted)?
+            }
         };
         match replaced {
             Some(code) => {
@@ -107,11 +123,19 @@ const NONE: usize = usize::MAX;
 
 /// Reads all of the function's code. Gives `None` if nothing has to change. What returns from it may leave
 /// `returned` to its caller besides the convention's registers.
-fn lower_code(code: &Code, name: &Name, returned: Set, wanted: &mut Vec<Routine>) -> Result<Option<Code>, Error> {
+fn lower_code(
+    code: &Code,
+    name: &Name,
+    returned: Set,
+    is_windows: bool,
+    wanted: &mut Vec<Routine>,
+) -> Result<Option<Code>, Error> {
     let bytes = code.bytes();
     let (mut lines, mut at, mut is_newer) = (Vec::new(), 0usize, false);
     while at < bytes.len() {
-        let Some(it) = bytes.get(at..).and_then(|rest| decode::first(rest)) else {
+        let Some(it) = bytes.get(at..).and_then(|rest| {
+            if is_windows { decode::first_windows(rest) } else { decode::first(rest) }
+        }) else {
             return Err(Error::Unknown(name.clone(), at));
         };
         is_newer |= it.newer.is_some();
