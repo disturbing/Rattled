@@ -103,7 +103,7 @@ Paused: this needs the owner, since the standard library's contracts are trusted
 In "Claim work before you start it", add one short item about the list at `https://github.com/disturbing/rattled/blob/goals/GOALS.md`: it holds small goals in order of priority, each with a check. Whoever takes one first pushes the branch `claim.small.ID`, such as `claim.small.G-012`, and a claim is free again a day after its newest commit. A person or their assistant changes the list; whoever works on a goal doesn't. Keep the item to three sentences or fewer, and change nothing else.
 
 ## G-013: A new test of builds gets a folder of its own
-- status: open
+- status: done
 - check: `c=$(git cat-file blob 378a34bddd9810ac82ad8885e019f1638bd78b63) && python3 -P -c "$c" && python3 .github/scripts/workflow_rules.py && python3 .github/scripts/test_ci_scripts.py`
 - scope: rattle/tests/unproved/BUILD.bazel, rattle/tests/unproved/README.md, .github/workflows/ci.yml, .github/scripts/new_tests.py, .github/scripts/test_new_tests.py
 - why: Each new test of builds adds its entry at the end of `rattle/tests/unproved/BUILD.bazel`. So two pull requests that each add a test conflict, though they have nothing to do with each other.
@@ -121,7 +121,7 @@ Try the README's example once with the real compiler: make the folder with a sma
 This changes CI, so the pull request stays a draft, and a person merges it by hand. The commit needs the `Contract-Change:` line that the contract guard prints, with the true reason.
 
 ## G-014: The train tells a pull request that it conflicts with main
-- status: open
+- status: done
 - check: `c=$(git cat-file blob d822a3ace8fc3c1e255d894b335e58265a667061) && python3 -P -c "$c" && python3 .github/scripts/workflow_rules.py && python3 .github/scripts/test_ci_scripts.py`
 - scope: .github/scripts/train.py, .github/scripts/workflow_rules.py, .github/scripts/test_ci_scripts.py, .github/workflows/train.yml
 - why: The train leaves out a pull request that conflicts, and says so only in the summary of its run. #192 was left out by five trains, and nothing on the pull request said why.
