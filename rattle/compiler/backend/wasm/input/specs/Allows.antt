@@ -12,7 +12,8 @@ from std.List use List, [], ◌∷◌
 abbrev pub allowances : List (String × Allowance)
 allowances = [
   ("", allocations),
-  ("again::impl-Kept::renew", unrestricted),
+  ("again::impl-Kept::prune", unrestricted),
+  ("again::impl-Kept::read_reached", unrestricted),
   ("again::impl-Kept::take", unrestricted),
   ("kept", unrestricted),
   ("pruned", unrestricted),
