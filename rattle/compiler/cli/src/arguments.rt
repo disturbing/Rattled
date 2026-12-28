@@ -198,10 +198,11 @@ mir, bodies, expand, test-list, and object with --baseline or -O3), and of link:
                     takes the place of NAME.rt where both are there. A step that makes or checks
                     a proof refuses it, since nothing models Windows yet. build takes it only in a
                     rattle that runs on Windows, with --unproved and -O3 or --baseline, and says that no
-                    proof covers the program. `link` takes it only through the program `link_windows`
-                    (compiler/cli/link_windows), which writes a PE executable with no theorem. With
-                    an `--image` it is a DLL, whose functions the program calls in C's convention.
-                    The other programs refuse the target. For object -O3 it only makes the
+                    proof covers the program. The Windows compiler for processors without AVX2
+                    needs --baseline for Windows builds. Both compiler variants link for Windows.
+                    On Linux, use `link_windows link` (compiler/cli/link_windows), adding --cpu x86-64
+                    just after link for processors without AVX2. An --image is a DLL whose functions
+                    the program calls in C's convention. For object -O3 this target makes the
                     optimizing generator keep nothing below the stack pointer, since Windows has
                     no red zone; the bodies it reads are those of `bodies --target x86_64-windows`
 
@@ -370,12 +371,12 @@ pub struct Arguments<'a> {
 
 impl<'a> Arguments<'a> {
     pub fn parse(words: &'a [String]) -> Result<Self, String> {
-        Arguments::parse_on(words, host::links_windows())
+        Arguments::parse_on(words, host::links_windows(), host::windows_x64_v1())
     }
 
-    /// `links_windows` is whether the program that parses can write a Windows program, which only a `rattle`
-    /// that runs on Windows can. A test passes it, to take every branch on one machine.
-    pub fn parse_on(words: &'a [String], links_windows: bool) -> Result<Self, String> {
+    /// Only a compiler that runs on Windows can link for Windows. Its older-processor variant can only do so with
+    /// the baseline generator. Tests pass both settings here to take each branch on one machine.
+    pub fn parse_on(words: &'a [String], links_windows: bool, windows_x64_v1: bool) -> Result<Self, String> {
         let mut words = words.iter().enumerate();
         let mut arguments = Arguments {
             step: parse_step(words.next().map_or("", |(_, word)| word.as_str()))?,
@@ -518,6 +519,17 @@ impl<'a> Arguments<'a> {
             return Err(String::from("error: only -O3 takes a `--profile`"));
         }
         check_unproved(arguments.step, allows_unproved)?;
+        if windows_x64_v1 && arguments.is_windows && matches!(arguments.step, Step::Build | Step::Object) {
+            match arguments.level() {
+                Level::Baseline => (),
+                Level::Dev => return Err(String::from(
+                    "error: this compiler needs `--baseline` to make code for Windows processors without AVX2",
+                )),
+                Level::O3 => return Err(String::from(
+                    "error: on Windows this compiler makes code for processors without AVX2, so use `--baseline` instead of `-O3`",
+                )),
+            }
+        }
         if matches!(
             arguments.step,
             Step::Logic | Step::Contracts | Step::Theorem | Step::Typing | Step::Verdict

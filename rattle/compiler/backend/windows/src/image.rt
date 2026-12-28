@@ -45,11 +45,16 @@ fn widen(length: usize) -> u64 {
 pub fn link_pe(
     objects: &[Object],
     imports: &[Dll],
+    is_v1: bool,
     pool: &Pool,
 ) -> Result<Rope, Error> {
     let layout = Layout::new_in(objects, pool)?;
     if reach::is_small(&layout) {
         return write_pe(objects, &layout, imports, pool);
+    }
+    // A stub may destroy `rax` on the way to an instruction's replacement routine, which can need its value.
+    if is_v1 {
+        return Err(Error::TooLarge);
     }
 
     let larger = stubs::added(objects, pool);

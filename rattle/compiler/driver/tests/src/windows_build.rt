@@ -14,7 +14,7 @@ fn words(all: &[&str]) -> Vec<String> {
 /// Whether the command line is for Windows, or the message that refuses it. `links_windows` is whether the program
 /// that parses is one that runs on Windows.
 fn is_windows(all: &[String], links_windows: bool) -> Result<bool, String> {
-    match Arguments::parse_on(all, links_windows) {
+    match Arguments::parse_on(all, links_windows, false) {
         Ok(arguments) => Ok(arguments.is_windows),
         Err(message) => Err(message),
     }
@@ -164,4 +164,59 @@ fn object_refuses_the_windows_target_with_the_other_generator() {
         Err(message) => assert!(message.contains("only with `--baseline` or `-O3`"), "{message}"),
         Ok(_) => panic!("object took the Windows target with no level"),
     }
+}
+
+/// The older compiler changes only what it links for Windows. Each session still uses the baseline generator.
+#[test]
+fn older_windows_takes_the_baseline_but_no_optimized_code() {
+    for mode in ["", "--watch", "--incremental"] {
+        let mut options = vec!["--baseline"];
+        if !mode.is_empty() {
+            options.push(mode);
+        }
+        for explicit in [false, true] {
+            if explicit {
+                options.append(&mut WINDOWS.to_vec());
+            }
+            let all = build_with(&options);
+            let arguments = Arguments::parse_on(&all, true, true).expect(mode);
+            assert!(arguments.is_windows);
+            assert_eq!(arguments.is_incremental, !mode.is_empty());
+            assert_eq!(arguments.watches, mode == "--watch");
+        }
+    }
+    for all in [build_with(&["-O3"]), object_with(&["-O3"])] {
+        let message = Arguments::parse_on(&all, true, true).err().expect("it took -O3");
+        assert!(message.contains("use `--baseline` instead of `-O3`"), "{message}");
+    }
+    let linux = build_with(&["--target", "x86_64-linux", "-O3"]);
+    assert!(!Arguments::parse_on(&linux, true, true).unwrap().is_windows);
+}
+
+#[test]
+fn older_windows_suggests_only_the_supported_generator() {
+    for all in [build_with(&[]), build_with(&WINDOWS), object_with(&WINDOWS)] {
+        let message = Arguments::parse_on(&all, true, true).err().expect("it took a Windows dev build");
+        assert!(message.contains("needs `--baseline`"), "{message}");
+        assert!(!message.contains("-O3"), "{message}");
+    }
+}
+
+#[test]
+fn older_windows_still_requires_unproved() {
+    for step in ["link", "build"] {
+        let mut all = words(&[step, "--crate-name", "app", "--output", "app.exe"]);
+        if step == "build" {
+            all.append(&mut words(&["--baseline", "app=main.rt"]));
+        } else {
+            all.push(String::from("app.object"));
+        }
+        let message = Arguments::parse_on(&all, true, true).err().expect("it took a step without --unproved");
+        assert!(message.contains("needs `--unproved`"), "{message}");
+        all.push(String::from("--unproved"));
+        assert!(Arguments::parse_on(&all, true, true).unwrap().is_windows);
+    }
+    let all = words(&["verdict", "--crate-name", "app", "--output", "app.exe", "--target", "x86_64-windows", "app.theorem"]);
+    let message = Arguments::parse_on(&all, true, true).err().expect("it took a Windows verdict");
+    assert!(message.contains("no model of Windows"), "{message}");
 }

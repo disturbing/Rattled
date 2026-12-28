@@ -11,9 +11,8 @@
 //! code. Rust compiles that for its default processor, which has SSE3 but nothing else of the list below. The check
 //! itself uses only the first x86-64 processors' instructions.
 //!
-//! Every program that is linked for Windows has it, since all have such code. On Linux only the compiler has one
-//! (`bootstrap/image`), since a proved program's start can't change. A program whose newer instructions have all been
-//! replaced must not have this check.
+//! A Windows link for x86-64-v3 includes this check. A link that replaces the newer instructions omits it.
+//! On Linux only the compiler has one (`bootstrap/image`), since a proved program's start can't change.
 //!
 //! No theorem covers this module: this crate is not proved (see `lib.rt`).
 

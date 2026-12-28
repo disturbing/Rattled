@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Reads machine code one instruction at a time. It knows the forms that the baseline generator and the dev generator
-//! write (`assembler::encode` and `codegen/quick/src/encode`). Any other byte is an error, so that nothing slips
-//! through.
+//! write (`assembler::encode` and `codegen/quick/src/encode`). On Windows, `first_windows` also knows the runtime,
+//! adapters and rewritten prologues. Any other byte is an error, so that nothing slips through.
 //!
 //! What it says of an instruction errs to one side: it may read more than it does, but never less, and write less but
 //! never more.
@@ -31,6 +31,8 @@ pub enum Newer {
     ShiftLanes { opcode: u8, way: u8, to: u8, from: u8, count: u8 },
     /// Every lane gets the constant that lies this far before the instruction's end.
     Spread { is_wide: bool, to: u8, back: usize },
+    /// Windows saves and restores the low 128 bits of `xmm6` to `xmm15` in the frame.
+    SavedVector { is_load: bool, index: u8, address: Operand },
 }
 
 /// Where a run goes next.
@@ -142,6 +144,29 @@ pub fn first(code: &[u8]) -> Option<Instruction> {
         return None;
     }
     one_byte(Head { code, at, prefix, rex }, byte)
+}
+
+/// After `windows::stack::above_rsp`. Keep the extra forms out of the Linux reader.
+pub fn first_windows(code: &[u8]) -> Option<Instruction> {
+    match code {
+        // The six-byte nop in the opening that replaced a store below rsp.
+        [0x66, 0x0F, 0x1F, 0x44, 0x00, 0x00, ..] => Some(plain(6, NOTHING, NOTHING)),
+        // `mov rax, gs:[0x10]` in `windows::routines::load_stack_limit`. The offset is absolute.
+        [0x65, 0x48, 0x8B, 0x04, 0x25, 0x10, 0, 0, 0, ..] => Some(plain(9, NOTHING, word(RAX))),
+        // `adapters::vector_move`: vmovups between an xmm register and [rsp + disp32].
+        // VEX.R is inverted. No index, no other source, and never a 256-bit move.
+        [0xC5, 0xF8 | 0x78, 0x10 | 0x11, _, 0x24, ..] if code[3] & 0xC7 == 0x84 => {
+            let index = field(code[3]) | if code[1] == 0x78 { 8 } else { 0 };
+            let address = Operand::new(code.get(3..9)?, 0);
+            if index < 6 || address.is_below_stack() {
+                return None;
+            }
+            let is_load = code[2] == 0x10;
+            let (reads, writes) = if is_load { (NOTHING, float(index)) } else { (float(index), NOTHING) };
+            newer(Newer::SavedVector { is_load, index, address }, 9, reads | word(RSP), writes)
+        }
+        _ => first(code),
+    }
 }
 
 fn four(code: &[u8], at: usize) -> Option<i32> {
