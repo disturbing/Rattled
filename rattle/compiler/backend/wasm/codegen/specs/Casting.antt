@@ -1,0 +1,47 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `bodies.rt` knows of a type when it casts a number to another type, or passes one to a system call.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.mir.specs.Meaning use int_ty_of
+from Rattle.wasm32.specs.Emitted use float_ty_of
+from Rattle.wasm32.types use bodies-Form as Form, syntax-FloatTy as FloatTy
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+from RattleLanguage.Syntax use
+    BinaryOp, add, copy_sign, div, eq, ge, gt, int, le, lt, mul, ne, sub
+from RattleLanguage.Types use Concrete, scalar
+use Wasm.Syntax as W
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub IsForm : Form → Concrete → Type 0
+IsForm (Form.AsAWord ty) own = own ≡ scalar (int (int_ty_of ty))
+IsForm (Form.AsAFloat f) own = B.float_type own ≡ some (float_ty_of f)
+
+-- 0 stands for no modulus.
+abbrev pub modulus_of : ℕ → Option ℕ
+modulus_of zero = none
+modulus_of (suc n) = some (suc n)
+
+abbrev pub bits_for : FloatTy → (of_f32 of_f64 : ℕ) → ℕ
+bits_for FloatTy.F32 of_f32 _ = of_f32
+bits_for FloatTy.F64 _ of_f64 = of_f64
+
+-- The two kinds of operations on two floats.
+abbrev pub arithmetic_in : BinaryOp → Option W.FloatBinaryOp
+arithmetic_in (add _) = some W.plus
+arithmetic_in (sub _) = some W.minus
+arithmetic_in (mul _) = some W.times
+arithmetic_in (div _) = some W.over
+arithmetic_in copy_sign = some W.copysign
+arithmetic_in _ = none
+
+abbrev pub comparison_in : BinaryOp → Option W.FloatComparison
+comparison_in eq = some W.equal
+comparison_in ne = some W.unequal
+comparison_in lt = some W.less
+comparison_in gt = some W.greater
+comparison_in le = some W.at_most
+comparison_in ge = some W.at_least
+comparison_in _ = none
