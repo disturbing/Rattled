@@ -4,7 +4,14 @@
 //! A program, as the front end gives it, and the items that its code names. The counterpart of `RattleMini.Source`,
 //! and of `Layouts`, whose work the `layout` crate does.
 
+ghost { from Rattle.layout.specs.Handles use Meaning, value_of };
+ghost { from Rattle.layout.specs.Interpreting use IsMeaningOf };
+ghost { from Rattle.mir.specs.Meaning use ty_of };
 ghost { from Rattle.wasm32.specs.Placed use number_in };
+ghost { use Rattle.wasm_theory.specs.Mini.Data as D };
+ghost { from RattleLanguage.Types use scalar };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from std.Option use some };
 
 use crate::next_number;
 use crate::mini::frames::Plan;
@@ -66,7 +73,15 @@ pub struct Inside<'c, 'a> {
 }
 
 impl<'a> Program<'a> {
-    pub fn scalar(&self, ty: Concrete) -> Option<Ty> {
+    // `None` says nothing below: `try_view` gives it for a handle from another table too.
+
+    pub fn scalar(&self, ty: Concrete) -> Option<Ty>
+        ensures {
+            (m : Meaning)
+            → IsMeaningOf m self.now.types
+            → IfSome result λ own. value_of m ty ≡ scalar (ty_of own)
+        }
+    {
         match self.types.try_view(ty) {
             Some(View::Scalar(own)) => Some(own),
             _ => None,
@@ -74,7 +89,13 @@ impl<'a> Program<'a> {
     }
 
     /// The type and the number of its elements.
-    pub fn as_elements(&self, ty: Concrete) -> Option<(Concrete, u64)> {
+    pub fn as_elements(&self, ty: Concrete) -> Option<(Concrete, u64)>
+        ensures {
+            (m : Meaning)
+            → IsMeaningOf m self.now.types
+            → IfSome result λ it. D.as_elements (value_of m ty) ≡ some (value_of m it.0, it.1)
+        }
+    {
         match self.types.try_view(ty) {
             Some(View::Array(element, count) | View::Simd(element, count)) => Some((element, count)),
             _ => None,

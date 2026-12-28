@@ -347,7 +347,8 @@ check("-O3", answer["result"] == "ok" and answer["level"] == "o3" and read(f"{fo
 slow = answer["milliseconds"]["all"]
 optimized = service.request("c", level="o3", output=f"{folder}/o3.wasm")
 service.send(optimized)
-time.sleep(0.05)
+# So that it has started, and is far from done on a fast machine too.
+time.sleep(min(50, slow / 4) / 1000)
 start = time.time()
 answer = service.build("c")
 check("-O3 is cancelled at once", answer == {"id": optimized["id"], "result": "cancelled"}, answer)

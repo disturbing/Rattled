@@ -1,0 +1,37 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Calls {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.crate.proofs.Looking use keys_give, last_key
+from Rattle.wasm32.specs.Held use number_of, word_of
+use Rattle.wasm_theory.specs.Mini.Control as C
+use Rattle.wasm_theory.specs.Mini.Numbers as N
+use Rattle.wasm_theory.specs.Mini.Statements.Calls as Calls
+
+pub mini-calls-word_in-returns : goal.mini-calls-word_in-returns-goal
+unfolding Calls.word_in
+mini-calls-word_in-returns known m = grind (usual)
+
+pub mini-calls-incoming-returns : goal.mini-calls-incoming-returns-goal
+mini-calls-incoming-returns known small m = grind (usual, small)
+
+pub mini-calls-has_key-returns : goal.mini-calls-has_key-returns-goal
+unfolding C.has_key N.literal
+mini-calls-has_key-returns known m = grind (usual)
+
+pub mini-calls-is_one_of-loop-key-preserved : goal.mini-calls-is_one_of-loop-key-preserved-goal
+mini-calls-is_one_of-loop-key-preserved known m =
+    grind (usual, known.loop-key.invariant m, known.has_key.ensures.value m,
+          last_key known.args.is_long (number_of m known.args.bits.now) known.borrow-next.new known.in-Some-next.field-0.now (word_of m known.loop-key.found))
+
+pub mini-calls-is_one_of-returns-else-split_last : goal.mini-calls-is_one_of-returns-else-split_last-goal
+unfolding C.is_one_of
+mini-calls-is_one_of-returns-else-split_last known m = grind (usual)
+
+pub mini-calls-is_one_of-returns : goal.mini-calls-is_one_of-returns-goal
+mini-calls-is_one_of-returns known m =
+    grind (usual, known.loop-key.invariant m,
+          keys_give known.args.is_long (number_of m known.args.bits.now) known.in-Some.field-0.1.now known.in-Some.field-0.0.now)

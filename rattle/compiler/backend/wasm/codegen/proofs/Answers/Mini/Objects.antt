@@ -1,0 +1,64 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Objects {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.crate.proofs.Looking use last_run, runs_give
+from Rattle.wasm32.specs.Held use word_of
+from Rattle.wasm32.specs.Looking use looked_up
+use Rattle.wasm_theory.specs.Mini.Objects as O
+use Rattle.wasm_theory.specs.Mini.Words as M
+from std.Path use refl, sym, ◌∙◌
+
+pub mini-objects-plus-returns-then-offset-eq0 : goal.mini-objects-plus-returns-then-offset-eq0-goal
+unfolding O.plus
+mini-objects-plus-returns-then-offset-eq0 known m = grind (usual)
+
+pub mini-objects-plus-returns : goal.mini-objects-plus-returns-goal
+unfolding O.plus
+mini-objects-plus-returns known m = grind (usual)
+
+pub mini-objects-times-returns : goal.mini-objects-times-returns-goal
+unfolding O.times
+mini-objects-times-returns known m = grind (usual)
+
+pub mini-objects-load_integer-returns-else-width_for : goal.mini-objects-load_integer-returns-else-width_for-goal
+unfolding O.load_integer
+mini-objects-load_integer-returns-else-width_for known m = grind (usual)
+
+pub mini-objects-load_integer-returns : goal.mini-objects-load_integer-returns-goal
+unfolding O.load_integer
+mini-objects-load_integer-returns known m = grind (usual)
+
+pub mini-objects-store_integer-returns : goal.mini-objects-store_integer-returns-goal
+unfolding O.store_integer
+mini-objects-store_integer-returns known m = grind (usual)
+
+pub mini-objects-minus-returns : goal.mini-objects-minus-returns-goal
+mini-objects-minus-returns known m = grind (usual)
+
+pub mini-objects-look_up-loop-key-preserved : goal.mini-objects-look_up-loop-key-preserved-goal
+mini-objects-look_up-loop-key-preserved known m =
+    let (key, answer, count) = known.in-Some.field-0.now in
+    grind (usual, known.loop-key.invariant m, known.minus-index.ensures.value m, known.plus.ensures.value m,
+          last_run (word_of m known.args.word.now) known.borrow-next.new key answer count (word_of m known.loop-key.found))
+
+pub mini-objects-look_up-returns : goal.mini-objects-look_up-returns-goal
+mini-objects-look_up-returns known m fits =
+    grind (usual, known.loop-key.invariant m,
+          runs_give (word_of m known.args.word.now) known.args.runs.now known.args.default omega fits)
+
+-- ---- By the type of a place
+
+pub mini-objects-impl-Program-a-as_integer-returns : goal.mini-objects-impl-Program-a-as_integer-returns-goal
+mini-objects-impl-Program-a-as_integer-returns known m is = grind (usual, known.scalar.ensures.value m is)
+
+pub mini-objects-impl-Program-a-get-returns : goal.mini-objects-impl-Program-a-get-returns-goal
+unfolding O.get
+mini-objects-impl-Program-a-get-returns known m is = grind (usual, known.as_integer.ensures.value m is)
+
+pub mini-objects-impl-Program-a-set-returns : goal.mini-objects-impl-Program-a-set-returns-goal
+unfolding O.set
+mini-objects-impl-Program-a-set-returns known m is = grind (usual, known.as_integer.ensures.value m is)

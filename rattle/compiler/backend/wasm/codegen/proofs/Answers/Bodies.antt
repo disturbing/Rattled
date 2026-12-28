@@ -1,0 +1,99 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The code of floats and of casts, and of the words that a call passes.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Bodies {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Traits.Clone use all_equal
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.crate.proofs.Emitting use tokens-then
+from Rattle.wasm32.crate.proofs.Same {𝓁} use same_instr
+from Rattle.wasm32.specs.Emitted use token_of, value_ty_of
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+from native.List use replicate, take-append-drop
+from std.List use append-nil, append_assoc, map, map-append, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, ◌≡◌
+
+map_replicate : {A C : Type 0} (f : A → C) (n : ℕ) (a : A) → map f (replicate n a) ≡ replicate n (f a)
+unfolding replicate
+map_replicate f zero a = refl
+map_replicate f (suc n) a = ap (λ rest. f a ∷ rest) (map_replicate f n a)
+
+pub bodies-words-returns : goal.bodies-words-returns-goal
+bodies-words-returns known = grind (usual, map_replicate value_ty_of)
+
+pub bodies-stops-returns : goal.bodies-stops-returns-goal
+bodies-stops-returns known names own is =
+    grind (usual, is, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub bodies-to_float-returns : goal.bodies-to_float-returns-goal
+bodies-to_float-returns known names =
+    grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub bodies-from_float-returns : goal.bodies-from_float-returns-goal
+bodies-from_float-returns known names =
+    grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub bodies-float_operation-returns : goal.bodies-float_operation-returns-goal
+bodies-float_operation-returns known names =
+    grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub bodies-float_change-returns : goal.bodies-float_change-returns-goal
+bodies-float_change-returns known names =
+    grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub bodies-whole_code-returns : goal.bodies-whole_code-returns-goal
+bodies-whole_code-returns known names =
+    grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub bodies-int_to_float-returns : goal.bodies-int_to_float-returns-goal
+bodies-int_to_float-returns known names =
+    grind (usual, known.whole_code.ensures.value names, map-append (token_of names), append_assoc, append-nil,
+          tokens-then)
+
+pub bodies-bounded-returns : goal.bodies-bounded-returns-goal
+bodies-bounded-returns known names =
+    grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub bodies-float_to_int-returns : goal.bodies-float_to_int-returns-goal
+bodies-float_to_int-returns known names =
+    grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub bodies-whole_code-returns-in-U64 : goal.bodies-whole_code-returns-in-U64-goal
+bodies-whole_code-returns-in-U64 known names = grind (usual, append-nil)
+
+pub bodies-passed_code-returns : goal.bodies-passed_code-returns-goal
+bodies-passed_code-returns known names frame limit =
+    grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub bodies-keep-returns-then-size-eq0 : goal.bodies-keep-returns-then-size-eq0-goal
+bodies-keep-returns-then-size-eq0 known m names frame limit =
+    grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub bodies-keep-returns : goal.bodies-keep-returns-goal
+bodies-keep-returns known m names frame limit =
+    grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub bodies-keep_words-returns : goal.bodies-keep_words-returns-goal
+bodies-keep_words-returns known m names frame limit = elim known.if-fits_two_words.branch [
+  | inl way ↦
+      grind (usual, way.first_half.ensures.value m, way.second_half.ensures.value m,
+            way.keep.ensures.value m names frame limit,
+            way.keep-then-fits_two_words.ensures.value m names frame limit, append_assoc, tokens-then)
+  | inr way ↦ grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+]
+
+pub bodies-float_steps-returns-in-TiesAway : goal.bodies-float_steps-returns-in-TiesAway-goal
+bodies-float_steps-returns-in-TiesAway known names operand inside is =
+    let copy = all_equal same_instr _ _ known.to_vec-again.ensures.value in
+    grind (usual, inside, is, copy, take-append-drop known.args.start known.args.out.old, map-append (token_of names),
+          append_assoc, append-nil, tokens-then)
+
+pub bodies-float_steps-returns : goal.bodies-float_steps-returns-goal
+bodies-float_steps-returns known names operand inside is =
+    grind (usual, inside, is, take-append-drop known.args.start known.args.out.old, map-append (token_of names),
+          append_assoc, append-nil, tokens-then)

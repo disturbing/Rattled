@@ -165,6 +165,10 @@ tokens of AnTT's nested code (`IsCode` in `codegen/specs/Same.antt`).
   is written first and moved behind the second, and the proof says that this gives the same `if`.
 - **If one gives no code, so does the other** (`SameCode` in `codegen/specs/Pushed.antt`): the contracts hold in both
   directions.
+- **What asks for a type says less.** `scalar`, `as_elements`, `as_integer`, `as_int`, `get` and `set` in `mini` ensure
+  that what they give is what AnTT gives, for every `Meaning` of the program's types. Where they give `None`, they ensure
+  nothing yet: `try_view` gives it for a handle from another table too, and its contract doesn't say so. Step 4 needs the
+  other direction wherever `None` isn't passed on.
 
 ## What the last theorem still has to discharge
 
@@ -179,10 +183,12 @@ stay as a condition for users: the theorem in step 10 has none of them.
 | The thread pointer is 0 (`Stands`) | the same | step 8 | `module_of` gives 0 to every function's frame. |
 | A frame has the homes that AnTT's has (`Stands`) | the same | step 7 | It is about one function, and both take the homes of the same choice. |
 | The helpers have the numbers 6, 7 and 8, as in AnTT (`Stands`) | the same | step 8, for programs | It is about these three. `IN_A_PROGRAM` gives each its own number. |
-| No sum reaches 2^64 | `padded`, `round_up`, `storage_at` | step 5, for the plan of a frame | It is about the sizes in one frame, and a type has at most 2^63 - 1 bytes. Two locals of that size go past it, but both backends refuse a frame of 2^30 bytes or more (`plan_with` in `RattleMini.Control`), and a sum that stops is far above that. Step 5 shows that the two then agree, so the premise stays inside `plan_for`. |
-| A local's number is below 2^32 | `spare_depth` | step 5 | It counts the words that one function passes, and its text is far shorter. |
+| No sum reaches 2^64 | `padded`, `round_up`, `storage_at`, `spare_place`, `spill_place` | step 5, for the plan of a frame | It is about the sizes in one frame, and a type has at most 2^63 - 1 bytes. Two locals of that size go past it, but both backends refuse a frame of 2^30 bytes or more (`plan_with` in `RattleMini.Control`), and a sum that stops is far above that. Step 5 shows that the two then agree, so the premise stays inside `plan_for`. |
+| A local's number is below 2^32 | `spare_depth`, `incoming`, `spare_place` | step 5 | It counts the words that one function passes, and its text is far shorter. |
 | The first local that a command may use, and the two after it, have numbers below 2^64 | `command_code`, `copy_code` | step 7 | It counts one function's locals. |
 | The bytes that a `Spread` fills are fewer than 2^64 (`SpreadsFit`) | `command_code` | step 4 | It is about one command. Only `fill_array` makes one, for an array that has a layout, and a layout bounds the size. |
+| The host's functions have the numbers 0 to 5, as in AnTT | `stops` | step 8, for programs | It is about these six. `IN_A_PROGRAM` gives each its own number. |
+| The keys and answers of a type's tags fit in a word (`RunsFit`) | `look_up` | step 4, for what `runs` gives | It is about one enum. A tag is a number of at most 8 bytes and a type has at most 65,536 parts, so no answer comes near 2^64. AnTT refuses the others. |
 | Holes that name something, constants below 2^32, a file below 2^32 bytes, sums that stop | the encoder | see "What the encoder's proof says, and leaves" | Each is about one function's own names, holes and types, or about the one file. `meets` in `codegen/proofs/Example.antt` has them all. |
 
 The contracts also hold for every `Meaning` of the handles of types. One fits every table that `layout` makes, for a
@@ -207,6 +213,12 @@ needn't give the same.
   - as in `WasmBackend.Bodies`: `words`, `host_types`, `stops`, `trap_host`, `function_type`, `fits_two_words`, `first_half`, `second_half`, `part_width`, `part_of`, `spill_place`, `spare_place`, `to_float`, `from_float`, `float_operation`, `float_whole`, `float_unary_op`, `just_below_half`, `float_steps`, `operand_pushed`, `nan_constant`, `comparison`, `compared_in`, `reads_home`, `store_flag`, `float_change`, `sign_of`, `whole_code`, `int_to_float`, `float_to_int`, `cast_code`, `number_form`, `passed_word`, `number_cast`, `number_cast_in`, `call_modulus`, `is_access`, `passed_code`, `keep`, `place_code`, `keep_words`, `float_type`, `halves_of`, `argument_word`, `words_to_pass`, `is_passed`, `passed_homes`, `other_words`, `call_target`, `function_call`, `host_call`, `call_word`, `return_code`, `widest_part`, `receive_parts`, `receive_copy`, `receive_argument`, `prologue`, `begin_storage`, `placed_code`, `simply`, `call_statement`, `atomic_type`, `fetch_with`, `atomic`, `atomic_code`, `special`, `keep_mem`, `keep_in`, `float_pushed`, `keep_float`, `float_code`, `keep_pair`, `kept_call`, `direct_code`, `run_statement`, `run_body`
   - as in `WasmBackend.Words`: `word_code`, `command_code`
   - otherwise: `run_to_nested` (`run_body` up to a statement with others in it); `run_arm` (an arm of `run_arms`); `push_arms` (the arms of `run_statement`'s `if`); `pair_code` (`run_pair`); `pair_of` (the first half of `run_pair`); `takes` (the types in `host_types`); `none` (the empty `Code`); `float_arithmetic` (cases of `float_code`); `float_comparison` (cases of `float_code`); `bounded` (at_most and at_least; `float_to_int` has the six ends in it, and to_int32); `keep_form` (`cast_keep`); `passed_to` (a store of `passed_code`); `flush_for_around` (the flush around a host call); `frame` (a record of `WasmBackend.Words`); `has_room_for` (the room that a call checks); `special_intrinsic` (cases of `special`); `assign_code` (an assignment in `run_statement`); `is_late` (`late_method`)
+  - proved: `words`, `takes`, `host_types`, `function_type`, `fits_two_words`, `first_half`, `second_half`, `part_width`,
+    `part_of`; `spill_place` and `spare_place`, where no sum reaches 2^64; `stops`, if the host's function has AnTT's number;
+    `to_float`, `from_float`, `float_operation`, `float_whole`, `float_unary_op`, `just_below_half`, `float_steps`,
+    `float_change`, `sign_of`, `whole_code`, `int_to_float`, `float_to_int`, `cast_code`, `call_modulus`, `comparison`,
+    `reads_home`, `store_flag`, `passed_code`, `keep`, `place_code`, `keep_words`, and of those with no counterpart
+    `float_arithmetic`, `float_comparison` and `bounded`
 - [ ] **`bodies/choices.rt`**
   - as in `WasmBackend.Bodies`: `is_f64`, `code_locals`, `home_slots`, `number_apart`, `is_cold`, `depth_body`, `is_direct`, `kept_among`, `chosen_among`, `promoted_for`, `has_code_with`, `chosen_homes`, `all_direct`, `best_homes`, `keeps_address`, `with_address`, `keep_used`, `hottest`
   - as in `WasmBackend.Checks`: `inside`
@@ -251,6 +263,7 @@ needn't give the same.
 - [ ] **`mini/calls.rt`**
   - as in `RattleMini.Statements.Calls`: `word_in`, `incoming`, `is_word`, `as_word`, `lay`
   - as in `RattleMini.Control`: `has_key`, `is_one_of`, `bits_of`
+  - proved: `word_in`, `has_key`, `is_one_of`; `incoming`, for a number below 2^32
 - [ ] **`mini/data.rt`**
   - as in `RattleMini.Chunks`: `size_of`, `total`, `is_zero`, `repeated`, `lay`
   - as in `RattleMini.Data`: `digits`, `word`, `points`, `scalar_chunks`, `chunks_of`, `elements_of`, `fields_of`, `static_datum`, `rows`, `table_datum`
@@ -266,7 +279,8 @@ needn't give the same.
   - as in `RattleMini.Objects`: `plus`, `times`, `width_for`, `load_integer`, `store_integer`, `minus`, `look_up`, `as_integer`, `get`, `set`, `field`, `advance`, `element`, `runs`, `get_variant`, `set_tag`
   - as in `Wasm.Valid`: `all`
   - otherwise: `bits_type` (`bits_type` of `RattleLanguage`); `move_object` (`move`)
-  - proved: `width_for`
+  - proved: `plus`, `times`, `width_for`, `bits_type`, `load_integer`, `store_integer`, `minus`; `look_up`, if the runs fit;
+    `as_integer`, `get`, `set`, where they give something
 - [ ] **`mini/operands.rt`**
   - as in `WasmBackend.Sinking`: `is_among`
   - as in `RattleMini.Operands`: `word_at`, `code_behind`, `constant_number`, `item_address`, `local`, `source`, `type_of`, `read`, `read_word`, `write`, `place`, `table`, `known_callee`, `callee_pointer`, `callee_code`
@@ -277,10 +291,13 @@ needn't give the same.
   - as in `RattleMini.Objects`: `size`, `alignment`
   - as in `RattleMini.Layouts`: `find_field`
   - otherwise: `new` (a constructor); `note` (none: it numbers the items that a function names); `take_noted` (none: the same); `scalar` (the pattern `scalar ty`); `layout_of` (`layout_of` of `RattleLanguage`); `part_of` (`part_of` there); `argument_of` (`argument_of` there); `arguments_of` (the pattern `instance_of _ arguments`); `environment_of` (`Context` of a function's terms); `impl_of` (`impl_of` of `RattleLanguage.Types`); `concrete` (`concrete` of `RattleDenotation.Context`)
+  - proved: `find`; `scalar`, `as_elements`, where they give something
 - [ ] **`mini/scalars.rt`**
   - as in `RattleMini.Statements.Scalars`: `by_sign`, `without_sign`, `negated`, `absolute`, `apply_unary`, `apply_binary`, `as_int`, `resized`, `on_words`, `funneled`, `computed_intrinsic`, `computed`
   - as in `RattleMini.Statements.Vectors`: `as_bits`, `lane_of`, `top_bit`, `lane_number`, `convert`, `vector`
   - otherwise: `sign_bit` (`2 ^ (width - 1)`); `reader_type` (`Reader.type`); `reader_number` (`Reader.number`)
+  - proved: `sign_bit`, `by_sign`, `without_sign`, `negated`, `absolute`, `apply_unary`, `apply_binary`, `as_bits`; `as_int`,
+    where it gives something
 - [ ] **`mini/simple.rt`**
   - as in `RattleMini.Simple`: `run_bulk`, `set_word`, `sized_place`, `run_intrinsic`, `evaluate`, `simple`
   - as in `RattleMini.Objects`: `build`, `fill_array`
