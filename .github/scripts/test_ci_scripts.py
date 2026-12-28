@@ -639,7 +639,7 @@ class Rules(unittest.TestCase):
         found = {name: [it["with"]["ref"] for it in job["steps"] if it.get("uses", "").startswith("actions/checkout@")]
                  for name, job in jobs.items()}
         tested = ["${{ needs.board.outputs.main }}"]
-        self.assertEqual(found, {"board": ["main"], "ride": tested, "next": [], "land": tested})
+        self.assertEqual(found, {"board": ["main"], "tell": tested, "ride": tested, "next": [], "land": tested})
         self.assertEqual(jobs["board"]["outputs"]["main"], "${{ steps.board.outputs.main }}")
 
     def test_the_workflows_keep_them(self):
@@ -664,13 +664,23 @@ class Rules(unittest.TestCase):
             with self.subTest(message):
                 self.assertIn(message, self.broken("ci.yml", change))
 
-    def test_only_the_trains_last_job_may_write(self):
+    def test_only_the_trains_jobs_that_run_nothing_of_it_may_write(self):
         for message, change in [
             ("job ride must not have a right", lambda _, jobs: jobs["ride"].update(permissions={"contents": "write"})),
             ("job ride must not take a secret", lambda _, jobs: jobs["ride"].update(environment="main-cache")),
             ("job land must need vars.TRAIN_LANDS", lambda _, jobs: jobs["land"].update({"if": rules.ON_MAIN})),
             ("job land must need vars.TRAIN_LANDS", lambda _, jobs: jobs["land"].update({"runs-on": "battleship-16core"})),
             ("must run nothing of the pull requests", lambda _, jobs: jobs["land"]["steps"].append({"run": "train.py ride"})),
+            *(("job tell must not have a right", lambda _, jobs, name=name: jobs["tell"]["permissions"].update({name: "write"}))
+              for name in ("contents", "issues", "actions", "id-token")),
+            ("job tell must not have a right", lambda _, jobs: jobs["tell"].update(permissions="write-all")),
+            ("job board must not have a right", lambda _, jobs: jobs["board"]["permissions"].update({"pull-requests": "write"})),
+            ("job ride must not have a right", lambda _, jobs: jobs["ride"].update(permissions={"pull-requests": "write"})),
+            ("job land must not have a right", lambda _, jobs: jobs["land"]["permissions"].update({"issues": "write"})),
+            ("job tell must need vars.TRAIN_LANDS", lambda _, jobs: jobs["tell"].update({"if": rules.ON_MAIN})),
+            ("job tell must need vars.TRAIN_LANDS", lambda _, jobs: jobs["tell"].update({"runs-on": "battleship-16core"})),
+            ("job tell must run nothing", lambda _, jobs: jobs["tell"]["steps"].append({"run": "train.py ride"})),
+            ("job tell must run nothing", lambda _, jobs: jobs["tell"]["steps"].append({"run": ".github/scripts/build-from-published.sh"})),
             ("only by its schedule", lambda it, _: it["on"].update(pull_request=None)),
             ("after no workflow but ci", lambda it, _: it["on"]["workflow_run"].update(workflows=["ci", "antt"])),
             ("must not read its event", lambda _, jobs: jobs["ride"]["steps"].append({"run": "echo ${{ github.event.workflow_run.head_branch }}"})),
@@ -1289,6 +1299,75 @@ class Landing(Tree):
         self.at = self.main
         self.riders[1]["labels"] = [{"name": train.REVIEWED}]
         self.assertEqual(self.land([2]), [2])
+
+
+class Telling(Tree):
+    """What a pull request is told that conflicts with main."""
+
+    PLAN = {"main": "a" * 40, "conflicts": [{"number": 1, "head": "h1", "files": ["x", "y\n```\n@z"]}, {"number": 2, "head": "h2"}]}
+
+    def setUp(self):
+        super().setUp()
+        self.pulls = {1: {"state": "open", "draft": False, "base": {"ref": "main"}, "head": {"sha": "h1"}}}
+        self.said, self.posted = [], []
+
+    def gh(self, *words, body=None):
+        if body is not None:
+            self.posted.append((words[-1], body["body"]))
+            return ""
+        if words[0] == "--paginate":
+            self.assertIn('select(.user.login == "github-actions[bot]")', words[-1])
+            return "\n".join(map(json.dumps, self.said))
+        return json.dumps(self.pulls[int(words[-1].rpartition("/")[2])])
+
+    def test_the_files_in_conflict_are_named_as_they_are(self):
+        self.git("branch", "-M", "main")
+        name = "f\u00fcr x"
+        first = self.commit({name: "1\n", "b": "1\n"})
+        main = self.commit({name: "2\n"})
+        self.git("checkout", "--quiet", "-b", "p", first)
+        self.assertEqual(train.files_in_conflict(main, self.commit({name: "3\n"}), self.root), [name])
+        self.git("checkout", "--quiet", "-B", "p", first)
+        self.assertIsNone(train.files_in_conflict(main, self.commit({"b": "2\n"}), self.root))
+
+    def test_only_who_conflicts_with_main_is_told_once_for_each_commit(self):
+        self.assertEqual(train.tell("o/r", self.PLAN, self.gh), [1])
+        [(address, text)] = self.posted
+        self.assertEqual(address, "repos/o/r/issues/1/comments")
+        self.assertIn(f"main {'a' * 9} ", text)
+        self.assertIn("````\nx\ny\\n```\\n@z\n````", text)
+        self.assertNotIn(train.mark("h1"), text, "it has to ride again once it doesn't conflict")
+        self.said = [text]
+        self.assertEqual(train.tell("o/r", self.PLAN, self.gh), [])
+        self.said = [text.replace("h1", "h0")]
+        self.assertEqual(train.tell("o/r", self.PLAN, self.gh), [1])
+
+    def test_what_changed_since_the_plan_is_not_told(self):
+        for since in [{"state": "closed"}, {"draft": True}, {"base": {"ref": "other"}}, {"head": {"sha": "new"}}]:
+            before = dict(self.pulls[1])
+            self.pulls[1] |= since
+            self.assertEqual(train.tell("o/r", self.PLAN, self.gh), [], since)
+            self.pulls[1] = before
+        self.assertEqual(self.posted, [])
+
+    def test_one_that_cannot_be_told_does_not_stop_the_others(self):
+        self.pulls[2] = self.pulls[1] | {"head": {"sha": "h2"}}
+        plan = self.PLAN | {"conflicts": [{"number": it, "head": f"h{it}", "files": ["x"]} for it in (1, 2)]}
+
+        def gh(*words, body=None):
+            if body is not None and words[-1].endswith("/1/comments"):
+                raise train.Stop("locked")
+            return self.gh(*words, body=body)
+
+        with self.assertRaisesRegex(train.Stop, "#1: locked"):
+            train.tell("o/r", plan, gh)
+        self.assertEqual([address for address, _ in self.posted], ["repos/o/r/issues/2/comments"])
+
+    def test_a_long_list_is_cut_and_says_so(self):
+        for files, more in [([f"f{it}" for it in range(500)], 400), (["x" * 30_000] * 3, 2), (["`" * 4000] * 100, 91)]:
+            text = "\n\n".join(train.notice(files, "h", "m"))
+            self.assertIn(f"And {more} more.", text)
+            self.assertLess(len(text), 65536)
 
 
 class Trial(Tree):

@@ -25,6 +25,11 @@ CHECK = "release-check.yml"
 # The jobs of full.yml that fill the shared cache: after a landing, and once a person asked for everything.
 FILL = ("light", "check")
 TRAIN, LANDS = "train.yml", "vars.TRAIN_LANDS == 'on'"
+TRAIN_MAY_WRITE = {
+    "land": {"contents": "write", "pull-requests": "write", "actions": "write"},
+    # It comments on the pull requests that conflict with main.
+    "tell": {"pull-requests": "write"},
+}
 ON_MAIN = "github.ref == 'refs/heads/main'"
 # `publish` makes the prerelease and attests it. `record` only writes into its notes what passed with it.
 MAY_WRITE = {
@@ -157,7 +162,7 @@ def full(name, workflow):
 
 
 def train(name, workflow):
-    """The train runs pull requests' code in one job, and may write to main in another."""
+    """The train runs pull requests' code in one job, may write to main in another, and to pull requests in a third."""
     yield from others(name, workflow)
     if events(workflow) != {"schedule", "workflow_dispatch", "workflow_run"}:
         yield "must start only by its schedule, by hand or after ci"
@@ -172,7 +177,7 @@ def train(name, workflow):
         if "secrets." in json.dumps(job) or environment(job) is not None:
             yield f"job {job_id} must not take a secret"
         granted = writes(job.get("permissions"))
-        if granted and (job_id != "land" or not granted.items() <= {"contents": "write", "pull-requests": "write", "actions": "write"}.items()):
+        if not granted.items() <= TRAIN_MAY_WRITE.get(job_id, {}).items():
             yield f"job {job_id} must not have a right to write"
         if granted and (LANDS not in str(job.get("if")) or job.get("runs-on") != "ubuntu-latest"):
             yield f"job {job_id} must need {LANDS}, and run on ubuntu-latest"
