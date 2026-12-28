@@ -8,7 +8,15 @@ pub from Rattle.wasm32.crate.invariants.Resuming use
     resume-entries, resume-push_all, resume-seek, resume-what_is_left
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.layout.specs.Handles use Meaning
+from Rattle.mir.specs.Bodies use append, body_of
+from Rattle.mir.specs.Bounds use statement_count
+from Rattle.mir.specs.Left use tagged_left
+from Rattle.mir.specs.Meaning use ty_of
+from Rattle.mir.specs.Walks use tagged_size
 from Rattle.wasm32.crate.given use
+    checks-changed_in-given, checks-check_function-given, checks-impl-Checking-check_body-given,
+    checks-impl-Checking-check_to_nested-given, checks-inside-given, checks-is_bounded-given, checks-is_plain-given,
+    checks-keep-given, checks-unreached-given,
     encoder-close-given, encoder-closed-given, encoder-code_and_data-given, encoder-decimal-given,
     encoder-encoded_as_importing-given, encoder-impl-Encoded-code-given,
     encoder-impl-Encoded-of-given, encoder-impl-Encoded-type_number-given,
@@ -21,6 +29,9 @@ from Rattle.wasm32.crate.given use
     words-framed-given, words-framed_command-given, words-home_access-given,
     words-pieces-given, words-impl-Frame-f-word_code-given, words-push_all-given,
     words-indexed_below-given, words-inside_homes-given, words-misses_all-given, words-valid-given
+from Rattle.wasm32.specs.Checking use
+    SameChecked, among, around_all, clear, facts_of, frees_each, frees_left, is_usize, outcome, plain_left, then,
+    work_around, work_in, work_next
 from Rattle.wasm32.specs.Closing use all_inside, ends_from
 from Rattle.wasm32.specs.Emitted use Names, function_type_of, token_of, tokens, value_ty_of
 from Rattle.wasm32.specs.Encoded use
@@ -41,17 +52,20 @@ from Rattle.wasm32.specs.Pushed use piece_of
 from Rattle.wasm32.specs.Waiting use Remains, all_commands_framed, all_framed, settled, total_of
 from Rattle.wasm32.specs.Walk use Doable, SpreadsFit, Stands, code, doings_of, run, steps_of, written_by
 from Rattle.wasm32.types use words-Pushing as Pushing
+use Rattle.wasm_theory.specs.Backend.Checks as K
 use Rattle.wasm_theory.specs.Backend.Words as B
 use Rattle.wasm_theory.specs.Mini.Arithmetic as A
 use Rattle.wasm_theory.specs.Mini.Control as C
 use Rattle.wasm_theory.specs.Mini.Words as M
+from RattleLanguage.Syntax use Ty
 from RattleLemmas.Quantifiers use All
 use Wasm.Encoder as E
 use Wasm.Leb as L
 use Wasm.Syntax as W
 from native.Bool use leb
+from std.Bool use Bool, ◌&&◌, ◌||◌
 from native.List use drop, length
-from std.List use [], map, reverse, ◌++◌, ◌∷◌
+from std.List use List, [], map, reverse, ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Option use some
 from std.Path use ◌≡◌
@@ -497,4 +511,84 @@ words-impl-Frame-f-split_copy = record {
           ≡ run [ code (B.split_copy frame at.args.t (word_of m at.args.to.now) (word_of m at.args.from.now)
                 (B.pieces at.args.size at.args.size)) ]
               (record { written = written_by names at.args.out.old; starts = []; arms = [] }));
+}
+
+-- What is left to go through changes the rest.
+abbrev pub checks-changed_in {𝓁} : checks-changed_in-given {𝓁, 0}
+checks-changed_in = record {
+  loop-walk = λ at. (f : K.Fact)
+      → (clear (among at.found.old) f && frees_left f (tagged_left at.walk))
+        ≡ (clear (among at.args.found.old) f && K.frees f (body_of at.args.body.now));
+  loop-walk-measure = λ at. tagged_size (tagged_left at.walk);
+}
+
+abbrev pub checks-keep {𝓁} : checks-keep-given {𝓁, 0}
+checks-keep = record {
+  loop-body = λ at. (f : K.Fact)
+      → (clear (among at.changed) f && frees_each f at.body-iterator) ≡ frees_each f at.args.bodies.now;
+}
+
+abbrev pub checks-is_plain {𝓁} : checks-is_plain-given {𝓁, 0}
+checks-is_plain = record {
+  loop-walk = λ at. plain_left (tagged_left at.walk) ≡ K.plain (body_of at.args.body.now);
+  loop-walk-measure = λ at. tagged_size (tagged_left at.walk);
+}
+
+abbrev pub checks-is_bounded {𝓁} : checks-is_bounded-given {𝓁, 0}
+checks-is_bounded = record {
+  loop-it = λ at.
+      let all = facts_of at.args.facts.now in
+      K.any (K.is_bounded all at.args.x) (facts_of at.it-iterator) ≡ K.any (K.is_bounded all at.args.x) all;
+}
+
+abbrev pub checks-inside {𝓁} : checks-inside-given {𝓁, 0}
+checks-inside = record {
+  loop-it = λ at.
+      let all = facts_of at.args.facts.now in
+      (p : K.Fact → Bool)
+      → (K.any p (facts_of at.found) || K.any p (K.fired at.c at.args.v (facts_of at.it-iterator)))
+        ≡ (K.any p all || K.any p (K.fired at.c at.args.v all));
+}
+
+-- What waits, with what comes next, leads to the whole body.
+abbrev pub checks-impl-Checking-check_body {𝓁} : checks-impl-Checking-check_body-given {𝓁, 0}
+checks-impl-Checking-check_body = record {
+  next = λ at.
+      (all : List Ty)
+      → at.args.self.now.words ≡ map is_usize all
+      → SameChecked (around_all all (reversed at.around) (outcome all at.next))
+          (K.check_body all [] (body_of at.args.body.now));
+  next-measure = λ at. work_around at.around + work_next at.next;
+}
+
+abbrev pub checks-impl-Checking-check_to_nested {𝓁} : checks-impl-Checking-check_to_nested-given {𝓁, 0}
+checks-impl-Checking-check_to_nested = record {
+  loop-rest = λ at.
+      (at.around.old ≡ at.args.around.old)
+      × (work_in (body_of at.rest) ≤ work_in (body_of at.args.now.rest))
+      × ((all : List Ty)
+        → at.args.self.now.words ≡ map is_usize all
+        → SameChecked (then all (body_of at.out) (some (facts_of at.facts)) (body_of at.rest))
+            (then all (body_of at.args.now.out) (some (facts_of at.args.now.facts)) (body_of at.args.now.rest)));
+  loop-rest-measure = λ at. work_in (body_of at.rest);
+}
+
+abbrev pub checks-unreached {𝓁} : checks-unreached-given {𝓁, 0}
+checks-unreached = record {
+  loop-it = λ at.
+      append (body_of at.out) (body_of at.it-iterator) ≡ append (body_of at.args.out) (body_of at.args.rest);
+  loop-it-measure = λ at. statement_count (body_of at.it-iterator);
+}
+
+abbrev pub checks-check_function {𝓁} : checks-check_function-given {𝓁, 0}
+checks-check_function = record {
+  loop-ty = λ at.
+      at.words ++ map is_usize (map ty_of at.ty-iterator)
+      ≡ map is_usize (map ty_of at.args.packed.now.parameters);
+  loop-ty-measure = λ at. length at.ty-iterator;
+  loop-ty-2 = λ at.
+      at.words ++ map is_usize (map ty_of at.ty-iterator)
+      ≡ map is_usize (map ty_of at.args.packed.now.parameters)
+        ++ map is_usize (map ty_of at.args.packed.now.variables);
+  loop-ty-2-measure = λ at. length at.ty-iterator;
 }

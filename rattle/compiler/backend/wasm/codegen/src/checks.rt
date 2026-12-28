@@ -4,6 +4,22 @@
 //! A test that earlier tests decide is dropped. The counterpart of `WasmBackend.Checks`, which says what the facts
 //! mean and how far they go. Here facts are a set, since nothing there depends on their order.
 
+ghost { from Rattle.mir.specs.Bodies use arms_with, body_of };
+ghost { from Rattle.mir.specs.Items use function_of };
+ghost { from Rattle.mir.specs.Meaning use operand_of, rvalue_of };
+ghost { from Rattle.mir.types use item-Entry as Entry };
+ghost {
+  from Rattle.wasm32.specs.Checking use
+    LeadsTo, Same, among, around_it, clear, compare_of as the_compare, fact_of, facts_of, frees_each, holds_word,
+    is_it, is_usize, outcome, switched, then, work_after, work_around, work_in, work_in_arms, work_next
+};
+ghost { from Rattle.wasm32.types use checks-Checked as Next };
+ghost { use Rattle.wasm_theory.specs.Backend.Checks as B };
+ghost { from RattleLanguage.Syntax use Ty as TheTy };
+ghost { from RattleLemmas.Options use MatchOption };
+ghost { from std.Option use map as option_map };
+ghost { from std.List use List, map, ◌++◌, ◌∷◌ };
+
 use mir::{
     Arm, ArmBuf, BinaryOp, Body, BodyBuf, Function, List, Local, Operand, PackedFunction, Preorder, Rvalue, Statement,
     Ty,
@@ -24,32 +40,77 @@ enum Fact {
     GivenPositive(Local, bool, Local),
 }
 
+#[total]
+fn is_in(locals: &HashSet<Local>, x: Local) -> bool
+    ensures { result ≡ among locals.now x }
+{
+    locals.contains(&x)
+}
+
 impl Fact {
-    /// The locals that it says something of, one of them maybe more than once.
-    fn locals(self) -> [Local; 3] {
+    /// Whether it says nothing of this local.
+    #[total]
+    fn ignores(self, x: Local) -> bool
+        ensures { result ≡ B.ignores x (fact_of self) }
+    {
         match self {
-            Fact::Small(z) | Fact::Positive(z) | Fact::Holds(z, _) => [z, z, z],
-            Fact::Ordered(a, b) => [a, b, b],
-            Fact::GivenOrdered(c, _, a, b) => [c, a, b],
-            Fact::GivenPositive(c, _, z) => [c, z, z],
+            Fact::Small(z) | Fact::Positive(z) | Fact::Holds(z, _) => z != x,
+            Fact::Ordered(a, b) => a != x && b != x,
+            Fact::GivenOrdered(c, _, a, b) => c != x && a != x && b != x,
+            Fact::GivenPositive(c, _, z) => c != x && z != x,
+        }
+    }
+
+    /// Whether it says nothing of any of these locals.
+    #[total]
+    fn is_clear_of(self, changed: &HashSet<Local>) -> bool
+        ensures { result ≡ clear (among changed.now) (fact_of self) }
+    {
+        match self {
+            Fact::Small(z) | Fact::Positive(z) | Fact::Holds(z, _) => !is_in(changed, z),
+            Fact::Ordered(a, b) => !is_in(changed, a) && !is_in(changed, b),
+            Fact::GivenOrdered(c, _, a, b) => {
+                !is_in(changed, c) && !is_in(changed, a) && !is_in(changed, b)
+            }
+            Fact::GivenPositive(c, _, z) => !is_in(changed, c) && !is_in(changed, z),
         }
     }
 }
 
 type Facts = Vec<Fact>;
 
-fn learn(facts: &mut Facts, it: Fact) {
-    if !facts.contains(&it) {
+#[total]
+fn has(facts: &Facts, it: Fact) -> bool
+    ensures { result ≡ B.any (is_it it) (facts_of facts.now) }
+{
+    facts.contains(&it)
+}
+
+#[total]
+fn learn(facts: &mut Facts, it: Fact)
+    ensures { Same (facts_of facts.new) (fact_of it ∷ facts_of facts.old) }
+{
+    if !has(facts, it) {
         facts.push(it);
     }
 }
 
-fn kill(facts: &mut Facts, x: Local) {
-    facts.retain(|it| !it.locals().contains(&x));
+#[total]
+fn kill(facts: &mut Facts, x: Local)
+    ensures { facts_of facts.new ≡ B.kill x (facts_of facts.old) }
+{
+    facts.retain(|it| it.ignores(x));
 }
 
-/// The locals that a body changes.
-fn changed_in(body: &Body<'_>, found: &mut HashSet<Local>) {
+/// Adds the locals that a body changes. `false` if it may change any.
+#[total]
+fn changed_in(body: &Body<'_>, found: &mut HashSet<Local>) -> bool
+    ensures {
+        (f : B.Fact)
+        → (result && clear (among found.new) f)
+          ≡ (clear (among found.old) f && B.frees f (body_of body.now))
+    }
+{
     let mut walk = Preorder::new(body.clone(), ());
     while let Some(it) = walk.next_untagged() {
         match &it {
@@ -62,29 +123,38 @@ fn changed_in(body: &Body<'_>, found: &mut HashSet<Local>) {
                 found.insert(*x);
             }
             // `is_plain` refuses it.
-            Statement::WithWitness(..) => continue,
+            Statement::WithWitness(..) => return false,
             _ => {}
         }
         walk.enter(&it, ());
     }
+    true
 }
 
 /// The facts that hold however the bodies are left. (`keep`.)
-fn keep(facts: &Facts, bodies: &[&Body<'_>]) -> Facts {
+#[total]
+fn keep(facts: &Facts, bodies: &[&Body<'_>]) -> Facts
+    ensures { facts_of result ≡ B.only (λ f. frees_each f bodies.now) (facts_of facts.now) }
+{
     if facts.len() == 0 {
         return Vec::new();
     }
     let mut changed = HashSet::new();
     for body in bodies {
-        changed_in(*body, &mut changed);
+        if !changed_in(*body, &mut changed) {
+            return Vec::new();
+        }
     }
     let mut kept = facts.clone();
-    kept.retain(|it| !it.locals().iter().any(|z| changed.contains(z)));
+    kept.retain(|it| it.is_clear_of(&changed));
     kept
 }
 
 /// What this pass handles.
-fn is_plain(body: &Body<'_>) -> bool {
+#[total]
+fn is_plain(body: &Body<'_>) -> bool
+    ensures { result ≡ B.plain (body_of body.now) }
+{
     let mut walk = Preorder::new(body.clone(), ());
     while let Some(it) = walk.next_untagged() {
         if matches!(it, Statement::Vector(..) | Statement::WithWitness(..)) {
@@ -103,7 +173,10 @@ enum Compare {
     MoreThan(Operand, Operand),
 }
 
-fn compare_of(it: &Rvalue<'_>) -> Option<Compare> {
+#[total]
+fn compare_of(it: &Rvalue<'_>) -> Option<Compare>
+    ensures { option_map the_compare result ≡ B.compare_of (rvalue_of it.now) }
+{
     match it {
         Rvalue::Binary(BinaryOp::Lt, Ty::Usize, a, b) => Some(Compare::LessThan(*a, *b)),
         Rvalue::Binary(BinaryOp::Ge, Ty::Usize, a, b) => Some(Compare::AtLeast(*a, *b)),
@@ -114,10 +187,13 @@ fn compare_of(it: &Rvalue<'_>) -> Option<Compare> {
 
 const MAX_LESS_ONE: u64 = 0xffff_ffff_ffff_fffe;
 
-fn by_order(facts: &Facts, x: Local, y: Local, if_less: bool) -> Option<bool> {
-    if facts.contains(&Fact::Ordered(x, y)) {
+#[total]
+fn by_order(facts: &Facts, x: Local, y: Local, if_less: bool) -> Option<bool>
+    ensures { result ≡ B.by_order (facts_of facts.now) x y if_less }
+{
+    if has(facts, Fact::Ordered(x, y)) {
         Some(if_less)
-    } else if facts.contains(&Fact::Ordered(y, x)) {
+    } else if has(facts, Fact::Ordered(y, x)) {
         Some(!if_less)
     } else {
         None
@@ -125,31 +201,50 @@ fn by_order(facts: &Facts, x: Local, y: Local, if_less: bool) -> Option<bool> {
 }
 
 /// `x` is less than a local that fits a word.
-fn is_bounded(facts: &Facts, x: Local) -> bool {
-    facts.iter().any(|it| match *it {
-        Fact::Ordered(a, b) => a == x && facts.contains(&Fact::Small(b)),
-        _ => false,
-    })
+#[total]
+fn is_bounded(facts: &Facts, x: Local) -> bool
+    ensures { result ≡ B.any (B.is_bounded (facts_of facts.now) x) (facts_of facts.now) }
+{
+    for it in facts {
+        if let Fact::Ordered(a, b) = *it {
+            if a == x && has(facts, Fact::Small(b)) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
-fn decide_on(facts: &Facts, it: Compare) -> Option<bool> {
+/// Whether it is this constant, as a `usize`.
+#[total]
+fn is_word(it: Operand, value: u64) -> bool
+    ensures { result ≡ holds_word value (operand_of it) }
+{
+    match it {
+        Operand::Constant(Ty::Usize, bits) => bits == value,
+        Operand::WideConstant(Ty::Usize, bits) => bits == value as u128,
+        _ => false,
+    }
+}
+
+#[total]
+fn decide_on(facts: &Facts, it: Compare) -> Option<bool>
+    ensures { result ≡ B.decide_on (facts_of facts.now) (the_compare it) }
+{
     match it {
         Compare::LessThan(Operand::Copy(x), Operand::Copy(y)) => by_order(facts, x, y, true),
-        Compare::LessThan(Operand::Copy(y), Operand::Constant(Ty::Usize, 1)) if facts.contains(&Fact::Positive(y)) => {
-            Some(false)
-        }
+        Compare::LessThan(Operand::Copy(y), k) if is_word(k, 1) && has(facts, Fact::Positive(y)) => Some(false),
         Compare::AtLeast(Operand::Copy(x), Operand::Copy(y)) => by_order(facts, x, y, false),
-        Compare::MoreThan(Operand::Copy(x), Operand::Constant(Ty::Usize, k))
-            if k == MAX_LESS_ONE && is_bounded(facts, x) =>
-        {
-            Some(false)
-        }
+        Compare::MoreThan(Operand::Copy(x), k) if is_word(k, MAX_LESS_ONE) && is_bounded(facts, x) => Some(false),
         _ => None,
     }
 }
 
 /// If `c` is `v`, the left operand is less than `y`.
-fn less_if(facts: &mut Facts, c: Local, v: bool, left: Operand, y: Local) {
+#[total]
+fn less_if(facts: &mut Facts, c: Local, v: bool, left: Operand, y: Local)
+    ensures { Same (facts_of facts.new) (B.less_if c v (operand_of left) y ++ facts_of facts.old) }
+{
     if c == y {
         return;
     }
@@ -162,7 +257,10 @@ fn less_if(facts: &mut Facts, c: Local, v: bool, left: Operand, y: Local) {
     learn(facts, Fact::GivenPositive(c, v, y));
 }
 
-fn learned_on(facts: &mut Facts, c: Local, it: Compare) {
+#[total]
+fn learned_on(facts: &mut Facts, c: Local, it: Compare)
+    ensures { Same (facts_of facts.new) (B.learned_on c (the_compare it) ++ facts_of facts.old) }
+{
     let (left, less) = match it {
         Compare::LessThan(a, Operand::Copy(y)) => (a, Some((true, y))),
         Compare::AtLeast(a, Operand::Copy(y)) => (a, Some((false, y))),
@@ -179,7 +277,10 @@ fn learned_on(facts: &mut Facts, c: Local, it: Compare) {
 }
 
 /// In a branch, where the condition is `v`.
-fn inside(facts: &Facts, a: Operand, v: bool) -> Facts {
+#[total]
+fn inside(facts: &Facts, a: Operand, v: bool) -> Facts
+    ensures { (all : List TheTy) → Same (facts_of result) (B.inside all (operand_of a) v (facts_of facts.now)) }
+{
     let mut found = facts.clone();
     if let Operand::Copy(c) = a {
         for it in facts {
@@ -194,13 +295,16 @@ fn inside(facts: &Facts, a: Operand, v: bool) -> Facts {
     found
 }
 
-fn known(facts: &Facts, a: Operand) -> Option<bool> {
+#[total]
+fn known(facts: &Facts, a: Operand) -> Option<bool>
+    ensures { (all : List TheTy) → result ≡ B.known all (facts_of facts.now) (operand_of a) }
+{
     let Operand::Copy(c) = a else {
         return None;
     };
-    if facts.contains(&Fact::Holds(c, true)) {
+    if has(facts, Fact::Holds(c, true)) {
         Some(true)
-    } else if facts.contains(&Fact::Holds(c, false)) {
+    } else if has(facts, Fact::Holds(c, false)) {
         Some(false)
     } else {
         None
@@ -247,14 +351,28 @@ struct Now<'m> {
 }
 
 impl Checking {
-    fn written(&self, facts: &mut Facts, x: Local) {
+    #[total]
+    fn written(&self, facts: &mut Facts, x: Local)
+        ensures {
+            (all : List TheTy)
+            → self.now.words ≡ map is_usize all
+            → Same (facts_of facts.new) (B.written all x (facts_of facts.old))
+        }
+    {
         kill(facts, x);
         if self.words.get(x as usize).copied() == Some(true) {
             learn(facts, Fact::Small(x));
         }
     }
 
-    fn assigned(&self, facts: &mut Facts, c: Local, e: &Rvalue<'_>) {
+    #[total]
+    fn assigned(&self, facts: &mut Facts, c: Local, e: &Rvalue<'_>)
+        ensures {
+            (all : List TheTy)
+            → self.now.words ≡ map is_usize all
+            → Same (facts_of facts.new) (B.assigned all (facts_of facts.old) c (rvalue_of e.now))
+        }
+    {
         let compare = compare_of(e);
         let decided = match compare {
             Some(it) => decide_on(facts, it),
@@ -270,32 +388,41 @@ impl Checking {
     }
 
     /// The body as it is checked. Bodies nest as deep as the source does, so this keeps its own stack.
-    fn check_body(&self, body: &Body<'_>) -> BodyBuf {
+    #[total]
+    fn check_body(&self, body: &Body<'_>) -> BodyBuf
+        ensures {
+            (all : List TheTy)
+            → self.now.words ≡ map is_usize all
+            → body_of result ≡ (B.check_body all [] (body_of body.now)).0
+        }
+    {
         let mut around = Vec::new();
-        let mut now = Now { facts: Vec::new(), rest: body.clone(), out: BodyBuf::new() };
-        loop {
-            // The facts after the body, if it can go on.
-            let mut ended = match self.check_to_nested(now, &mut around) {
-                Checked::Nested(inner) => {
-                    now = inner;
-                    continue;
-                }
-                Checked::Ended(ended, out) => (ended, out),
-            };
-            now = loop {
-                let Some(outer) = around.pop() else {
-                    return ended.1;
-                };
-                match resume_after(outer, ended.0, ended.1, &mut around) {
-                    Checked::Nested(next) => break next,
-                    Checked::Ended(after, out) => ended = (after, out),
+        let mut next = Checked::Nested(Now { facts: Vec::new(), rest: body.clone(), out: BodyBuf::new() });
+        'next: loop {
+            next = match next {
+                Checked::Nested(now) => self.check_to_nested(now, &mut around),
+                Checked::Ended(ended, out) => {
+                    let Some(outer) = around.pop() else {
+                        return out;
+                    };
+                    resume_after(outer, ended, out, &mut around)
                 }
             };
         }
     }
 
     /// Checks the statements up to one that holds others, which is next.
-    fn check_to_nested<'m>(&self, now: Now<'m>, around: &mut Vec<Around<'m>>) -> Checked<'m> {
+    #[total]
+    fn check_to_nested<'m>(&self, now: Now<'m>, around: &mut Vec<Around<'m>>) -> Checked<'m>
+        ensures leads {
+            (all : List TheTy)
+            → self.now.words ≡ map is_usize all
+            → LeadsTo all around.old around.new result (outcome all (Next.Nested now))
+        }
+        ensures less {
+            work_around around.new + work_next result < work_around around.old + work_in (body_of now.rest) + 1
+        }
+    {
         let Now { mut facts, mut rest, mut out } = now;
         while let Some(it) = rest.next() {
             match it {
@@ -365,7 +492,11 @@ enum Checked<'m> {
 }
 
 /// Nothing gets to the rest of the body, which stays as it is.
-fn unreached<'m>(rest: Body<'_>, mut out: BodyBuf) -> Checked<'m> {
+#[total]
+fn unreached<'m>(rest: Body<'_>, mut out: BodyBuf) -> Checked<'m>
+    ensures leads { (all : List TheTy) → outcome all result ≡ then all (body_of out) None (body_of rest) }
+    ensures less { work_next result ≡ 0 }
+{
     for it in rest {
         out.push(&it);
     }
@@ -383,7 +514,18 @@ struct Waiting<'m> {
     kept: Facts,
 }
 
-fn next_arm<'m>(waiting: Waiting<'m>, rest: Body<'m>, out: BodyBuf, around: &mut Vec<Around<'m>>) -> Checked<'m> {
+#[total]
+fn next_arm<'m>(waiting: Waiting<'m>, rest: Body<'m>, out: BodyBuf, around: &mut Vec<Around<'m>>) -> Checked<'m>
+    ensures leads {
+        (all : List TheTy)
+        → LeadsTo all around.old around.new result (switched all (body_of out) (body_of rest) waiting)
+    }
+    ensures less {
+        work_around around.new + work_next result
+        ≤ work_around around.old + work_in_arms (arms_with body_of waiting.arms waiting.otherwise)
+          + work_in (body_of rest)
+    }
+{
     let Waiting { on, mut arms, otherwise, checked, facts, kept } = waiting;
     let Some(arm) = arms.next() else {
         around.push(Around { rest, out, after: After::Otherwise { on, checked, kept } });
@@ -396,12 +538,23 @@ fn next_arm<'m>(waiting: Waiting<'m>, rest: Body<'m>, out: BodyBuf, around: &mut
 }
 
 /// Goes on with the body around one that has ended so.
+#[total]
 fn resume_after<'m>(
     outer: Around<'m>,
     ended: Option<Facts>,
     mut inner: BodyBuf,
     around: &mut Vec<Around<'m>>,
-) -> Checked<'m> {
+) -> Checked<'m>
+    ensures leads {
+        (all : List TheTy)
+        → LeadsTo all around.old around.new result
+            (around_it all outer (body_of inner, option_map facts_of ended))
+    }
+    ensures less {
+        work_around around.new + work_next result
+        < work_around around.old + work_in (body_of outer.rest) + work_after outer.after
+    }
+{
     let Around { rest, mut out, after } = outer;
     let facts = match after {
         After::Nothing => {
@@ -449,18 +602,33 @@ fn resume_after<'m>(
     }
 }
 
-pub fn with_body(f: &PackedFunction, body: &BodyBuf) -> PackedFunction {
+/// The function with another body.
+#[total]
+pub fn with_body(f: &PackedFunction, body: &BodyBuf) -> PackedFunction
+    ensures { result ≡ record f.now { body = body.now } }
+{
     PackedFunction::new(&Function { body: body.as_body(), ..f.get() })
 }
 
 /// `None` if the function stays as it is.
-pub fn check_function(packed: &PackedFunction) -> Option<PackedFunction> {
+#[total]
+pub fn check_function(packed: &PackedFunction) -> Option<PackedFunction>
+    ensures {
+        packed.now.entry ≡ Entry.Start
+        → MatchOption result
+            (B.check_function (function_of packed.now) ≡ function_of packed.now)
+            (λ it. (it.entry ≡ Entry.Start) × (function_of it ≡ B.check_function (function_of packed.now)))
+    }
+{
     let f = packed.get();
     if !is_plain(&f.body) {
         return None;
     }
     let mut words = Vec::new();
-    for ty in f.parameters.clone().chain(f.variables.clone()) {
+    for ty in f.parameters.clone() {
+        words.push(ty == Ty::Usize);
+    }
+    for ty in f.variables.clone() {
         words.push(ty == Ty::Usize);
     }
     let out = Checking { words }.check_body(&f.body);

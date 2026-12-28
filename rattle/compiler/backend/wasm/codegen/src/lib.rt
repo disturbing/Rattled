@@ -31,6 +31,7 @@ mod syntax;
 mod table;
 mod words;
 
+pub use checks::check_function;
 pub use library::{About, Export, Exported, Library, Parameter, Step};
 pub use names::name_section;
 pub use program::Error;

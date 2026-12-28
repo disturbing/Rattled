@@ -2,6 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 pub mod Bodies
+pub mod Checks
 pub mod Close
 pub mod Code
 pub mod Helpers
