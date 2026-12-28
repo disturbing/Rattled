@@ -1,0 +1,64 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What was done to the crates, for a backend that isn't `build`'s. `StandsFor` and `Implements` only speak of the
+-- executables that the x86-64 backend makes.
+
+from Prim.Native.Nat use ℕ
+from Rattle.backend.specs.Internal use Item, IsHollowed, ids_of
+from Rattle.backend.types use Program
+from Rattle.beside.specs.Beside use LacksAll
+from Rattle.codegen.specs.Crate use Crate
+from Rattle.codegen.specs.Internal.Index use Every
+from Rattle.folded.specs.Folded use AreFolded
+from Rattle.pruned.specs.Hollowed use Hollows
+from Rattle.pruned.specs.Pruned use Prunes
+from Rattle.pruned.specs.Vacated use Vacates
+from Rattle.pruning.specs.Roots use PrunesFrom
+from Rattle.recurred.specs.Recurred use IsPassedOver
+from Rattle.rewrite.specs.Internal.Applied use Applies, all_exposed
+from Rattle.rewrite.specs.Internal.Rewrite use IsRewrite
+from Rattle.rewrite.specs.Rewrite use Rewrite
+from RattleLanguage.Limits use CompilationConfig
+from RattleMirOptimizer.Operands use EachBy
+from std.List use List
+from std.Path use ◌≡◌
+
+mod _ (limits : CompilationConfig) (main : ℕ) where
+  -- By what each pass ensures.
+  pub data IsStep (old new : List Crate) : Type 0 where
+    has_pruned : Prunes old main new → IsStep old new
+    has_pruned_from : (others : List ℕ) → PrunesFrom old main others new → IsStep old new
+    has_hollowed : (others : List ℕ) → Hollows old main others new → IsStep old new
+    has_vacated : (others : List ℕ) → Vacates limits old main others new → IsStep old new
+    has_folded : AreFolded old new → IsStep old new
+    has_turned : EachBy IsPassedOver old new → IsStep old new
+    has_rewritten : (runs : List Rewrite)
+        → Every IsRewrite runs
+        → Applies limits old runs new
+        → IsStep old new
+
+  -- Any number of them, one after another. None makes atomic operations plain, which needs a program that starts no
+  -- thread and has no foreign code that could.
+  pub data AreSteps : (old new : List Crate) → Type 0 where
+    no_step : (it : List Crate) → AreSteps it it
+    then_steps : {old middle new : List Crate}
+        → IsStep old middle
+        → AreSteps middle new
+        → AreSteps old new
+
+-- What the optimizer did after the atomic operations, one pass after another.
+pub record IsMadeFrom (it : Program) (source new : List Crate) (copies : List Item) (runs : List Rewrite)
+    : Type 0 where
+  pub applied : List Crate
+  pub recurred : List Crate
+  pub folded : List Crate
+  pub hollowed : List Crate
+  pub are_rewrites : Every IsRewrite runs
+  pub lacks : Every (λ (run : Rewrite). LacksAll it.assembly.now run.changed) runs
+  pub applies : Applies it.limits source runs applied
+  pub recurs : EachBy IsPassedOver applied recurred
+  pub folds : AreFolded recurred folded
+  pub hollows : IsHollowed folded it.main (ids_of copies) hollowed
+  pub prunes : PrunesFrom hollowed it.main (ids_of copies) new
+  pub are_copies : copies ≡ all_exposed runs

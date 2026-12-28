@@ -22,7 +22,9 @@ use mir_library::{Bodies, Hint, Source};
 use pool::Pool;
 
 /// `is_o3`: also what the optimizer makes of it, with atomic operations kept as they are.
-pub fn units(program: Program<'_>, is_o3: bool, pool: &Pool) -> Result<Vec<Unit>, BuildError> {
+pub fn units(program: Program<'_>, is_o3: bool, pool: &Pool) -> Result<Vec<Unit>, BuildError>
+    ensures { IfOk result (Passes program.limits program.main program.crates.now) }
+{
     if is_o3 {
         let settings = Config::o3(Scope::WholeProgram).keeping_atomics();
         let hints = loops_apart(program.hints);

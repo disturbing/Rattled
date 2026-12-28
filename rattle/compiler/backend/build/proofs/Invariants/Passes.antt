@@ -5,9 +5,12 @@ from RattleGenerated.Prelude use ThisTarget
 mod Passes {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.backend.crate.given {𝓁} as goal
 from Rattle.backend.specs.Internal use StandsBeside
+from Rattle.backend.specs.Passed use AreSteps
 
 abbrev pub passes-run : goal.passes-run-given {1}
 passes-run = record {
   loop-pass =
-      λ now. StandsBeside now.program.limits now.program.crates.now now.program.main now.units;
+      λ now.
+        StandsBeside now.program.limits now.program.crates.now now.program.main now.units
+        × AreSteps now.program.limits now.program.main now.program.crates.now now.units;
 }

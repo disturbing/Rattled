@@ -1,0 +1,45 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Steps follow each other.
+
+from Prim.Native.Nat use ℕ
+from Rattle.backend.specs.Internal use IsHollowed, Item
+from Rattle.backend.specs.Passed use
+    AreSteps, IsMadeFrom, IsStep, has_folded, has_hollowed, has_pruned_from, has_rewritten, has_turned, no_step,
+    then_steps
+from Rattle.backend.types use Program
+from Rattle.codegen.specs.Crate use Crate
+from Rattle.rewrite.specs.Rewrite use Rewrite
+from RattleLanguage.Limits use CompilationConfig
+from std.List use List
+from std.Logic use inl, inr
+from std.Path use subst⁻¹
+
+pub one_step : {limits : CompilationConfig} {main : ℕ} {old new : List Crate}
+    → IsStep limits main old new
+    → AreSteps limits main old new
+one_step it = then_steps it (no_step _)
+
+pub after_steps : {limits : CompilationConfig} {main : ℕ} {old middle new : List Crate}
+    → AreSteps limits main old middle
+    → AreSteps limits main middle new
+    → AreSteps limits main old new
+after_steps (no_step _) later = later
+after_steps (then_steps first rest) later = then_steps first (after_steps rest later)
+
+if_hollowed : {limits : CompilationConfig} {main : ℕ} {old new : List Crate} {roots : List ℕ}
+    → IsHollowed old main roots new
+    → AreSteps limits main old new
+if_hollowed {limits} {main} {old} (inl same) =
+    subst⁻¹ (AreSteps limits main old) same (no_step old)
+if_hollowed {roots = roots} (inr hollows) = one_step (has_hollowed roots hollows)
+
+pub made_by_steps : {it : Program} {source new : List Crate} {copies : List Item} {runs : List Rewrite}
+    → IsMadeFrom it source new copies runs
+    → AreSteps it.limits it.main source new
+made_by_steps {runs = runs} made =
+    then_steps (has_rewritten runs made.are_rewrites made.applies) (
+      then_steps (has_turned made.recurs) (
+        then_steps (has_folded made.folds) (
+          after_steps (if_hollowed made.hollows) (one_step (has_pruned_from _ made.prunes)))))

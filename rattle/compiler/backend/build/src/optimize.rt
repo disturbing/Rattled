@@ -4,6 +4,7 @@
 //! The MIR optimizer, with the passes that prepare for it and clean up after it.
 
 ghost { from Rattle.backend.specs.Internal use Implements, IsHollowed, IsSourceFor };
+ghost { from Rattle.backend.specs.Passed use AreSteps, IsMadeFrom };
 ghost { from Rattle.beside.specs.Beside use LacksAll };
 ghost { from Rattle.codegen.specs.Internal.Index use Every };
 ghost { from Rattle.pruning.specs.Roots use PrunesFrom };
@@ -63,7 +64,58 @@ where
 
     let plain = remove_atomics(original, optimizer);
     let source = plain.as_slice();
-    let runs = rewrites::run(original, source, *optimizer, program, profile, outgrown, pool);
+    let made = make(original, source, *optimizer, program, profile, outgrown, pool)?;
+    let Made {
+        crates,
+        copies,
+        runs,
+    } = made;
+    Ok(Optimized {
+        units: Units::Changed(crates),
+        copies,
+        runs,
+    })
+}
+
+/// The same for a backend that takes only the crates: no descriptor leads to a copy, and atomic
+/// operations stay as they are.
+pub(crate) fn mir_alone(
+    crates: &[Unit],
+    mut optimizer: Optimizer,
+    program: Program<'_>,
+    pool: &Pool,
+) -> Result<Vec<Unit>, BuildError>
+    ensures { IfOk result (AreSteps program.limits program.main crates.now) }
+{
+    if !crates_suit(crates, program.main) {
+        return Err(BuildError::NoMain);
+    }
+    optimizer.removes_atomics = false;
+    optimizer.budget.specializes_pointers = false;
+    let made = make(crates, crates, optimizer, program, &Profile::none(), &Outgrown::none(), pool)?;
+    Ok(made.crates)
+}
+
+#[derive(Drop)]
+struct Made {
+    crates: Vec<Unit>,
+    copies: Vec<Named<PackedFunction>>,
+    runs: Vec<Rewrite>,
+}
+
+/// `source` is `original`, perhaps with plain atomics.
+fn make(
+    original: &[Unit],
+    source: &[Unit],
+    optimizer: Optimizer,
+    program: Program<'_>,
+    profile: &Profile,
+    outgrown: &Outgrown,
+    pool: &Pool,
+) -> Result<Made, BuildError>
+    ensures { IfOk result λ it. IsMadeFrom program source.now it.crates it.copies it.runs }
+{
+    let runs = rewrites::run(original, source, optimizer, program, profile, outgrown, pool);
     check_ids(program, &runs)?;
 
     // These aren't `Pass`es, since they have to keep the copies, which `main` may not reach.
@@ -75,8 +127,8 @@ where
     let hollowed = hollow(folded, program.main, &roots, pool);
     let kept = prune(&hollowed, program.main, roots, pool)?;
 
-    Ok(Optimized {
-        units: Units::Changed(kept),
+    Ok(Made {
+        crates: kept,
         copies,
         runs,
     })

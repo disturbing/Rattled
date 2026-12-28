@@ -5,3 +5,4 @@ pub mod Allows
 pub mod Build
 pub mod Internal
 pub mod Lemmas
+pub mod Passed
