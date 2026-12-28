@@ -36,16 +36,25 @@ fn format_all(paths: &[String]) -> ExitCode {
     status
 }
 
+/// U+FEFF, which some editors write first in a file.
+const BYTE_ORDER_MARK: &str = "\u{FEFF}";
+
+/// The mark stays where it was. [`format::format`] sees only the text after it.
 #[unconfined]
 fn format_file(path: &str) -> Result<(), String> {
     let text = fs::read_to_string(path).map_err(|error| format!("{error}"))?;
-    let source = SourceFile::new(text).map_err(|_| String::from("it is too large"))?;
+    let (mark, rest) = match text.strip_prefix(BYTE_ORDER_MARK) {
+        Some(rest) => (BYTE_ORDER_MARK, rest),
+        None => ("", text.as_str()),
+    };
+    let source = SourceFile::new(String::from(rest)).map_err(|_| String::from("it is too large"))?;
 
     match format::format(&source) {
         Ok(output) if output.as_str() == source.as_str() => Ok(()),
-        Ok(output) => fs::write(path, output.as_str().as_bytes()).map_err(
-            |error| format!("{error}"),
-        ),
+        Ok(output) => {
+            let formatted = format!("{mark}{}", output.as_str());
+            fs::write(path, formatted.as_bytes()).map_err(|error| format!("{error}"))
+        }
         Err(
             Error::Syntax {
                 origin,

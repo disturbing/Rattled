@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -5 136 136" width="136" height="136" role="img" aria-labelledby="title">
+  <title id="title">Rattled symbol</title>
+  <g fill="#f4512c" fill-rule="evenodd">
+    <path d="M21 19C1 34-4 68 15 85 5 62 9 39 21 19Zm5 12C11 42 8 63 19 75q-5-23 7-44ZM116 25c14 22 12 47-5 68 25-15 27-52 5-68Zm-5 11q10 20-4 44c17-12 18-33 4-44Z"/>
+    <path d="M32 10l47 5c22 2 32 18 28 36q-4 19-27 24l10 13-18 19-18-30-5-1-6 31-26-3 4-20h4l3-13h-4l3-15h-4l4-16h3l3-15h-4Zm22 24-5 22 21 2c14 2 19-20 3-22Z"/>
+    <path d="m91.5 90 7 7-14 16-8-1q-2 0-3-3Zm9 8.6 8 6q5 5-3 9-3 2-9 1l-9-.9Z"/>
+  </g>
+</svg>

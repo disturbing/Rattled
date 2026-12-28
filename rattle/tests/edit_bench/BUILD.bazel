@@ -1,0 +1,28 @@
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+# Times builds after edits with the real compiler, and compares the programs with fresh builds'. It has no
+# limit on time. README.md says how to measure with it.
+sh_test(
+    name = "edit_bench_test",
+    size = "medium",
+    srcs = ["edit_bench_test.sh"],
+    args = ["$(rootpath //bazel:rattle)"],
+    data = [
+        "edit_bench.py",
+        "edit_bench_test.py",
+        "programs.py",
+        "//bazel:rattle",
+        "//library/access:access_files",
+        "//library/alloc:alloc_files",
+        "//library/core:core_files",
+        "//library/global:global_files",
+        "//library/heap:heap_files",
+        "//library/os:os_files",
+        "//library/std:std_files",
+        "//tests:codegen_bench/bench.py",
+    ],
+    tags = ["runs_program"],
+)
