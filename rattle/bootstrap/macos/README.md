@@ -206,7 +206,7 @@ python3 $P pack-proofs --system arm64-macos --proofs build/library-proofs --chec
 python3 $P finish dist
 ```
 
-`finish` writes `install.sh` and `SHA256SUMS` for all archives in the folder, so put the other systems’ archives there first. For x86-64 Linux, start `release-linux` with the tested commit. It packs the compiler, makes the proofs and optionally builds an archive for processors without AVX2. [The ARM64 Linux workflow](../../../.github/workflows/arm64-linux-release.yml) packages and tests the compiler. It does not yet publish a library proof archive. `test_install.py` tests the installer without a release, and `test_release.sh` tests a release on Linux.
+`finish` writes `install.sh` and `SHA256SUMS` for all archives in the folder, so put the other systems’ archives there first. For x86-64 Linux, start `release-linux` with the tested commit. It packs the compiler, makes the proofs and optionally builds an archive for processors without AVX2. [The ARM64 Linux workflow](../../../.github/workflows/arm64-linux-release.yml) checks all seven library crates, installs the compiler with their proofs and runs hello. It keeps both archives and their checksums as a workflow artifact. A maintainer still needs to publish a release. The verdict covers MIR only. `test_install.py` tests the installer without a release, and `test_release.sh` tests a release on Linux.
 
 ## Architecture Highlights
 
