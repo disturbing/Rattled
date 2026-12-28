@@ -8,6 +8,10 @@
 #![total(derives)]
 #![never_panics]
 
+ghost { from Rattle.pruned.specs.Pruned use Prunes };
+ghost { from Rattle.wasm32_input.specs.Lemmas.Passes use Passes };
+ghost { from RattleLemmas.Results use IfOk };
+
 mod again;
 
 pub use again::{Items, Kept};
@@ -57,18 +61,40 @@ fn loops_apart(hints: &[Bodies]) -> Vec<Bodies> {
 }
 
 /// Only what `main` reaches, with no code in methods that nothing calls and no bytes in statics that nothing names.
-fn pruned(program: Program<'_>, pool: &Pool) -> Result<Vec<Unit>, BuildError> {
-    let (main, limits) = (program.main, program.limits);
-    let mut units = kept(program.crates, program, pool)?;
-    if let Some(hollowed) = pruning::hollow(&units, main, &[], pool) {
-        units = kept(&hollowed, program, pool)?;
-    }
-    if let Some(vacated) = pruning::vacate(&units, main, &[], limits, pool) {
-        units = kept(&vacated, program, pool)?;
-    }
-    Ok(units)
+fn pruned(program: Program<'_>, pool: &Pool) -> Result<Vec<Unit>, BuildError>
+    ensures { IfOk result (Passes program.limits program.main program.crates.now) }
+{
+    let units = kept(program.crates, program, pool)?;
+    let hollowed = without_methods(units, program, pool)?;
+    let vacated = without_statics(hollowed, program, pool)?;
+    Ok(vacated)
 }
 
-fn kept(units: &[Unit], program: Program<'_>, pool: &Pool) -> Result<Vec<Unit>, BuildError> {
-    pruning::prune(units, program.main, pool).map_err(|same| BuildError::SameId(same.0))
+fn without_methods(units: Vec<Unit>, program: Program<'_>, pool: &Pool) -> Result<Vec<Unit>, BuildError>
+    ensures { IfOk result (Passes program.limits program.main units) }
+{
+    let Some(hollowed) = pruning::hollow(&units, program.main, &[], pool) else {
+        return Ok(units);
+    };
+    let left = kept(&hollowed, program, pool)?;
+    Ok(left)
+}
+
+fn without_statics(units: Vec<Unit>, program: Program<'_>, pool: &Pool) -> Result<Vec<Unit>, BuildError>
+    ensures { IfOk result (Passes program.limits program.main units) }
+{
+    let Some(vacated) = pruning::vacate(&units, program.main, &[], program.limits, pool) else {
+        return Ok(units);
+    };
+    let left = kept(&vacated, program, pool)?;
+    Ok(left)
+}
+
+fn kept(units: &[Unit], program: Program<'_>, pool: &Pool) -> Result<Vec<Unit>, BuildError>
+    ensures { IfOk result (Prunes units.now program.main) }
+{
+    match pruning::prune(units, program.main, pool) {
+        Ok(kept) => Ok(kept),
+        Err(same) => Err(BuildError::SameId(same.0)),
+    }
 }

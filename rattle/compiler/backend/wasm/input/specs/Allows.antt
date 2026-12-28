@@ -18,4 +18,6 @@ allowances = [
   ("kept", unrestricted),
   ("pruned", unrestricted),
   ("units", unrestricted),
+  ("without_methods", unrestricted),
+  ("without_statics", unrestricted),
 ]

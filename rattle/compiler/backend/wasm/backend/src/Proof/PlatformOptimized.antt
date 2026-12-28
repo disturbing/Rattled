@@ -1,10 +1,12 @@
 -- The claim through Rattle's O3 passes: a module that the backend builds from the crates that the
--- MIR optimizer, turning recursion into loops, folding loads of statics and pruning make keeps the
--- claim that is verified of the crates as written.
+-- MIR optimizer, turning recursion into loops, folding loads of statics, pruning, and emptying the
+-- functions and statics that nothing uses make keeps the claim that is verified of the crates as
+-- written.
 --
 -- Rattle's theorem of each pass (`RattleMirOptimizer.Proofs.Optimized.optimizing_composes`,
 -- `RattleRecursion.Proofs.Theorem.recurring_composes`, `RattleStaticReads.Proofs.Theorem.
--- folding_composes`, `RattlePruning.Proofs.Theorem.pruning_composes`; Apache-2.0, Anthropic PBC)
+-- folding_composes`, `RattlePruning.Proofs.Theorem.pruning_composes`, `hollowing_composes` and
+-- `vacating_composes`; Apache-2.0, Anthropic PBC)
 -- is about fair, endless runs (`Replaces`): if the original is safe, so is the copy, and each
 -- behaviour that the copy allows, the original allows. A run of MIR that ends is such a behaviour:
 -- it takes its steps and then pauses, which is fair, since no thread is left to move
@@ -75,6 +77,7 @@ from RattleGuarantees.Crates use CrateCode, link
 from RattleGuarantees.Guarantee use Claim, IsCorrect, main_call
 from RattleGuarantees.Limit use KeepsWithin, RequestsOnly
 from RattleGuarantees.Verified use IsVerified
+from RattleInstances.Program use no_instances
 from RattleIntegers.Integer use pos
 from RattleLanguage.Limits use CompilationConfig
 from RattleLanguage.Options use all
@@ -97,10 +100,12 @@ from RattleMirOptimizer.Inlined use Functions, with_functions
 from RattleMirOptimizer.Optimized use AreDerived
 from RattleMirOptimizer.Proofs.BlockIds.Linux use linux_ignores_ids
 from RattleMirOptimizer.Proofs.Optimized use optimizing_composes
+from RattlePruning.Hollowed use IsHollowed
 from RattlePruning.Pruned use IsPruned, Items, with_items
-from RattlePruning.Proofs.Live use plain_scene
+from RattlePruning.Proofs.Live use Scene, hollow_scene, plain_scene, target, vacated_scene
 from RattlePruning.Proofs.Machine.Start use starts_too
-from RattlePruning.Proofs.Theorem use pruning_composes
+from RattlePruning.Proofs.Theorem use hollowing_composes, pruning_composes, vacating_composes
+from RattlePruning.Vacated use IsVacated, with_statics
 from RattleRecursion.Proofs.Theorem use recurring_composes
 from RattleRecursion.Recurred use IsRecurred
 from RattleStaticReads.Folded use IsFolded
@@ -619,11 +624,23 @@ pub record IsPrunedTo (main : FunctionId) (old new : Program) : Type 0 where
   pub same_rest : new ≡ with_items old kept
   pub pruned : IsPruned old main kept
 
+-- Functions that `main` can't call emptied (`pruning::hollow`).
+pub record IsHollowedTo (main : FunctionId) (old new : Program) : Type 0 where
+  pub same_rest : new ≡ with_functions old new.functions
+  pub hollowed : IsHollowed old no_instances main new.functions
+
+-- Statics that `main` can't name emptied (`pruning::vacate`).
+pub record IsVacatedTo (main : FunctionId) (old new : Program) : Type 0 where
+  pub same_rest : new ≡ with_statics old new.statics
+  pub vacated : IsVacated old no_instances main new.statics
+
 pub data IsPass (main : FunctionId) (old new : Program) : Type 0 where
   rewrites : IsRewritten old new → IsPass main old new
   recurs : IsRecurredTo old new → IsPass main old new
   folds : IsFoldedTo old new → IsPass main old new
   prunes : IsPrunedTo main old new → IsPass main old new
+  hollows : IsHollowedTo main old new → IsPass main old new
+  vacates : IsVacatedTo main old new → IsPass main old new
   sinks : IsSunkTo old new → IsPass main old new
   checks : IsCheckedTo old new → IsPass main old new
 
@@ -649,6 +666,8 @@ step_calls (rewrites one) = ap calls_of one.same_rest
 step_calls (recurs one) = ap calls_of one.same_rest
 step_calls (folds one) = ap calls_of one.same_rest
 step_calls (prunes one) = ap calls_of one.same_rest
+step_calls (hollows one) = ap calls_of one.same_rest
+step_calls (vacates one) = ap calls_of one.same_rest
 step_calls (sinks one) = ap calls_of one.same_rest
 step_calls (checks one) = ap calls_of one.same_rest
 
@@ -672,6 +691,12 @@ step_replaces {main} {old} {new} (folds one) ignores =
 step_replaces {main} {old} {new} (prunes one) _ =
     subst (λ p. Replaces old p main) (sym one.same_rest)
       (pruning_composes launched old main one.kept _ one.pruned)
+step_replaces {main} {old} {new} (hollows one) _ =
+    subst (λ p. Replaces old p main) (sym one.same_rest)
+      (hollowing_composes launched old main new.functions _ one.hollowed)
+step_replaces {main} {old} {new} (vacates one) _ =
+    subst (λ p. Replaces old p main) (sym one.same_rest)
+      (vacating_composes launched old main new.statics _ one.vacated)
 step_replaces {main} {old} {new} (sinks one) ignores =
     subst (λ p. Replaces old p main) (sym one.same_rest)
       (sinking_composes launched old new.functions (main_call main) one.sunk (λ _. refl) ignores)
@@ -679,8 +704,17 @@ step_replaces {main} {old} {new} (checks one) ignores =
     subst (λ p. Replaces old p main) (sym one.same_rest)
       (checking_composes launched old new.functions (main_call main) one.checked (λ _. refl) ignores)
 
+-- Rattle finds the start of the original for each scene, where a start that faults at once counts.
+scene_starts : (scene : Scene) {first : State}
+    → Starts (as_loaded launched (target scene)) (main_call scene.main) first
+    → (first' : State) × Starts (as_loaded launched scene.source) (main_call scene.main) first'
+scene_starts scene {first} it = elim (starts_too scene _ launched first it) [
+  | inl started ↦ (started.state, started.starts)
+  | inr faults ↦ (halted faulted [], faults)
+]
+
 -- The original starts too: the same way, if only functions change; else as Rattle's proof of
--- pruning finds, where a start that faults at once counts.
+-- pruning finds.
 step_starts : {main : FunctionId} {old new : Program} {first : State} → IsPass main old new
     → Starts (as_loaded launched new) (main_call main) first
     → (first' : State) × Starts (as_loaded launched old) (main_call main) first'
@@ -695,11 +729,14 @@ step_starts {main} {first = first} (checks one) it =
 step_starts {main} {first = first} (folds one) it =
     (first, subst (λ p. Starts (as_loaded launched p) (main_call main) first) one.same_rest it)
 step_starts {main} {first = first} (prunes one) it =
-    elim (starts_too (plain_scene one.pruned) _ launched first
-        (subst (λ p. Starts (as_loaded launched p) (main_call main) first) one.same_rest it)) [
-      | inl started ↦ (started.state, started.starts)
-      | inr faults ↦ (halted faulted [], faults)
-    ]
+    scene_starts (plain_scene one.pruned)
+      (subst (λ p. Starts (as_loaded launched p) (main_call main) first) one.same_rest it)
+step_starts {main} {first = first} (hollows one) it =
+    scene_starts (hollow_scene one.hollowed)
+      (subst (λ p. Starts (as_loaded launched p) (main_call main) first) one.same_rest it)
+step_starts {main} {first = first} (vacates one) it =
+    scene_starts (vacated_scene one.vacated)
+      (subst (λ p. Starts (as_loaded launched p) (main_call main) first) one.same_rest it)
 
 pub starts_back : {main : FunctionId} {old new : Program} {first : State}
     → ArePassed main old new
@@ -840,7 +877,7 @@ mod _ (source : MS.Source) (layout : Layout) (m : Module) (is_module : module_of
 -- run had done so far keeps `always` and the limit (`KeepsSoFar`; under `¬ ¬` if it hadn't
 -- halted). The optimized crates link to the program that runs of Rattle's passes make of the
 -- original's (`ArePassed`: the MIR optimizer, turning recursion into loops, folding loads of
--- statics and pruning, in any order), and the build's indices are theirs (`AreIndices`, which the
+-- statics, pruning, and emptying what nothing uses, in any order), and the build's indices are theirs (`AreIndices`, which the
 -- build checks).
 pub module_meets_claim_optimized {κ μ} :
     {limits : CompilationConfig} {old new : List CrateCode} {it : Indices} {main : FunctionId}

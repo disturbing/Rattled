@@ -11,7 +11,7 @@ from Rattle.wasm_theory.specs.Backend.Loading use no_inputs
 from Rattle.wasm_theory.specs.Backend.Proof.Host use HostContract
 from Rattle.wasm_theory.specs.Backend.Proof.PlatformClaim use WasmKeeps, module_meets_claim
 from Rattle.wasm_theory.specs.Backend.Proof.PlatformOptimized use
-    ArePassed, WasmKeepsSoFar, module_meets_claim_checked, module_meets_claim_sunk
+    ArePassed, WasmKeepsSoFar, module_meets_claim_checked, module_meets_claim_optimized, module_meets_claim_sunk
 use Rattle.wasm_theory.specs.Backend.Proof.PlatformSafety as S
 from Rattle.wasm_theory.specs.Mini.Index use source_of
 use Rattle.wasm_theory.specs.Mini.Source as Mini
@@ -92,4 +92,19 @@ sunk_module_of_keeps {crates = crates} verified by_passes lists made =
     record {
       is = is;
       keeps = module_meets_claim_sunk verified by_passes is.layout is.made is.is_module is.are_indices;
+    }
+
+-- The same with neither.
+pub passed_module_of_keeps {κ μ} : {source : Source} {old crates : List CrateCode} {file : List ℕ}
+    {claim : Inputs → Claim {κ, μ}}
+    → IsVerified x86_64 source.limits linux_calls linux_loader old source.main claim
+    → ArePassed source.main (link x86_64 source.limits linux_calls old) (link x86_64 source.limits linux_calls crates)
+    → Lists source crates
+    → IsModuleOf source Rewrites.None file
+    → KeepsSoFar source Rewrites.None crates file claim
+passed_module_of_keeps {crates = crates} verified by_passes lists made =
+    let is = made crates lists in
+    record {
+      is = is;
+      keeps = module_meets_claim_optimized verified by_passes is.layout is.made is.is_module is.are_indices;
     }

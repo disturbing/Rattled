@@ -65,7 +65,7 @@ AnTT function gives, or `None` where that gives `none`.
 - [ ] 10. `lib.rt`: the theorem above. Its second half is done: `goals/wasm32/specs/Claim.antt` proves that the claim
       follows from it. What that leaves to trust is under "What the claim says of a file".
 - [ ] 11. `input` and `build/wasm.rt`: that what is pruned and optimized before stands for the program (`ArePassed`).
-      `input/src/again.rt` has to give what `pruning` gives.
+      Without `-O3` that is proved (`pruned` in `input/src/lib.rt`). `input/src/again.rt` has to give what `pruning` gives.
 - [ ] 12. `verdict --target wasm32`, which writes a module only with the theorem. Then `--unproved` isn't needed.
 
 What `mini` is the same as has a proof only about x86-64's use of it. That is no matter: only equality is asked here.
@@ -83,6 +83,7 @@ and nothing proves yet that `compile` gives such a file:
 | Rewrites | The claim is verified of | Theorem of by77er's |
 |---|---|---|
 | none | the crates that the source lists | `module_meets_claim` |
+| none | crates that the passes made those of (`ArePassed`) | `module_meets_claim_optimized` |
 | `Sinking` | crates that the passes made those of (`ArePassed`) | `module_meets_claim_sunk` |
 | `SinkingAndChecks`, for `-O3` | the same | `module_meets_claim_checked` |
 
@@ -98,7 +99,7 @@ These are premises that a build has to prove, and nothing does yet:
 
 - **`IsVerified`** of the crates, for x86-64, the source's limits and Linux's table of calls.
 - **`Lists`**: the source has all items of those crates, in their order.
-- **`ArePassed`**, for the second and third row. That is step 11.
+- **`ArePassed`**, for all rows but the first. That is step 11.
 - **`IsModuleOf`** of the file: steps 4 to 10.
 
 The claim is the one for no arguments and no environment. That a run ends isn't promised. Of a run that runs out of fuel,

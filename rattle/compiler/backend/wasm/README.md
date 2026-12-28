@@ -305,7 +305,7 @@ which every claim allows, so you still need to run a program to know that it mak
 - **The crates**: `IsVerified` is a premise. The build doesn't run Rattle's verifier, and the quoting of
   the program's MIR into AnTT (the copy of `listing`, and Rattle's `quote.awk`) is trusted.
 - **The optimizer's postconditions**, for `OPTIMIZE=1` only: `ArePassed` (Rattle's rewrite, recursion,
-  statics and pruning passes, run by `listing optimize`) rests on `IsRewrite` and `Applies`, which
+  statics, pruning and emptying passes, run by `listing optimize`) rests on `IsRewrite` and `Applies`, which
   Rattle's verified optimizer and `apply` ensure, and on the unverified glue in
   `tools/listing/optimize.rt` that calls them. They aren't checked again here, as Rattle's own `-O3`
   build trusts them. Our own two passes after them, sinking panic locations (`Sinking`) and dropping
