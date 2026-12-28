@@ -557,7 +557,8 @@ impl Kept {
             }
         }
 
-        if !self.read_reached(main, &statics, pool) {
+        // Reading numbers the ids that it finds, so there may be too many only now.
+        if !self.read_reached(main, &statics, pool) || self.slots.len() >= MOST_ITEMS {
             return false;
         }
 
