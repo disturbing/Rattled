@@ -1,0 +1,26 @@
+# Copyright 2026 d-rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# x64_v1 has no proofs.
+rattle_library(
+    name = "x64_v1_tests",
+    const_eval = True,
+    proved = False,
+    deps = [
+        "//compiler/backend/abi/ffi/adapters",
+        "//compiler/backend/object",
+        "//compiler/backend/x64_v1",
+        "//compiler/base",
+        "//compiler/pool",
+        "//library/std",
+    ],
+)
+
+rattle_test(
+    name = "x64_v1_tests_run",
+    const_eval = True,
+    crate = ":x64_v1_tests",
+    proved = False,
+)

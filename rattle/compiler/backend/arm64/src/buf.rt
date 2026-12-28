@@ -89,6 +89,14 @@ struct BranchPatch {
     kind: BranchKind,
 }
 
+/// A load or store below FP whose address the words from `start` to `at` put in X15, only for it.
+#[derive(Clone, Copy)]
+struct Computed {
+    start: usize,
+    at: usize,
+    depth: u64,
+}
+
 /// A place in a `CodeBuf`.
 #[derive(Clone, Copy)]
 pub struct Mark {
@@ -111,6 +119,8 @@ pub struct CodeBuf {
     after_label: usize,
     // Frame addresses materialized by the emitter may be used indirectly.
     escaped: Vec<u64>,
+    // Accesses in the order of `at`. Only `promote` reads them, before anything moves a word.
+    computed: Vec<Computed>,
     variable_sp: bool,
 }
 
@@ -125,6 +135,7 @@ impl CodeBuf {
             frame: 0,
             after_label: 0,
             escaped: Vec::new(),
+            computed: Vec::new(),
             variable_sp: false,
         }
     }
@@ -164,6 +175,9 @@ impl CodeBuf {
         self.words.truncate(mark.words);
         self.fixups.truncate(mark.fixups);
         self.patches.truncate(mark.patches);
+        while self.computed.last().is_some_and(|it| it.at >= mark.words) {
+            let _ = self.computed.pop();
+        }
         for label in self.labels.iter_mut() {
             if let Some(at) = label {
                 if *at > mark.words {
@@ -366,6 +380,11 @@ impl CodeBuf {
                 self.variable_sp = true;
             }
         }
+        self.subtract(rd, rn, n);
+    }
+
+    /// `sub_const`, for an address whose uses are known.
+    fn subtract(&mut self, rd: u32, rn: u32, n: u64) {
         if n == 0 {
             if rd != rn {
                 self.emit(mov_sp(rd, rn));
@@ -427,6 +446,19 @@ impl CodeBuf {
         true
     }
 
+    /// Emits `access`, a load or store at `[X15]`, after putting `base - n` there. Such an address below FP
+    /// is used for nothing else, so it doesn't count as escaping.
+    fn access_below(&mut self, base: u32, n: u64, access: u32) {
+        if self.frame != 0 && base == FP {
+            let start = self.words.len();
+            self.subtract(X15, base, n);
+            self.computed.push(Computed { start, at: self.words.len(), depth: n });
+        } else {
+            self.sub_const(X15, base, n);
+        }
+        self.emit(access);
+    }
+
     /// Load `w` bytes from `[base + off]` into `rt` (uses X15 as scratch for large/unaligned offsets).
     pub fn load_at(&mut self, w: Width, rt: u32, base: u32, off: i64) {
         if let Some(offset) = self.stack_offset(w, base, off) {
@@ -449,8 +481,7 @@ impl CodeBuf {
             self.add_const(X15, base, off as u64);
             self.emit(ldr_uoff(w, rt, X15, 0));
         } else {
-            self.sub_const(X15, base, 0i64.wrapping_sub(off).cast_unsigned());
-            self.emit(ldr_uoff(w, rt, X15, 0));
+            self.access_below(base, 0i64.wrapping_sub(off).cast_unsigned(), ldr_uoff(w, rt, X15, 0));
         }
     }
 
@@ -470,8 +501,7 @@ impl CodeBuf {
             self.add_const(X15, base, off as u64);
             self.emit(str_uoff(w, rt, X15, 0));
         } else {
-            self.sub_const(X15, base, 0i64.wrapping_sub(off).cast_unsigned());
-            self.emit(str_uoff(w, rt, X15, 0));
+            self.access_below(base, 0i64.wrapping_sub(off).cast_unsigned(), str_uoff(w, rt, X15, 0));
         }
     }
 

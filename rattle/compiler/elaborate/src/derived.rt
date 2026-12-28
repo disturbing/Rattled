@@ -94,12 +94,14 @@ pub(crate) fn finish_method(cx: &mut Context<'_>, span: Span, ty: Ty) -> Draft
     method.finish()
 }
 
-/// Whether a type's derived `clone` just copies it, as it does if that derives `Copy` and has no type parameter.
+/// A later `derive(Copy)` leaves the Rust dialect's clone at `impl-Clone-by-fields`.
 pub(crate) fn clones_by_copy(cx: &Context<'_>, head: Head) -> bool {
     let Head::Named(id) = head else {
         return false;
     };
-    matches!(cx.types.items().find_child(id, "impl-Copy"), Some(it) if !has_type_parameter(it))
+    let items = cx.types.items();
+    items.find_child(id, "impl-Clone").is_some()
+        && matches!(items.find_child(id, "impl-Copy"), Some(it) if !has_type_parameter(it))
 }
 
 /// Clones each field in turn, unless it just copies.

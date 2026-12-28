@@ -193,6 +193,7 @@ pub fn object(
     defaults: RuntimeConfig,
     reserve: u32,
     foreign_stack: u32,
+    is_v1: bool,
 ) -> Object {
     let tables = table_bytes(defaults.table_space());
     // The caller refuses a larger `reserve` or `foreign_stack`, so each fits an `i32`, and so do the sums: together they
@@ -200,7 +201,7 @@ pub fn object(
     let foreign = (foreign_stack as u64).min(most_foreign_stack(reserve).unwrap_or(0)) as i32;
     let room = reserve.min(MAX_RESERVE) as i32 + HEADROOM_BYTES + foreign;
     let mut definitions = vec![
-        routine(Runtime::Start, "_start", start(main.symbol(), tables, room, fills)),
+        routine(Runtime::Start, "_start", start(main.symbol(), tables, room, fills, is_v1)),
         routine(Runtime::Overflow, "_overflow", breakpoint()),
         routine(Runtime::MapPages, "_map_pages", map()),
         routine(Runtime::UnmapPages, "_unmap_pages", unmap()),
@@ -220,10 +221,12 @@ pub fn object(
         let symbol = Runtime::SystemCall(ItemId::root("exit_group"));
         definitions.push(routine(symbol, "_exit_group", exit()));
     }
-    // The start needs these two whatever the program calls.
+    // The processor check uses the program's usual reporting routine.
     let symbol = Runtime::SystemCall(ItemId::root("report"));
     definitions.push(routine(symbol, "_report", write(Some(STD_ERROR_HANDLE))));
-    definitions.push(processor::text());
+    if !is_v1 {
+        definitions.push(processor::text());
+    }
     let mut imports = vec![main];
     imports.extend(fills.imports.clone());
     Object::new(definitions, imports)
@@ -249,12 +252,14 @@ fn load_stack_limit(asm: &mut Assembler) {
 }
 
 /// `room` is what stays free below the program's limit, above the end of the stack.
-fn start(main: Symbol, tables: u64, room: i32, fills: &Fills) -> Code {
+fn start(main: Symbol, tables: u64, room: i32, fills: &Fills, is_v1: bool) -> Code {
     let mut asm = Assembler::new();
     asm.emit(Alu(And, Rsp, Imm(-16)));
-    // Nothing of Rattle's may run before this.
-    let report = Symbol::Runtime(Runtime::SystemCall(ItemId::root("report")));
-    processor::require_version_3(&mut asm, report, fail);
+    // The link for older processors replaces the instructions that would need this check.
+    if !is_v1 {
+        let report = Symbol::Runtime(Runtime::SystemCall(ItemId::root("report")));
+        processor::require_version_3(&mut asm, report, fail);
+    }
 
     asm.emit(Mov(R12, Imm(STACK_BYTES)));
     record_settings(&mut asm, tables);

@@ -1,6 +1,6 @@
 # Working with this repository
 
-This tree is the **d-rattle** caretaker fork of Anthropic Rattle (`disturbing/rattle`). Before sending or reviewing a change, read [CURATION.md](CURATION.md) and [`.github/AI_REVIEWER_RULES.md`](.github/AI_REVIEWER_RULES.md). Core Language work stays; Extensions (web apps, package managers, kitchen-sink ports) are rejected.
+This tree is the **Rattled** aggregate fork of Anthropic Rattle (`disturbing/Rattled`). Before sending or reviewing a change, read [CURATION.md](CURATION.md) and [`.github/AI_REVIEWER_RULES.md`](.github/AI_REVIEWER_RULES.md). Core Language work stays; Extensions (web apps, package managers, kitchen-sink ports) are rejected.
 
 Rattle is a Rust-like language whose contracts and proofs are written in AnTT, a proof assistant. Neither is Rust, Lean or Agda, so read the matching skill before you write any.
 
@@ -19,6 +19,7 @@ Several people and agents work here at once, and they can't all see each other's
 - **Claim a part before you write any of it,** by pushing the branch `claim.GOAL.PART`. The first push wins. If yours is refused, take another part.
 - **No goal for it yet?** Propose one as a draft pull request, and wait until a person has approved it.
 - A small fix needs no claim. Look at the open pull requests first, then open one.
+- **Small goals are listed in [GOALS.md](https://github.com/disturbing/rattled/blob/goals/GOALS.md),** in order of priority and each with a check. Whoever takes one first pushes the branch `claim.small.ID`, such as `claim.small.G-012`, and a claim is free again a day after its newest commit. A person or their assistant changes the list; whoever works on a goal doesn't.
 
 ## How changes land
 

@@ -1,17 +1,19 @@
 # Builds the compiler for ARM64 Linux by itself, on a GitHub-hosted ARM64 machine, checks it and packs it for a
-# release. Started by hand. It publishes nothing: the last job's artifact is an archive and its SHA-256 sum, which a
-# person puts into a release with those of the other systems (bootstrap/release/package.py finish).
+# release. A maintainer starts it by hand and adds the two archives and SHA-256 sums to those of the other
+# systems (bootstrap/release/package.py finish). The workflow itself publishes nothing.
 #
 #   tested        release-check.yml: every test passed at this commit. It hands on the x86-64 compiler that passed
 #   seed          ubuntu-latest      that one cross-builds the first ARM64 compiler
 #   self-host     ubuntu-24.04-arm   that one builds stage 1, and stage 1 builds stage 2. All of Rattle's code must be equal
 #                                    in the three, though the first was made on x86-64. AnTT's part isn't compared
-#   check         ubuntu-24.04-arm   stage 2 builds, proves and refuses in an image that has no files, and is packed
+#   check         ubuntu-24.04-arm   the static stage 1 compiler builds, proves and refuses in an empty image.
+#                                    Pack that compiler after the checks pass.
+#   proofs        ubuntu-24.04-arm   prove all seven crates, reinstall with proofs and check the MIR verdict on hello
 #
 # So all archives of a release come from one tested compiler. Two equal stages show that the compiler makes itself, not
 # that the first one was honest: that is as in build-rattle.sh, which made the tested one.
 #
-# No theorem covers an ARM64 program, so none covers this compiler. It follows the rules at the top of ci.yml:
+# The verdict covers MIR. No theorem covers the generated ARM64 code. It follows the rules at the top of ci.yml:
 # contents: read, actions pinned to full SHAs, no persisted credentials, no cache kept or shared.
 
 name: arm64-linux-release
@@ -170,6 +172,8 @@ jobs:
     needs: self-host
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
+    outputs:
+      sha256: ${{ steps.archive.outputs.sha256 }}
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -217,17 +221,116 @@ jobs:
             $words hello=rattle/tests/programs/hello/src/main.rt,core,os,std
           test "$(./hello)" = hello
 
-      - name: Write the sums
+      - name: Record the checksum of the tested archive
+        id: archive
+        run: |
+          set -euo pipefail
+          sha256=$(sha256sum dist/rattle-*-arm64-linux.tar.xz | cut -d ' ' -f 1)
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the candidate for the next job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arm64-linux-candidate
+          path: dist/rattle-*-arm64-linux.tar.xz
+          if-no-files-found: error
+          retention-days: 5
+          overwrite: true
+
+  proofs:
+    name: proofs
+    needs: [self-host, check]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 350
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.commit }}
+
+      - name: Take the archive that passed check
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arm64-linux-candidate
+          path: dist
+
+      - name: Prove the library with the compiler and interfaces in the archive
+        env:
+          ARCHIVE_SHA256: ${{ needs.check.outputs.sha256 }}
+          COMPILER_SHA256: ${{ needs.self-host.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          commit=$(git rev-parse HEAD)
+          archive="dist/rattle-${commit:0:9}-arm64-linux.tar.xz"
+          echo "$ARCHIVE_SHA256  $archive" | sha256sum --check --strict -
+          mkdir unpacked
+          tar -xJf "$archive" -C unpacked --strip-components=1
+          echo "$COMPILER_SHA256  unpacked/bin/rattle" | sha256sum --check --strict -
+          grep -Fx "commit $commit" unpacked/BUILD-INFO
+          cache=$(mktemp -d "${RUNNER_TEMP:?}/rattle-prove.XXXXXXXX")
+          trap 'rm -rf "$cache"' EXIT
+          export ANTT_CACHE_DIR="$cache/antt" XDG_CACHE_HOME="$cache/xdg"
+          mkdir "$ANTT_CACHE_DIR" "$XDG_CACHE_HOME"
+          # prove_library reads each crate's own BUILD.bazel, including its exclusions.
+          python3 -Bu rattle/bootstrap/macos/prove_library.py --rattle "$PWD/unpacked/bin/rattle" \
+            --target aarch64-linux --interfaces "$PWD/unpacked/lib/aarch64-linux" \
+            --logic-cache "$PWD/logic" -j 2 "$PWD/proofs" core os access global alloc heap std
+
+      - name: Pack the proofs and checksum both archives
+        run: |
+          set -euo pipefail
+          python3 -B rattle/bootstrap/release/package.py pack-proofs --system arm64-linux \
+            --proofs proofs --checked logic/checked_linux_logic dist
+          python3 -B rattle/bootstrap/release/package.py finish dist
+          (cd dist && sha256sum --check --strict SHA256SUMS)
+
+      - name: Prove and run hello using only the installation
+        run: |
+          set -euo pipefail
+          archive=$(basename dist/rattle-*-arm64-linux.tar.xz .tar.xz)
+          work=$(mktemp -d "${RUNNER_TEMP:?}/rattle-install.XXXXXXXX")
+          trap 'rm -rf "$work"' EXIT
+          cp rattle/tests/programs/hello/src/main.rt "$work/hello.rt"
+          ln -s "$PWD/dist" "$work/dist"
+          cd "$work"
+          mkdir home tmp
+          clean() {
+            env -i HOME="$work/home" TMPDIR="$work/tmp" PATH="$work/home/.local/bin:/usr/bin:/bin" \
+              ANTT_CACHE_DIR="$work/home/antt-cache" XDG_CACHE_HOME="$work/home/cache" "$@"
+          }
+          clean RATTLE_PROOFS=1 RATTLE_DOWNLOADS="file://$work/dist" sh dist/install.sh
+          folder="$work/home/.rattle/$archive"
+          compiler="$work/home/.local/bin/rattle"
+          read -ra logic < "$folder/logic.words"
+          logic+=(--checked-logic "$folder/checked")
+          below=() theorems=()
+          for crate in core os access global alloc heap std; do
+            below+=(--interface "$folder/lib/aarch64-linux/$crate.rti" --contracts "$folder/proofs/$crate.contracts")
+            theorems+=("$folder/proofs/$crate.theorem")
+          done
+          clean "$compiler" theorem --target aarch64-linux --crate-name hello --output hello.theorem \
+            "${logic[@]}" "${below[@]}" --untracked hello.rt
+          clean "$compiler" verdict --target aarch64-linux --crate-name hello --output hello \
+            "${logic[@]}" "${theorems[@]}" hello.theorem 2>notes || { cat notes >&2; exit 1; }
+          grep -F "the verdict covers this program's MIR, but no theorem covers the ARM64 code made from it" notes
+          clean ./hello > actual
+          printf 'hello\n' | diff -u - actual
+
+      - name: Write the two archive sums for the release
         run: |
           set -euo pipefail
           cd dist
+          # The release installer will be generated again with the archives of all systems.
           sha256sum rattle-*.tar.xz > SHA256SUMS
           { echo '```'; cat SHA256SUMS; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Keep the archive
+      - name: Keep the compiler and its library proofs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rattle-arm64-linux
-          path: dist
+          path: |
+            dist/*.tar.xz
+            dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 30

@@ -10,8 +10,9 @@ wasm32` needs `--unproved`, and no step that makes or checks a proof takes the t
 
 ## What is trusted until then
 
-- **All of `codegen`** but its encoder (step 1), since only tests compare it with `backend`. `tests/compare.py`
-  computes `backend` with `antt nf` on a program and compares the bytes. A match says nothing about another program.
+- **The parts of `codegen` still unchecked [below](#in-this-order)**. Steps 1–3 and 6 establish agreement for
+  the encoder, helpers, word operations and instruction selection. For whole programs, `tests/compare.py` computes
+  `backend` with `antt nf` and compares the bytes. A match says nothing about another program.
 - **`input` and `compiler/cli/rattle/src/build/wasm.rt`**, which pick the passes that run before, and refuse programs.
 - **The compiler itself,** as in any `--unproved` build: the front end, and the passes as they were run.
 - **What by77er's proof trusts too:** the model of WebAssembly, the runtime that runs the module, and the host

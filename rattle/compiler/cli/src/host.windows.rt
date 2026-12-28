@@ -14,6 +14,11 @@ pub fn links_windows() -> bool {
     true
 }
 
+/// The older Windows compiler builds for the processors it can run on. Only the bootstrap chooses this.
+pub fn windows_x64_v1() -> bool {
+    matches!(option_env!("RATTLE_WINDOWS_X64_V1"), Some("1"))
+}
+
 /// Whether `\` ends a folder in the paths that the program gets.
 pub fn splits_at_backslash() -> bool {
     true
