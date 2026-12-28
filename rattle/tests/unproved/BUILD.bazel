@@ -70,7 +70,6 @@ logic_test(
     compiler = "//bazel:rattle",
     data = [":core"],
     program = "racing.sh",
-    tags = ["manual"],
 )
 
 logic_test(
@@ -90,7 +89,6 @@ logic_test(
     compiler = "//bazel:rattle",
     data = [":core"],
     program = "damaged.sh",
-    tags = ["manual"],
 )
 
 logic_test(
@@ -121,7 +119,6 @@ logic_test(
     compiler = "//bazel:rattle",
     data = [":core"],
     program = "dependency_order.sh",
-    tags = ["manual"],
 )
 
 logic_test(
@@ -130,7 +127,6 @@ logic_test(
     compiler = "//bazel:rattle",
     data = [":core"],
     program = "swapped.sh",
-    tags = ["manual"],
 )
 
 logic_test(
@@ -349,4 +345,12 @@ logic_test(
     compiler = "//bazel:rattle",
     data = ["//library/core:core_files"],
     program = "arm64_large_frame.sh",
+)
+
+logic_test(
+    name = "arm64_shifts_test",
+    size = "small",
+    compiler = "//bazel:rattle",
+    data = ["//library/core:core_files"],
+    program = "arm64_shifts.sh",
 )

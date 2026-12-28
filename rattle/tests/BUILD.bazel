@@ -2,3 +2,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Each folder here is a program that the compiler builds. defs.bzl has the rules that test them.
+
+# edit_bench takes the summary and the comparison from it.
+exports_files(["codegen_bench/bench.py"])

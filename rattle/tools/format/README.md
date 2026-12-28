@@ -19,7 +19,7 @@ It is also only tested that `format` ends without a refusal, and that formatting
 ## Known limits
 
 - Only the parser knows where AnTT text is, so the spec splits that into tokens as if it were Rattle. A `//` or a lone `"` in an AnTT comment can then get a file refused, and many lone quotes take quadratic time. After a lone quote, the spec may not protect the spaces and commas in a later comment.
-- It refuses a file that starts with a byte order mark or a `#!` line.
+- It refuses a file that starts with a `#!` line.
 - A comment keeps its carriage return, so a file with those gets mixed line endings.
 
 ## What it leaves, and how it breaks lines

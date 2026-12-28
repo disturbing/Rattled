@@ -226,7 +226,7 @@ def verify_manifest(repository, tag, path, run, pins=Path(__file__).with_name("p
     # Only the manifests pinned at the move use the old identity. Get their bundles from the current repository.
     signer = repository
     extra = []
-    if repository == "disturbing/Rattled":
+    if repository.lower() == "disturbing/rattled":  # GitHub ignores case in names and reports the current spelling.
         digest = json.loads(pins.read_text(encoding="utf-8")).get(tag)
         if digest is not None:
             if sum_of(path) != digest:

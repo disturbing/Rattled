@@ -312,6 +312,23 @@ class Finding(unittest.TestCase):
         with self.assertRaisesRegex(toolchain.Wrong, "differs"):
             toolchain.verify_manifest(repository, tag, path, lambda *args: self.fail("unexpected lookup"), pins)
 
+    def test_the_pinned_manifests_need_no_exact_spelling_of_the_repository(self):
+        path = self.folder / "manifest.json"
+        path.write_bytes(b"original manifest")
+        tag = toolchain.tag_of(self.OLD)
+        pins = self.folder / "pins.json"
+        pins.write_text(json.dumps({tag: toolchain.sum_of(path)}))
+
+        def gh(*words):
+            self.calls.append(words)
+            return "signed bundle" if words[0] == "api" else ""
+
+        for repository in ["disturbing/rattled", "disturbing/Rattled"]:
+            self.calls.clear()
+            toolchain.verify_manifest(repository, tag, path, gh, pins)
+            _, verify = self.calls
+            self.assertEqual(verify[verify.index("--repo") + 1], "disturbing/rattle")
+
 
 class Affected(Tree):
     def test_it_names_the_packages_of_changed_files(self):
