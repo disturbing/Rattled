@@ -108,15 +108,36 @@ rattle_logic(
     visibility = ["//visibility:public"],
 )
 
+# The libraries of `backend_logic` and four passes, in the order that they have in `logic`. A crate's contracts are only
+# good in a logic that lists the same libraries in the same order, and `cli_logic` has to take those of this one.
 rattle_logic(
     name = "wasm_logic",
     tags = ["manual"],
-    base = ":backend_logic",
     libraries = {
+        "//compiler/backend/refinement/behavior": "RattleBehavior",
+        "//compiler/backend/refinement/instances": "RattleInstances",
+        "//compiler/backend/refinement/function": "RattleFunction",
+        "//compiler/backend/refinement/threads": "RattleThreads",
+        "//compiler/backend/abi/layout/usable": "RattleUsable",
+        "//compiler/backend/abi/tables/model": "RattleTables",
+        "//compiler/backend/abi/tables/runtime": "RattleTableRuntime",
+        "//compiler/backend/abi/tables/assembly": "RattleTableAssembly",
+        "//compiler/backend/abi/tables/cache": "RattleTableCache",
+        "//compiler/base/lists": "RattleLists",
         "//compiler/backend/passes/common/theory": "RattleMirOptimizer",
         "//compiler/backend/passes/prune/theory": "RattlePruning",
         "//compiler/backend/passes/statics/theory": "RattleStaticReads",
         "//compiler/backend/passes/recursion/theory": "RattleRecursion",
+        "//compiler/lemmas": "RattleLemmas",
+        "//compiler/backend/refinement/model/source:x86": "X86",
+        "//compiler/backend/refinement/model/source:x86-user": "X86User",
+        "//compiler/backend/refinement/model/words": "RattleX86Words",
+        "//compiler/backend/refinement/model/arithmetic": "RattleX86Arithmetic",
+        "//compiler/backend/refinement/model/floats": "RattleX86Floats",
+        "//compiler/backend/refinement/model/decoding": "RattleX86Decoding",
+        "//compiler/backend/refinement/model/execution": "RattleX86Execution",
+        "//compiler/backend/refinement/model/instructions": "RattleX86Instructions",
+        "//compiler/backend/refinement/model/process": "RattleX86Process",
         "//compiler/backend/wasm/model": "Wasm",
     },
     visibility = ["//visibility:public"],
