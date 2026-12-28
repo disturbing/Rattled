@@ -4,6 +4,24 @@
 //! A value that only one branch reads is built in that branch. The counterpart of `WasmBackend.Sinking`, which
 //! says when it applies.
 
+ghost { from Rattle.mir.specs.Bodies use arms_with, body_of, statement_of };
+ghost { from Rattle.mir.specs.Items use function_of };
+ghost { from Rattle.mir.specs.Meaning use function_ref_of, generic_arg_of, operand_of, place_of, rvalue_of, ty_of };
+ghost { from Rattle.mir.types use item-Entry as Entry };
+ghost { from Rattle.wasm32.specs.Checking use among };
+ghost {
+  from Rattle.wasm32.specs.Sinking use
+    LeadsTo, Starts, armed, around_it, begun, built_by_it, dead_of, head_ok, outcome, stepped, sunk_outcome,
+    windowed, work_after, work_around, work_in, work_in_arms, work_next, work_of, work_sunk, work_window
+};
+ghost { from Rattle.wasm32.types use sinking-Next as Following };
+ghost { use Rattle.wasm_theory.specs.Backend.Sinking as S };
+ghost { from RattleLemmas.Options use MatchOption };
+ghost { from native.Bool use eqb };
+ghost { from std.Bool use ◌||◌ };
+ghost { from std.List use map };
+ghost { from std.Option use map as option_map };
+
 use mir::{
     Arm, ArmBuf, Body, BodyBuf, FunctionRef, GenericArg, List, Local, Operand, PackedFunction, Place, Preorder,
     Projection, Rvalue, Statement, Ty,
@@ -18,41 +36,78 @@ struct Dead {
 }
 
 impl Dead {
-    fn has(&self, local: Local) -> bool {
+    #[total]
+    fn has(&self, local: Local) -> bool
+        ensures { result ≡ dead_of self.now local }
+    {
         self.locals.contains(&local)
     }
 
-    fn operand_ok(&self, a: Operand) -> bool {
+    #[total]
+    fn operand_ok(&self, a: Operand) -> bool
+        ensures { result ≡ S.operand_ok (dead_of self.now) (operand_of a) }
+    {
         match a {
             Operand::Copy(z) => !self.has(z),
             _ => true,
         }
     }
 
-    fn operands_ok(&self, all: &List<'_, Operand>) -> bool {
-        all.clone().all(|a| self.operand_ok(a))
+    #[total]
+    fn operands_ok(&self, all: &List<'_, Operand>) -> bool
+        ensures { result ≡ S.operands_ok (dead_of self.now) (map operand_of all.now) }
+    {
+        for a in all.clone() {
+            if !self.operand_ok(a) {
+                return false;
+            }
+        }
+        true
     }
 
-    fn place_ok(&self, p: &Place<'_>) -> bool {
-        self.operand_ok(p.pointer)
-            && p.projections.clone().all(|it| match it {
-                Projection::Element(a) | Projection::Further(a) => self.operand_ok(a),
-                Projection::Field(..) | Projection::Unaligned => true,
-            })
+    #[total]
+    fn place_ok(&self, p: &Place<'_>) -> bool
+        ensures { result ≡ S.place_ok (dead_of self.now) (place_of p.now) }
+    {
+        if !self.operand_ok(p.pointer) {
+            return false;
+        }
+        for it in p.projections.clone() {
+            if let Projection::Element(a) | Projection::Further(a) = it {
+                if !self.operand_ok(a) {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
-    fn argument_ok(&self, it: GenericArg) -> bool {
+    #[total]
+    fn argument_ok(&self, it: GenericArg) -> bool
+        ensures { result ≡ S.argument_ok (dead_of self.now) (generic_arg_of it) }
+    {
         match it {
             GenericArg::Known(_) => true,
             GenericArg::FromTable(a) | GenericArg::TablePart(a, _) => self.operand_ok(a),
         }
     }
 
-    fn arguments_ok(&self, all: &List<'_, GenericArg>) -> bool {
-        all.clone().all(|a| self.argument_ok(a))
+    #[total]
+    fn arguments_ok(&self, all: &List<'_, GenericArg>) -> bool
+        ensures { result ≡ S.arguments_ok (dead_of self.now) (map generic_arg_of all.now) }
+    {
+        for a in all.clone() {
+            if !self.argument_ok(a) {
+                return false;
+            }
+        }
+        true
     }
 
-    fn callee_ok(&self, it: &FunctionRef<'_>) -> bool {
+    #[total]
+    fn callee_ok(&self, it: &FunctionRef<'_>) -> bool
+        ensures { result ≡ S.callee_ok (dead_of self.now) (function_ref_of it.now) }
+    {
         match it {
             FunctionRef::Function(_, arguments) => self.arguments_ok(arguments),
             FunctionRef::Method(witness, _, _, arguments) => {
@@ -62,7 +117,10 @@ impl Dead {
         }
     }
 
-    fn rvalue_ok(&self, it: &Rvalue<'_>) -> bool {
+    #[total]
+    fn rvalue_ok(&self, it: &Rvalue<'_>) -> bool
+        ensures { result ≡ S.rvalue_ok (dead_of self.now) (rvalue_of it.now) }
+    {
         match it {
             Rvalue::Operand(a)
             | Rvalue::Unary(_, _, a)
@@ -86,6 +144,25 @@ impl Dead {
             _ => true,
         }
     }
+
+    /// Whether the statement is one that this pass handles, and reads none of them, but for the bodies in it.
+    #[total]
+    fn head_ok(&self, it: &Statement<'_>) -> bool
+        ensures { result ≡ head_ok (dead_of self.now) (statement_of it.now) }
+    {
+        match it {
+            Statement::Assign(_, e) => self.rvalue_ok(e),
+            Statement::Store(p, a) => self.place_ok(p) && self.operand_ok(*a),
+            Statement::Bulk(_, _, sources) => self.operands_ok(sources),
+            Statement::Call(_, f, arguments) => self.callee_ok(f) && self.operands_ok(arguments),
+            Statement::ReadConstant(_, witness, _, _) => self.argument_ok(*witness),
+            Statement::Vector(..) | Statement::WithWitness(..) => false,
+            Statement::Return(a) => self.operand_ok(*a),
+            Statement::Exit(_) | Statement::Label(_) | Statement::Abort(_) | Statement::Unreachable => true,
+            Statement::Cond(a, _, _) | Statement::Switch(a, _, _) => self.operand_ok(*a),
+            Statement::WithStorage(..) | Statement::Block(_) | Statement::Loop(_) => true,
+        }
+    }
 }
 
 /// `x = construct(…)`.
@@ -98,7 +175,10 @@ struct Built<'m> {
 }
 
 impl<'m> Built<'m> {
-    fn statement(&self) -> Statement<'m> {
+    #[total]
+    fn statement(&self) -> Statement<'m>
+        ensures { statement_of result ≡ built_by_it self.now }
+    {
         Statement::Assign(self.local, Rvalue::Construct(self.ty, self.variant, self.fields.clone()))
     }
 }
@@ -157,14 +237,37 @@ enum Next<'m> {
     Ended(Option<BodyBuf>),
 }
 
+/// Whether none of these reads the local.
+#[total]
+fn leaves_alone(fields: &List<'_, Operand>, y: Local) -> bool
+    ensures { result ≡ S.operands_ok (λ z. eqb z y) (map operand_of fields.now) }
+{
+    for a in fields.clone() {
+        if let Operand::Copy(z) = a {
+            if z == y {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// The start of a window, if there is one here.
-fn window_at<'m>(dead: &Dead, built: Built<'m>, mut rest: Body<'m>) -> Option<Window<'m>> {
+#[total]
+fn window_at<'m>(dead: &Dead, built: Built<'m>, mut rest: Body<'m>) -> Option<Window<'m>>
+    ensures {
+        MatchOption result
+            (S.window (dead_of dead.now) built.local (ty_of built.ty) built.variant (map operand_of built.fields)
+              (body_of rest)
+              ≡ None)
+            (Starts (dead_of dead.now) built (body_of rest))
+    }
+{
     let mut own = BodyBuf::new();
-    loop {
+    'rest: loop {
         match rest.next()? {
             Statement::Assign(y, e) => {
-                let changes = built.fields.clone().any(|a| a == Operand::Copy(y));
-                if dead.has(y) || !dead.rvalue_ok(&e) || changes {
+                if dead.has(y) || !dead.rvalue_ok(&e) || !leaves_alone(&built.fields, y) {
                     return None;
                 }
                 own.push(&Statement::Assign(y, e));
@@ -191,10 +294,13 @@ fn window_at<'m>(dead: &Dead, built: Built<'m>, mut rest: Body<'m>) -> Option<Wi
 
 /// `None` if the body reads a dead local anywhere but in such a branch. Bodies nest as deep as the source does, so
 /// this keeps its own stack.
-fn sink_body(dead: &Dead, body: &Body<'_>) -> Option<BodyBuf> {
+#[total]
+fn sink_body(dead: &Dead, body: &Body<'_>) -> Option<BodyBuf>
+    ensures { option_map body_of result ≡ S.sink_body (dead_of dead.now) (body_of body.now) }
+{
     let mut around = Vec::new();
     let mut next = Next::Nested(Now { dead: dead.clone(), rest: body.clone(), out: BodyBuf::new() });
-    loop {
+    'next: loop {
         next = match next {
             Next::Nested(now) => sink_to_nested(now, &mut around),
             Next::Ended(done) => match around.pop() {
@@ -205,7 +311,11 @@ fn sink_body(dead: &Dead, body: &Body<'_>) -> Option<BodyBuf> {
     }
 }
 
-fn sink_to_nested<'m>(now: Now<'m>, around: &mut Vec<Around<'m>>) -> Next<'m> {
+#[total]
+fn sink_to_nested<'m>(now: Now<'m>, around: &mut Vec<Around<'m>>) -> Next<'m>
+    ensures leads { LeadsTo around.old around.new result (outcome (Following.Nested now)) }
+    ensures less { work_around around.new + work_next result < work_around around.old + work_in (body_of now.rest) + 1 }
+{
     let Now { mut dead, mut rest, mut out } = now;
     while let Some(first) = rest.next() {
         if let Statement::Assign(local, Rvalue::Construct(ty, variant, fields)) = &first {
@@ -225,13 +335,22 @@ fn sink_to_nested<'m>(now: Now<'m>, around: &mut Vec<Around<'m>>) -> Next<'m> {
 }
 
 /// Does the window's side, as it is or with fewer locals dead.
+#[total]
 fn begin_side<'m>(
     window: Window<'m>,
     dead: Dead,
     rest: Body<'m>,
     out: BodyBuf,
     around: &mut Vec<Around<'m>>,
-) -> Next<'m> {
+) -> Next<'m>
+    ensures leads {
+        LeadsTo around.old around.new result (begun (dead_of dead) (body_of out) (body_of rest) window)
+    }
+    ensures less {
+        work_around around.new + work_next result
+        ≤ work_around around.old + work_in (body_of rest) + work_window window + work_in (body_of window.side) + 1
+    }
+{
     let inner = if window.is_prefixed {
         let mut fewer = (*dead.locals).clone();
         fewer.remove(&window.built.local);
@@ -251,33 +370,31 @@ enum Sunk<'m> {
     Next(Next<'m>),
 }
 
+#[total]
 fn sink_statement<'m>(
     dead: Dead,
     it: Statement<'m>,
     rest: Body<'m>,
     mut out: BodyBuf,
     around: &mut Vec<Around<'m>>,
-) -> Sunk<'m> {
-    let is_ok = match &it {
-        Statement::Assign(_, e) => dead.rvalue_ok(e),
-        Statement::Store(p, a) => dead.place_ok(p) && dead.operand_ok(*a),
-        Statement::Bulk(_, _, sources) => dead.operands_ok(sources),
-        Statement::Call(_, f, arguments) => dead.callee_ok(f) && dead.operands_ok(arguments),
-        Statement::ReadConstant(_, witness, _, _) => dead.argument_ok(*witness),
-        Statement::Vector(..) | Statement::WithWitness(..) => false,
-        Statement::Return(a) => dead.operand_ok(*a),
-        Statement::Exit(_) | Statement::Label(_) | Statement::Abort(_) | Statement::Unreachable => true,
-        Statement::Cond(a, _, _) | Statement::Switch(a, _, _) => dead.operand_ok(*a),
-        Statement::WithStorage(..) | Statement::Block(_) | Statement::Loop(_) => true,
-    };
-    if !is_ok {
+) -> Sunk<'m>
+    ensures leads {
+        sunk_outcome around.old around.new result
+          (stepped (dead_of dead) (body_of out) (body_of rest) (statement_of it))
+    }
+    ensures less {
+        work_around around.new + work_sunk result
+        ≤ work_around around.old + work_of (statement_of it) + work_in (body_of rest)
+    }
+{
+    if !dead.head_ok(&it) {
         return Sunk::Next(Next::Ended(None));
     }
     let (after, body) = match it {
         Statement::WithStorage(x, ty, body) => (After::Storage(x, ty), body),
         Statement::Cond(test, on_true, on_false) => (After::First { test, on_false }, on_true),
         Statement::Switch(on, arms, otherwise) => {
-            return Sunk::Next(next_arm(on, arms, otherwise, ArmBuf::new(), (dead, rest, out), around));
+            return Sunk::Next(next_arm(on, arms, otherwise, ArmBuf::new(), dead, rest, out, around));
         }
         Statement::Block(body) => (After::Block, body),
         Statement::Loop(body) => (After::Loop, body),
@@ -291,25 +408,43 @@ fn sink_statement<'m>(
     Sunk::Next(Next::Nested(Now { dead: inner, rest: body, out: BodyBuf::new() }))
 }
 
+#[total]
 fn next_arm<'m>(
     on: Operand,
     mut arms: List<'m, Arm<'m>>,
     otherwise: Body<'m>,
     sunk: ArmBuf,
-    (dead, rest, out): (Dead, Body<'m>, BodyBuf),
+    dead: Dead,
+    rest: Body<'m>,
+    out: BodyBuf,
     around: &mut Vec<Around<'m>>,
-) -> Next<'m> {
+) -> Next<'m>
+    ensures leads {
+        LeadsTo around.old around.new result (armed (dead_of dead) (body_of out) (body_of rest) on sunk arms otherwise)
+    }
+    ensures less {
+        work_around around.new + work_next result
+        ≤ work_around around.old + work_in_arms (arms_with body_of arms otherwise) + work_in (body_of rest)
+    }
+{
     let inner = dead.clone();
-    let (after, body) = match arms.next() {
-        Some(arm) => (After::Arms { on, keys: arm.keys, arms, otherwise, sunk }, arm.body),
-        None => (After::Otherwise { on, sunk }, otherwise),
+    let Some(arm) = arms.next() else {
+        around.push(Around { dead, rest, out, after: After::Otherwise { on, sunk } });
+        return Next::Nested(Now { dead: inner, rest: otherwise, out: BodyBuf::new() });
     };
-    around.push(Around { dead, rest, out, after });
-    Next::Nested(Now { dead: inner, rest: body, out: BodyBuf::new() })
+    around.push(Around { dead, rest, out, after: After::Arms { on, keys: arm.keys, arms, otherwise, sunk } });
+    Next::Nested(Now { dead: inner, rest: arm.body, out: BodyBuf::new() })
 }
 
 /// Goes on with the body around one that has ended so.
-fn go_on<'m>(outer: Around<'m>, done: Option<BodyBuf>, around: &mut Vec<Around<'m>>) -> Next<'m> {
+#[total]
+fn go_on<'m>(outer: Around<'m>, done: Option<BodyBuf>, around: &mut Vec<Around<'m>>) -> Next<'m>
+    ensures leads { LeadsTo around.old around.new result (around_it outer (option_map body_of done)) }
+    ensures less {
+        work_around around.new + work_next result
+        < work_around around.old + work_in (body_of outer.rest) + work_after outer.after
+    }
+{
     let Around { dead, rest, mut out, after } = outer;
     let after = match after {
         After::Window(window) => return after_side(*window, done, dead, rest, out, around),
@@ -328,7 +463,7 @@ fn go_on<'m>(outer: Around<'m>, done: Option<BodyBuf>, around: &mut Vec<Around<'
         After::Second { test, mut first } => out.push_cond(test, &mut first, &mut inner),
         After::Arms { on, keys, arms, otherwise, mut sunk } => {
             sunk.push_arm(keys, &mut inner);
-            return next_arm(on, arms, otherwise, sunk, (dead, rest, out), around);
+            return next_arm(on, arms, otherwise, sunk, dead, rest, out, around);
         }
         After::Otherwise { on, mut sunk } => out.push_switch(on, &mut sunk, &mut inner),
         After::Block => out.push_block(&mut inner),
@@ -340,6 +475,7 @@ fn go_on<'m>(outer: Around<'m>, done: Option<BodyBuf>, around: &mut Vec<Around<'
 
 /// A branch as it is, if it can be; else with the value built first; and else no window, and the statement that builds
 /// the value is like any other.
+#[total]
 fn after_side<'m>(
     mut window: Window<'m>,
     done: Option<BodyBuf>,
@@ -347,7 +483,16 @@ fn after_side<'m>(
     rest: Body<'m>,
     mut out: BodyBuf,
     around: &mut Vec<Around<'m>>,
-) -> Next<'m> {
+) -> Next<'m>
+    ensures leads {
+        LeadsTo around.old around.new result
+          (windowed (dead_of dead) (body_of out) (body_of rest) window (option_map body_of done))
+    }
+    ensures less {
+        work_around around.new + work_next result
+        < work_around around.old + work_in (body_of rest) + work_window window
+    }
+{
     let Some(mut side) = done else {
         if !window.is_prefixed {
             window.is_prefixed = true;
@@ -371,14 +516,20 @@ fn after_side<'m>(
         return begin_side(window, dead, rest, out, around);
     }
     let Window { mut own, test, first, after, .. } = window;
-    let mut first = first.unwrap_or_else(|| BodyBuf::new());
+    let mut first = match first {
+        Some(first) => first,
+        None => BodyBuf::new(),
+    };
     out.append(&mut own);
     out.push_cond(test, &mut first, &mut side);
     Next::Nested(Now { dead, rest: after, out })
 }
 
 /// The locals that a body builds from operands.
-fn built_in(body: &Body<'_>, found: &mut HashSet<Local>) {
+#[total]
+fn built_in(body: &Body<'_>, found: &mut HashSet<Local>)
+    ensures { (z : _) → among found.new z ≡ (among found.old z || S.is_among (S.built_in (body_of body.now)) z) }
+{
     let mut walk = Preorder::new(body.clone(), ());
     while let Some(it) = walk.next_untagged() {
         match &it {
@@ -392,7 +543,15 @@ fn built_in(body: &Body<'_>, found: &mut HashSet<Local>) {
 }
 
 /// The function with those locals sunk that sink on their own, or `None` if it stays as it is.
-pub fn sink_function(packed: &PackedFunction) -> Option<PackedFunction> {
+#[total]
+pub fn sink_function(packed: &PackedFunction) -> Option<PackedFunction>
+    ensures {
+        packed.now.entry ≡ Entry.Start
+        → MatchOption result
+            (S.sink_function (function_of packed.now) ≡ function_of packed.now)
+            (λ it. (it.entry ≡ Entry.Start) × (function_of it ≡ S.sink_function (function_of packed.now)))
+    }
+{
     let f = packed.get();
     let mut built = HashSet::new();
     built_in(&f.body, &mut built);

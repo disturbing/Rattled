@@ -16,6 +16,7 @@ pub mod Resuming
 pub mod Runs
 pub mod Selecting
 pub mod Sections
+pub mod Sinking
 pub mod Tables
 pub mod Types
 pub mod Commands

@@ -61,7 +61,7 @@ AnTT function gives, or `None` where that gives `none`.
 - [ ] 7. `bodies.rt`, `bodies/functions.rt`: the same function, for the homes that `Choice` says, or a stub where it says none.
       `bodies/uses.rt` and `bodies/choices.rt` pick the homes, and need nothing but step 0.
 - [ ] 8. `mini/data.rt`, `loading.rt`, `table.rt`, `survey.rt`, `program.rt`: the same data and the same module.
-- [ ] 9. `resume.rt`, `sinking.rt`, `checks.rt`: the same MIR. `resume.rt` and `checks.rt` are proved.
+- [x] 9. `resume.rt`, `sinking.rt`, `checks.rt`: the same MIR.
 - [ ] 10. `lib.rt`: the theorem above. Its second half is done: `goals/wasm32/specs/Claim.antt` proves that the claim
       follows from it. What that leaves to trust is under "What the claim says of a file".
 - [ ] 11. `input` and `build/wasm.rt`: that what is pruned and optimized before stands for the program (`ArePassed`).
@@ -353,9 +353,9 @@ needn't give the same.
 - [x] **`selecting.rt`**
   - as in `WasmBackend.Selecting`: `local_type`, `value_in`, `is_divisor`, `never_traps`, `effect`, `effects`, `all_set`, `select_code`, `branch_code`
   - otherwise: `is_worth_it` (`cost`, up to `most_cost`); `type_of` (`Wasm.Step.ty_of`); `on_one` (cases of `effect`); `on_two` (cases of `effect`)
-- [ ] **`sinking.rt`**
+- [x] **`sinking.rt`**
   - as in `WasmBackend.Sinking`: `operand_ok`, `operands_ok`, `place_ok`, `argument_ok`, `arguments_ok`, `callee_ok`, `rvalue_ok`, `sink_body`, `sink_statement`, `built_in`, `sink_function`
-  - otherwise: `window_at` (the start of `window`, with `prefixed`); `sink_to_nested` (`sink_body` up to a statement with others in it); `begin_side` (the side in `window`); `after_side` (the rest of `window`); `next_arm` (`sink_statement` of a `Switch`); `go_on` (the rest of `sink_body`); `statement` (the statement of a nested body, built again); `has` (the predicate `dead`)
+  - otherwise: `head_ok` (what `sink_statement` asks before it goes into a statement); `leaves_alone` (what `window` asks of an assignment); `window_at` (the start of `window`, with `prefixed`); `sink_to_nested` (`sink_body` up to a statement with others in it); `begin_side` (the side in `window`); `after_side` (the rest of `window`); `next_arm` (`sink_statement` of a `Switch`); `go_on` (the rest of `sink_body`); `statement` (the statement that builds the value); `has` (the predicate `dead`)
 - [ ] **`sources.rt`**
   - otherwise: `new` (a constructor); `now` (a field); `add` (none: this file only says what a later build can keep); `declaration` (none: the same); `function` (none: the same); `numbers_of` (none: the same); `function_at` (a lookup in the program); `is_full` (none: there are too many items to number); `take` (none: the same); `set_names` (none: the same); `take_declaration` (none: the same); `deepen` (none: the same); `note_shapes` (none: the same); `deep` (none: the same); `shape_stamp` (none: the same); `shapes_stamp` (none: the same); `stamp` (none: the same); `add_terms` (none: the same); `ids_of_function` (none: the same); `ids_of_declaration` (none: the same)
 - [ ] **`survey.rt`**

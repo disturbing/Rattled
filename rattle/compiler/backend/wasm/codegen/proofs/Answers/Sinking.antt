@@ -1,0 +1,442 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `sinking.rt` gives what the AnTT backend's `Sinking` gives.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Sinking {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim use grind_qf, omega
+use Rattle.goal_lemmas.specs.Bridge {𝓁} as bridge
+from Rattle.mir.specs.Bodies use arms_with, body_of, statement_of
+from Rattle.mir.specs.Items use written_function_of
+from Rattle.mir.specs.Left use tagged_left
+from Rattle.mir.specs.Lemmas.Walks use size_in_statement
+from Rattle.mir.specs.Meaning use operand_of, ty_of
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.crate.proofs.Checking use append_skip, arms_last, arms_push, none_yet, one_more
+from Rattle.wasm32.crate.proofs.Sinking use
+    among_keys, finds_dead, fresh, has_nothing, is_passed, just_one, led, left_entered, left_in_body, one_less, opens,
+    popped_from, project_ok, pushed, pushed_work, sink_steps, starts, steps, sunk_nothing, takes_arm, takes_last,
+    window_from, window_steps
+from Rattle.wasm32.specs.Checking use among, arms_onto
+from Rattle.wasm32.specs.Reversed use reversed
+from Rattle.wasm32.specs.Sinking use
+    around_all, dead_of, inside_of, onto, onward, sinks_alone, stepped_to, steps_ok, windowed, work_around, work_in
+use Rattle.wasm_theory.specs.Backend.Sinking as S
+from RattleLanguage.Options use bind
+use RattleLanguage.Syntax
+from RattleLanguage.Syntax use Body, skip
+from std.Bool use true, ◌&&◌
+from std.List use []
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, fun_ext, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- What reads none of the locals
+
+pub sinking-impl-Dead-place_ok-returns-then-not-operand_ok :
+    goal.sinking-impl-Dead-place_ok-returns-then-not-operand_ok-goal
+sinking-impl-Dead-place_ok-returns-then-not-operand_ok known =
+    let p = known.args.p.now in
+    let dead = dead_of known.args.self.now in
+    let is = sym known.operand_ok.ensures.value ∙ known.if-not-operand_ok.is in
+    sym (project_ok dead (Syntax.deref (operand_of p.pointer) (ty_of p.ty)) p.projections
+      ∙ ap (λ it. it && steps_ok dead p.projections) is)
+
+pub sinking-impl-Dead-place_ok-returns-then-not-operand_ok-2 :
+    goal.sinking-impl-Dead-place_ok-returns-then-not-operand_ok-2-goal
+sinking-impl-Dead-place_ok-returns-then-not-operand_ok-2 known =
+    let p = known.args.p.now in
+    let dead = dead_of known.args.self.now in
+    let whole = project_ok dead (Syntax.deref (operand_of p.pointer) (ty_of p.ty)) p.projections in
+    let is = rw known.in-Some.is at known.next.ensures.value.lower in
+    let left = known.loop-it.invariant in
+    elim known.after-match-it-3.branch [
+      | inl way ↦ grind_qf only (whole, is, left, way.in-Element.is, way.a-is, known.operand_ok-2.ensures.value,
+          known.if-not-operand_ok-2.is)
+      | inr way ↦ grind_qf only (whole, is, left, way.in-Further.is, way.a-is, known.operand_ok-2.ensures.value,
+          known.if-not-operand_ok-2.is)
+    ]
+
+pub sinking-impl-Dead-place_ok-returns : goal.sinking-impl-Dead-place_ok-returns-goal
+sinking-impl-Dead-place_ok-returns known =
+    let p = known.args.p.now in
+    let dead = dead_of known.args.self.now in
+    let whole = project_ok dead (Syntax.deref (operand_of p.pointer) (ty_of p.ty)) p.projections in
+    let is = rw known.in-None.is at known.next.ensures.value.lower in
+    grind_qf only (whole, is.0, known.loop-it.invariant, known.operand_ok.ensures.value, known.if-not-operand_ok.is)
+
+-- ---- A window
+
+pub sinking-window_at-returns-in-Cond : goal.sinking-window_at-returns-in-Cond-goal
+sinking-window_at-returns-in-Cond known =
+    let (same, window, stops, less) = known.rest.invariant in
+    let is = rw known.in_ok-next.is at known.next.ensures.value.lower in
+    let reads = sym known.operand_ok.ensures.value ∙ known.if-not-operand_ok.is in
+    starts (dead_of known.args.dead.now) _ known.in-Cond.field-2 refl refl (rw known.in-Cond.is at is) reads window
+      stops less
+
+pub sinking-window_at-rest-preserved : goal.sinking-window_at-rest-preserved-goal
+sinking-window_at-rest-preserved known =
+    let (same, window, stops, less) = known.rest.invariant in
+    let dead = dead_of known.args.dead.now in
+    let is = rw (known.in_ok-next.is, known.in-Assign.is) at known.next.ensures.value.lower in
+    let alive = sym known.has.ensures.value ∙ known.if-has.is in
+    let reads = sym known.rvalue_ok.ensures.value ∙ known.if-not-rvalue_ok.is in
+    let keeps = sym known.leaves_alone.ensures.value ∙ known.if-not-leaves_alone.is in
+    let own = body_of known.rest.own in
+    (same,
+      window ∙ window_steps dead known.args.built own _ _ is alive reads keeps
+      ∙ ap (λ it. onto it (window_from dead skip (body_of known.borrow-next.new) known.args.built))
+          (sym known.push.ensures.value),
+      λ no_rest. stops (sink_steps dead _ _ is alive no_rest),
+      omega (ap work_in is, less))
+
+pub sinking-begin_side-returns-clause-leads : goal.sinking-begin_side-returns-clause-leads-goal
+sinking-begin_side-returns-clause-leads known =
+    let window = known.args.window in
+    let dead = dead_of known.args.dead in
+    let inner : dead_of known.if-is_prefixed.inner ≡ inside_of dead window =
+      elim known.if-is_prefixed.branch [
+        | inl way ↦
+            let copy = way.clone-fewer.ensures.value (λ _ _. grind_qf) in
+            let less = one_less (way.remove.ensures.value bridge.default_hasher).1 (λ x y. grind_qf) (λ y. grind_qf) in
+            rw (way.inner-is, way.new.ensures.value, way.if-is_prefixed.is) (
+              less ∙ ap (λ it. S.minus (among it) window.built.local) (copy ∙ way.deref-locals.ensures.value))
+        | inr way ↦ rw (way.inner-is, way.if-is_prefixed.is) (ap among way.clone-inner.ensures.value.0.locals)
+      ] in
+    pushed known.push.ensures.value
+      (rw (known.new-2.ensures.value, known.clone-side.ensures.value) (
+        ap (windowed dead (body_of known.args.out) (body_of known.args.rest) window)
+          (fresh _ (body_of window.side) known.new-3.ensures.value
+            ∙ ap (λ it. S.sink_body it (body_of window.side)) inner)))
+
+pub sinking-begin_side-returns-clause-less : goal.sinking-begin_side-returns-clause-less-goal
+sinking-begin_side-returns-clause-less known =
+    rw known.clone-side.ensures.value
+      (omega (rw known.new-2.ensures.value at (pushed_work known.push.ensures.value)))
+
+-- ---- Into a statement
+
+pub sinking-sink_statement-returns-clause-leads : goal.sinking-sink_statement-returns-clause-leads-goal
+sinking-sink_statement-returns-clause-leads known =
+    let dead = dead_of known.args.dead in
+    let out = body_of known.args.out in
+    let rest = body_of known.args.rest in
+    let ok = sym known.head_ok.ensures.value ∙ known.if-not-head_ok.is in
+    let inner = ap among known.clone-inner.ensures.value.0.locals in
+    let starts : (body : Body) → onward (dead_of known.clone-inner.result) (body_of known.new-2.result) body
+          ≡ S.sink_body dead body =
+      λ body. fresh _ body known.new-2.ensures.value ∙ ap (λ it. S.sink_body it body) inner in
+    pushed known.push-2.ensures.value (elim known.match-it.branch [
+      | inl way ↦
+          let it = way.in-WithStorage in
+          rw (way.value-field-0-is, way.value-field-1-is, it.is, starts (body_of it.field-2)) refl
+      | inr (inl way) ↦
+          let it = way.in-Cond in
+          let reads : S.operand_ok dead (operand_of it.field-0) ≡ true = rw it.is at ok in
+          rw (way.value-field-0-is, way.value-field-1-is, it.is, starts (body_of it.field-1), reads) refl
+      | inr (inr (inl way)) ↦
+          let it = way.in-Block in
+          rw (way.value-field-0-is, way.value-field-1-is, it.is, starts (body_of it.field-0)) refl
+      | inr (inr (inr way)) ↦
+          let it = way.in-Loop in
+          rw (way.value-field-0-is, way.value-field-1-is, it.is, starts (body_of it.field-0)) refl
+    ])
+
+pub sinking-sink_statement-returns-clause-less : goal.sinking-sink_statement-returns-clause-less-goal
+sinking-sink_statement-returns-clause-less known =
+    let pushes = pushed_work known.push-2.ensures.value in
+    elim known.match-it.branch [
+      | inl way ↦
+          rw (way.value-field-1-is, way.in-WithStorage.is) (omega (rw way.value-field-0-is at pushes))
+      | inr (inl way) ↦ rw (way.value-field-1-is, way.in-Cond.is) (omega (rw way.value-field-0-is at pushes))
+      | inr (inr (inl way)) ↦ rw (way.value-field-1-is, way.in-Block.is) (omega (rw way.value-field-0-is at pushes))
+      | inr (inr (inr way)) ↦ rw (way.value-field-1-is, way.in-Loop.is) (omega (rw way.value-field-0-is at pushes))
+    ]
+
+pub sinking-next_arm-returns-else-next-clause-leads : goal.sinking-next_arm-returns-else-next-clause-leads-goal
+sinking-next_arm-returns-else-next-clause-leads known =
+    let is = rw known.in-None.is at known.next-arm.ensures.value.lower in
+    let dead = dead_of known.args.dead in
+    let last = body_of known.args.otherwise in
+    let starts = fresh _ last known.new.ensures.value
+      ∙ ap (λ it. S.sink_body it last) (ap among known.clone-inner.ensures.value.0.locals) in
+    pushed known.push.ensures.value (rw (starts, is.0) (
+      ap (stepped_to dead (body_of known.args.out) (body_of known.args.rest))
+        (sym (takes_last (operand_of known.args.on) known.args.sunk (S.sink_body dead last)))))
+
+pub sinking-next_arm-returns-else-next-clause-less : goal.sinking-next_arm-returns-else-next-clause-less-goal
+sinking-next_arm-returns-else-next-clause-less known =
+    let is = rw known.in-None.is at known.next-arm.ensures.value.lower in
+    rw is.0 (omega (pushed_work known.push.ensures.value))
+
+pub sinking-next_arm-returns-clause-leads : goal.sinking-next_arm-returns-clause-leads-goal
+sinking-next_arm-returns-clause-leads known =
+    let is = rw known.in-Some.is at known.next-arm.ensures.value.lower in
+    let dead = dead_of known.args.dead in
+    let first = known.in-Some.field-0 in
+    let more = S.sink_arms dead (arms_with body_of known.borrow-next.new known.args.otherwise) in
+    let starts = fresh _ (body_of first.body) known.new-2.ensures.value
+      ∙ ap (λ it. S.sink_body it (body_of first.body)) (ap among known.clone-inner.ensures.value.0.locals) in
+    pushed known.push-2.ensures.value (rw (starts, is) (
+      ap (stepped_to dead (body_of known.args.out) (body_of known.args.rest))
+        (sym (takes_arm (operand_of known.args.on) known.args.sunk first.keys (S.sink_body dead (body_of first.body))
+          more))))
+
+pub sinking-next_arm-returns-clause-less : goal.sinking-next_arm-returns-clause-less-goal
+sinking-next_arm-returns-clause-less known =
+    let is = rw known.in-Some.is at known.next-arm.ensures.value.lower in
+    rw is (omega (pushed_work known.push-2.ensures.value))
+
+-- ---- Out of a statement
+
+pub sinking-go_on-returns-in-First-clause-leads : goal.sinking-go_on-returns-in-First-clause-leads-goal
+sinking-go_on-returns-in-First-clause-leads known =
+    let starts = fresh _ (body_of known.in-First.on_false) known.new.ensures.value
+      ∙ ap (λ it. S.sink_body it (body_of known.in-First.on_false))
+          (ap among known.clone-of_inner.ensures.value.0.locals) in
+    pushed known.push.ensures.value (rw (starts, known.in-First.is, known.in-Some.is) refl)
+
+pub sinking-go_on-returns-in-First-clause-less : goal.sinking-go_on-returns-in-First-clause-less-goal
+sinking-go_on-returns-in-First-clause-less known =
+    rw known.in-First.is (omega (pushed_work known.push.ensures.value))
+
+pub sinking-go_on-returns-in-Arms-clause-leads : goal.sinking-go_on-returns-in-Arms-clause-leads-goal
+sinking-go_on-returns-in-Arms-clause-leads known =
+    let way = known.in-Arms in
+    let dead = dead_of known.args.outer.dead in
+    let more = S.sink_arms dead (arms_with body_of way.arms way.otherwise) in
+    let same : (λ all. arms_onto known.borrow-push_arm-in-Arms.new all)
+          ≡ (λ all. arms_onto way.sunk (Syntax.arm way.keys (body_of known.in-Some.field-0) all)) =
+      fun_ext λ all. ap (λ it. arms_onto it all) known.push_arm.ensures.value ∙ arms_push way.sunk _ all in
+    known.next_arm.ensures.leads
+    ∙ ap (around_all (reversed known.args.around.old)) (rw (way.is, known.in-Some.is) (
+        ap (λ make. stepped_to dead (body_of known.args.outer.out) (body_of known.args.outer.rest)
+            (bind more λ all. some (Syntax.switch (operand_of way.on) (make all)))) same))
+
+pub sinking-go_on-returns-clause-leads : goal.sinking-go_on-returns-clause-leads-goal
+sinking-go_on-returns-clause-leads known =
+    led known.end-around (elim known.match-after-2.branch [
+      | inl way ↦ rw (way.out-is, way.in-Storage.is, known.in-Some.is, way.push_storage.ensures.value) refl
+      | inr (inl way) ↦ rw (way.out-is, way.in-Second.is, known.in-Some.is, way.push_cond.ensures.value) refl
+      | inr (inr (inl way)) ↦
+          rw (way.out-is, way.in-Otherwise.is, known.in-Some.is, way.push_switch.ensures.value,
+            arms_last way.in-Otherwise.sunk known.in-Some.field-0) refl
+      | inr (inr (inr (inl way))) ↦
+          rw (way.out-is, way.in-Block.is, known.in-Some.is, way.push_block.ensures.value) refl
+      | inr (inr (inr (inr way))) ↦ rw (way.out-is, way.in-Loop.is, known.in-Some.is, way.push_loop.ensures.value) refl
+    ])
+
+-- ---- A body
+
+pub sinking-sink_to_nested-returns-in-Some-clause-leads : goal.sinking-sink_to_nested-returns-in-Some-clause-leads-goal
+sinking-sink_to_nested-returns-in-Some-clause-leads known =
+    let (around, _, holds) = known.loop-rest.invariant in
+    let it = known.in-Construct in
+    let is = rw (known.in-Some.is, known.in-Assign.is, it.is) at known.next.ensures.value.lower in
+    let sinks = sym known.has.ensures.value ∙ known.if-has.is in
+    let reads = sym known.operands_ok.ensures.value ∙ known.if-operands_ok.is in
+    let out = body_of known.loop-rest.out in
+    let begins = (rw (known.in-Some-window_at.is, known.clone.ensures.value, known.clone-then-operands_ok.ensures.value)
+      at known.window_at.ensures.value).leads out in
+    known.begin_side.ensures.leads
+    ∙ led around (
+        sym begins
+        ∙ sym (opens (dead_of known.loop-rest.dead) out (body_of known.borrow-next.new)
+            (record { local = known.in-Assign.field-0; ty = it.field-0; variant = it.field-1; fields = it.field-2 })
+            is sinks reads)
+        ∙ holds)
+
+pub sinking-sink_to_nested-returns-in-Next-clause-leads : goal.sinking-sink_to_nested-returns-in-Next-clause-leads-goal
+sinking-sink_to_nested-returns-in-Next-clause-leads known =
+    let (around, _, holds) = known.loop-rest.invariant in
+    let is = rw known.in-Some.is at known.next.ensures.value.lower in
+    let first = statement_of known.in-Some.field-0 in
+    let dead = dead_of known.loop-rest.dead in
+    let rest = body_of known.borrow-next.new in
+    let quiet : S.window_of dead first (λ x ty variant fields. S.window dead x ty variant fields rest) ≡ none =
+      elim known.after-match-first.branch [
+        | inl way ↦ elim way.after-if-has.branch [
+          | inl one ↦
+              let fields = one.clone.ensures.value in
+              let left = one.clone-then-operands_ok.ensures.value in
+              let found = rw (one.in-None-window_at.is, fields, left) at one.window_at.ensures.value in
+              rw (way.in-Assign.is, way.in-Construct.is, found) grind_qf
+          | inr one ↦ elim one.not-then-has.branch [
+            | inl two ↦
+                rw (way.in-Assign.is, way.in-Construct.is, sym way.has.ensures.value ∙ two.if-has.is) refl
+            | inr two ↦
+                rw (way.in-Assign.is, way.in-Construct.is, sym two.operands_ok.ensures.value ∙ two.if-operands_ok.is)
+                  grind_qf
+          ]
+        ]
+        | inr way ↦ grind_qf way
+      ] in
+    led known.end-around refl ∙ rw known.in-Next.is at known.sink_statement.ensures.leads
+    ∙ led around (sym (steps dead (body_of known.loop-rest.out) rest first is quiet) ∙ holds)
+
+pub sinking-sink_to_nested-loop-rest-preserved : goal.sinking-sink_to_nested-loop-rest-preserved-goal
+sinking-sink_to_nested-loop-rest-preserved known =
+    let (around, less, holds) = known.loop-rest.invariant in
+    let is = rw known.in-Some.is at known.next.ensures.value.lower in
+    let first = statement_of known.in-Some.field-0 in
+    let dead = dead_of known.loop-rest.dead in
+    let rest = body_of known.borrow-next.new in
+    let quiet : S.window_of dead first (λ x ty variant fields. S.window dead x ty variant fields rest) ≡ none =
+      elim known.after-match-first.branch [
+        | inl way ↦ elim way.after-if-has.branch [
+          | inl one ↦
+              let fields = one.clone.ensures.value in
+              let left = one.clone-then-operands_ok.ensures.value in
+              let found = rw (one.in-None-window_at.is, fields, left) at one.window_at.ensures.value in
+              rw (way.in-Assign.is, way.in-Construct.is, found) grind_qf
+          | inr one ↦ elim one.not-then-has.branch [
+            | inl two ↦
+                rw (way.in-Assign.is, way.in-Construct.is, sym way.has.ensures.value ∙ two.if-has.is) refl
+            | inr two ↦
+                rw (way.in-Assign.is, way.in-Construct.is, sym two.operands_ok.ensures.value ∙ two.if-operands_ok.is)
+                  grind_qf
+          ]
+        ]
+        | inr way ↦ grind_qf way
+      ] in
+    let (stays, goes) = rw known.in-On.is at known.sink_statement.ensures.leads in
+    let done = rw known.in-On.is at known.sink_statement.ensures.less in
+    (stays ∙ around, omega (ap work_in is, ap work_around stays, done, less),
+      goes ∙ sym (steps dead (body_of known.loop-rest.out) rest first is quiet) ∙ holds)
+
+pub sinking-sink_to_nested-loop-rest-smaller : goal.sinking-sink_to_nested-loop-rest-smaller-goal
+sinking-sink_to_nested-loop-rest-smaller known =
+    let is = rw known.in-Some.is at known.next.ensures.value.lower in
+    let stays = (rw known.in-On.is at known.sink_statement.ensures.leads).0 in
+    let done = rw known.in-On.is at known.sink_statement.ensures.less in
+    omega (ap work_in is, ap work_around stays, done)
+
+pub sinking-sink_to_nested-returns-clause-leads : goal.sinking-sink_to_nested-returns-clause-leads-goal
+sinking-sink_to_nested-returns-clause-leads known =
+    let (around, _, holds) = known.loop-rest.invariant in
+    let is = rw known.in-None.is at known.next.ensures.value.lower in
+    let out = body_of known.loop-rest.out in
+    let ends : some out ≡ onward (dead_of known.loop-rest.dead) out (body_of known.loop-rest.rest) =
+      rw is.0 (ap some (sym (append_skip out))) in
+    led (known.end-around ∙ around) (ends ∙ holds)
+
+pub sinking-sink_body-next-preserved : goal.sinking-sink_body-next-preserved-goal
+sinking-sink_body-next-preserved known =
+    let before = known.next.invariant in
+    elim known.match-next.branch [
+      | inl way ↦
+          rw (way.around-is, way.value-is) (way.sink_to_nested-next.ensures.leads ∙ rw way.in-Nested.is at before)
+      | inr way ↦
+          let pops = rw way.in-Some.is at (bridge.popped _ way.pop.ensures.last way.pop.ensures.rest) in
+          rw (way.around-is, way.value-is)
+            (way.go_on-next.ensures.leads ∙ sym (popped_from pops) ∙ rw way.in-Ended.is at before)
+    ]
+
+pub sinking-sink_body-next-smaller : goal.sinking-sink_body-next-smaller-goal
+sinking-sink_body-next-smaller known = elim known.match-next.branch [
+  | inl way ↦ rw (way.around-is, way.value-is, way.in-Nested.is) (omega way.sink_to_nested-next.ensures.less)
+  | inr way ↦
+      let pops = rw way.in-Some.is at (bridge.popped _ way.pop.ensures.last way.pop.ensures.rest) in
+      rw (way.around-is, way.value-is, way.in-Ended.is) (omega (pushed_work pops, way.go_on-next.ensures.less))
+]
+
+-- ---- A function
+
+pub sinking-built_in-loop-walk-init : goal.sinking-built_in-loop-walk-init-goal
+sinking-built_in-loop-walk-init known = λ z.
+    let whole = left_in_body z (body_of known.args.body.now) [] in
+    rw (known.new-walk.ensures.value, known.clone.ensures.value) (grind_qf only whole)
+
+pub sinking-built_in-loop-walk-preserved : goal.sinking-built_in-loop-walk-preserved-goal
+sinking-built_in-loop-walk-preserved known = λ z.
+    let it = statement_of known.in-Some.field-0 in
+    let after = tagged_left known.borrow-next_untagged.new in
+    let is = rw known.in-Some.is at known.next_untagged.ensures.value in
+    let before = rw is at (known.loop-walk.invariant z) in
+    elim known.after-match-it.branch [
+      | inl way ↦
+          let more = one_more (way.insert.ensures.value bridge.default_hasher).1 (λ x y. grind_qf) z in
+          rw (way.found-is, way.walk-is)
+            (grind_qf only (more, rw (way.in-Assign.is, way.in-Construct.is) at before))
+      | inr (inl way) ↦ rw (way.found-is, way.walk-is) (grind_qf only (rw way.in-WithWitness.is at before))
+      | inr (inr way) ↦
+          let passed : is_passed it ≡ true = grind_qf way.match-it in
+          let entered = left_entered z it after passed in
+          rw (way.found-is, way.walk-is, way.enter.ensures.value) (grind_qf only (entered, before))
+    ]
+
+pub sinking-built_in-loop-walk-smaller : goal.sinking-built_in-loop-walk-smaller-goal
+sinking-built_in-loop-walk-smaller known =
+    let is = rw known.in-Some.is at known.next_untagged.ensures.value in
+    let size = size_in_statement tt (statement_of known.in-Some.field-0) in
+    elim known.after-match-it.branch [
+      | inl way ↦ rw (is, way.walk-is) (omega (size []))
+      | inr (inl way) ↦ rw (is, way.walk-is) (omega (size []))
+      | inr (inr way) ↦ rw (is, way.walk-is, way.enter.ensures.value) (omega (size _))
+    ]
+
+pub sinking-sink_function-loop-x-init : goal.sinking-sink_function-loop-x-init-goal
+sinking-sink_function-loop-x-init known = λ z.
+    let empty = none_yet _ known.new-alone.ensures.value z in
+    let keys = among_keys known.borrow-built_in.new z in
+    rw (empty, known.into_iter.ensures.value.0) (grind_qf only keys)
+
+pub sinking-sink_function-loop-x-preserved : goal.sinking-sink_function-loop-x-preserved-goal
+sinking-sink_function-loop-x-preserved known = λ z.
+    let body = body_of known.args.packed.now.body in
+    let x = known.in-Some.field-0.now in
+    let is = rw known.in-Some.is at known.next.ensures.value in
+    let one = just_one (none_yet _ known.new-one.ensures.value)
+      (one_more (known.insert.ensures.value bridge.default_hasher).1 (λ x y. grind_qf)) in
+    let sunk : known.is_some.result ≡ sinks_alone body x = grind_qf in
+    let before = known.loop-x.invariant z in
+    elim known.if-is_some.branch [
+      | inl way ↦
+          let more = one_more (way.insert-then-is_some.ensures.value bridge.default_hasher).1 (λ x y. grind_qf) z in
+          rw way.alone-is (grind_qf only (more, before, is, sunk, way.if-is_some.is))
+      | inr way ↦ rw way.alone-is (grind_qf only (before, is, sunk, way.if-is_some.is))
+    ]
+
+pub sinking-sink_function-returns-then-is_empty : goal.sinking-sink_function-returns-then-is_empty-goal
+sinking-sink_function-returns-then-is_empty known = λ start.
+    let f = known.args.packed.now in
+    let body = body_of f.body in
+    let is = rw known.in-None.is at known.next.ensures.value.lower in
+    let found = finds_dead body _ _ _ (none_yet _ known.new-built.ensures.value)
+      (rw known.get-f.ensures.value at known.built_in.ensures.value)
+      (λ z. grind_qf only (rw is.0 at (known.loop-x.invariant z))) in
+    let empty = has_nothing known.loop-x.alone (sym known.is_empty.ensures.size ∙ known.if-is_empty.is) in
+    rw start (
+      ap (λ dead. S.sunk_with (written_function_of f) (S.sink_body dead body)) (sym found ∙ empty)
+      ∙ sunk_nothing (written_function_of f))
+
+pub sinking-sink_function-returns-in_err-body : goal.sinking-sink_function-returns-in_err-body-goal
+sinking-sink_function-returns-in_err-body known = λ start.
+    let f = known.args.packed.now in
+    let body = body_of f.body in
+    let is = rw known.in-None.is at known.next.ensures.value.lower in
+    let found = finds_dead body _ _ _ (none_yet _ known.new-built.ensures.value)
+      (rw known.get-f.ensures.value at known.built_in.ensures.value)
+      (λ z. grind_qf only (rw is.0 at (known.loop-x.invariant z))) in
+    let sunk = rw (known.in_err-body.is, known.new-2.ensures.value, known.get-f.ensures.value)
+      at known.sink_body-body.ensures.value in
+    rw start (
+      ap (λ dead. S.sunk_with (written_function_of f) (S.sink_body dead body)) (sym found)
+      ∙ ap (S.sunk_with (written_function_of f)) (sym sunk))
+
+pub sinking-sink_function-returns : goal.sinking-sink_function-returns-goal
+sinking-sink_function-returns known = λ start.
+    let f = known.args.packed.now in
+    let body = body_of f.body in
+    let is = rw known.in-None.is at known.next.ensures.value.lower in
+    let found = finds_dead body _ _ _ (none_yet _ known.new-built.ensures.value)
+      (rw known.get-f.ensures.value at known.built_in.ensures.value)
+      (λ z. grind_qf only (rw is.0 at (known.loop-x.invariant z))) in
+    let sunk = rw (known.in_ok-body.is, known.new-2.ensures.value, known.get-f.ensures.value)
+      at known.sink_body-body.ensures.value in
+    rw known.with_body.ensures.value (start, rw start (
+      sym (
+        ap (λ dead. S.sunk_with (written_function_of f) (S.sink_body dead body)) (sym found)
+        ∙ ap (S.sunk_with (written_function_of f)) (sym sunk))))

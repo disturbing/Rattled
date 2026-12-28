@@ -22,6 +22,7 @@ pub mod Reversed
 pub mod Runs
 pub mod Same
 pub mod Selecting
+pub mod Sinking
 pub mod Walk
 pub mod Waiting
 pub mod Whole

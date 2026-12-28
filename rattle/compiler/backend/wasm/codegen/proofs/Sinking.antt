@@ -1,0 +1,403 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `Sinking` gives what comes of the bodies that wait in `sinking.rt`.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.mir.specs.Bodies use append, body_of
+from Rattle.mir.specs.Meaning use operand_of, project, ty_of
+from Rattle.mir.specs.Types.Body use Body as Packed
+from Rattle.mir.specs.Types.BodyArm use Arm
+from Rattle.mir.specs.Walks use in_arms, in_body, in_statement
+from Rattle.mir.types use rvalue-Projection as Projection
+from Rattle.std.specs.Collections.Hashed use Deletes, Set, size
+from Rattle.wasm32.crate.proofs.Checking use bodies_assoc
+from Rattle.wasm32.crate.proofs.Walking use reversed_push
+from Rattle.wasm32.specs.Checking use among, arms_onto
+from Rattle.wasm32.specs.Reversed use reversed
+from Rattle.wasm32.specs.Sinking use
+    Starts, around_all, around_it, begun, built_by_it, built_left, closed, onto, onward, sided, sinks_alone, stepped,
+    steps_ok, work_after, work_around, work_in
+from Rattle.wasm32.types use sinking-Around as Around, sinking-Built as Built, sinking-Window as Window
+use Rattle.wasm_theory.specs.Backend.Sinking as S
+from RattleLanguage.Options use bind
+use RattleLanguage.Syntax
+from RattleLanguage.Syntax use
+    Arms, Body, Function, Local, Operand, Place, Statement, Ty, abort, arm, assign, block, bulk, call, construct,
+    exit, label, loop, otherwise, read_constant, return, skip, store, switch, unreachable, vector, with_storage,
+    with_witness, ◌⨾◌
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, fun_ext, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- What reads none of them
+
+pub project_ok : (dead : S.Dead) (place : Place) (steps : List Projection)
+    → S.place_ok dead (project place steps) ≡ (S.place_ok dead place && steps_ok dead steps)
+project_ok dead place [] = grind_qf
+project_ok dead place (Projection.Element a ∷ rest) =
+    grind_qf (project_ok dead (Syntax.element_of place (operand_of a)) rest)
+project_ok dead place (Projection.Further a ∷ rest) =
+    grind_qf (project_ok dead (Syntax.further place (operand_of a)) rest)
+project_ok dead place (Projection.Field variant index ∷ rest) =
+    project_ok dead (Syntax.field_of place variant index) rest
+project_ok dead place (Projection.Unaligned ∷ rest) = project_ok dead (Syntax.unaligned place) rest
+
+-- ---- A body, one statement after the other
+
+pub onto_twice : (a b : Body) (more : Option Body) → onto a (onto b more) ≡ onto (append a b) more
+onto_twice a b none = refl
+onto_twice a b (some rest) = ap some (sym (bodies_assoc a b rest))
+
+pub onto_skip : (more : Option Body) → onto skip more ≡ more
+onto_skip none = refl
+onto_skip (some _) = refl
+
+onto_step : (out : Body) (first : Option Statement) (rest : Option Body)
+    → onto out (bind first λ first'. bind rest λ rest'. some (first' ⨾ rest'))
+      ≡ (bind first λ first'. onto (append out (first' ⨾ skip)) rest)
+onto_step out none rest = refl
+onto_step out (some first) none = refl
+onto_step out (some first) (some rest) = ap some (sym (bodies_assoc out (first ⨾ skip) rest))
+
+onto_first : (out : Body) (a b : Option Body) → onto out (S.first_of a b) ≡ S.first_of (onto out a) (onto out b)
+onto_first out none b = refl
+onto_first out (some _) b = refl
+
+mod _ (dead : S.Dead) (out rest : Body) where
+  pub steps : {left : Body} (first : Statement)
+      → left ≡ (first ⨾ rest)
+      → S.window_of dead first (λ x ty variant fields. S.window dead x ty variant fields rest) ≡ none
+      → onward dead out left ≡ stepped dead out rest first
+  steps first is other =
+      ap (λ it. onto out (S.sink_body dead it)) is
+      ∙ ap (λ it. onto out (S.first_of it (
+          bind (S.sink_statement dead first) λ first'.
+            bind (S.sink_body dead rest) λ rest'. some (first' ⨾ rest')))) other
+      ∙ onto_step out (S.sink_statement dead first) (S.sink_body dead rest)
+
+  abbrev pub window_from : Built → Option Body
+  window_from built = S.window dead built.local (ty_of built.ty) built.variant (map operand_of built.fields) rest
+
+  pub opens : {left : Body} (built : Built)
+      → left ≡ (built_by_it built ⨾ rest)
+      → dead built.local ≡ true
+      → S.operands_ok dead (map operand_of built.fields) ≡ true
+      → onward dead out left ≡ S.first_of (onto out (window_from built)) (stepped dead out rest (built_by_it built))
+  opens built is sinks ok =
+      let first = built_by_it built in
+      let without = bind (S.sink_statement dead first) λ first'.
+        bind (S.sink_body dead rest) λ rest'. some (first' ⨾ rest') in
+      let test : (dead built.local && S.operands_ok dead (map operand_of built.fields)) ≡ true = rw (sinks, ok) refl in
+      ap (λ it. onto out (S.sink_body dead it)) is
+      ∙ ap (λ it. onto out (S.first_of (cond it (window_from built) none) without)) test
+      ∙ onto_first out (window_from built) without
+      ∙ ap (S.first_of (onto out (window_from built)))
+          (onto_step out (S.sink_statement dead first) (S.sink_body dead rest))
+
+-- ---- A window
+
+stopped : (first : Option Statement) (rest : Option Body) → rest ≡ none
+    → bind first (λ first'. bind rest λ rest'. some (first' ⨾ rest')) ≡ none
+stopped none _ _ = refl
+stopped (some _) _ is = rw is refl
+
+-- One more assignment in front of the branch.
+pub window_steps : (dead : S.Dead) (built : Built) (own : Body) {left rest : Body} (y : Local) (e : Syntax.Rvalue)
+    → left ≡ (assign y e ⨾ rest)
+    → dead y ≡ false
+    → S.rvalue_ok dead e ≡ true
+    → S.operands_ok (λ z. eqb z y) (map operand_of built.fields) ≡ true
+    → onto own (window_from dead skip left built)
+      ≡ onto (append own (assign y e ⨾ skip)) (window_from dead skip rest built)
+window_steps dead built own {rest = rest} y e is alive reads keeps =
+    rw (is, alive, reads, keeps) (onto_twice own (assign y e ⨾ skip) (window_from dead skip rest built))
+
+-- What stops the rest of the window stops the body without it.
+pub sink_steps : (dead : S.Dead) {left rest : Body} (y : Local) (e : Syntax.Rvalue)
+    → left ≡ (assign y e ⨾ rest)
+    → dead y ≡ false
+    → S.sink_body dead rest ≡ none
+    → S.sink_body dead left ≡ none
+sink_steps dead {rest = rest} y e is alive stops =
+    ap (S.sink_body dead) is
+    ∙ ap (λ it. S.first_of it (
+          bind (S.sink_statement dead (assign y e)) λ first'.
+            bind (S.sink_body dead rest) λ rest'. some (first' ⨾ rest')))
+        (no_window e)
+    ∙ stopped (S.sink_statement dead (assign y e)) _ stops
+  where
+    no_window : (e : Syntax.Rvalue)
+        → S.window_of dead (assign y e) (λ x ty variant fields. S.window dead x ty variant fields rest) ≡ none
+    no_window (construct _ _ _) = rw alive refl
+    no_window _ = refl
+
+stepped_none : (dead : S.Dead) (out rest : Body) (first : Statement)
+    → S.sink_body dead rest ≡ none → stepped dead out rest first ≡ none
+stepped_none dead out rest first is = go (S.sink_statement dead first)
+  where
+    go : (it : Option Statement) → bind it (λ first'. onto (append out (first' ⨾ skip)) (S.sink_body dead rest)) ≡ none
+    go none = refl
+    go (some _) = rw is refl
+
+mod _ (dead : S.Dead) (out rest : Body) (it : Window) where
+  abbrev branch : (first second after : Body) → Body
+  branch first second after = Statement.cond (operand_of it.test) first second ⨾ after
+
+  closes : (first second after : Option Body)
+      → S.sink_body dead (body_of it.after) ≡ after
+      → (after ≡ none → stepped dead out rest (built_by_it it.built) ≡ none)
+      → S.first_of
+          (onto out (onto (body_of it.own) (
+            bind first λ a. bind second λ b. bind after λ rest'. some (branch a b rest'))))
+          (stepped dead out rest (built_by_it it.built))
+        ≡ closed dead out rest it first second
+  closes none _ _ _ _ = refl
+  closes (some _) none _ _ _ = refl
+  closes (some a) (some b) none is stops =
+      stops refl ∙ sym (ap (onto (append (append out (body_of it.own)) (branch a b skip))) is)
+  closes (some a) (some b) (some more) is _ =
+      ap some (
+        sym (bodies_assoc out (body_of it.own) (branch a b more))
+        ∙ sym (bodies_assoc (append out (body_of it.own)) (branch a b skip) more))
+      ∙ sym (ap (onto (append (append out (body_of it.own)) (branch a b skip))) is)
+
+-- A window whose branch is found.
+pub starts : (dead : S.Dead) (it : Window) (on_false : Packed) {whole rest : Body}
+    → it.is_prefixed ≡ false
+    → it.on_false ≡ some on_false
+    → rest ≡ (Statement.cond (operand_of it.test) (body_of it.side) (body_of on_false) ⨾ body_of it.after)
+    → S.operand_ok dead (operand_of it.test) ≡ true
+    → window_from dead skip whole it.built ≡ onto (body_of it.own) (window_from dead skip rest it.built)
+    → (S.sink_body dead rest ≡ none → S.sink_body dead whole ≡ none)
+    → work_in rest ≤ work_in whole
+    → Starts dead it.built whole it
+starts dead it on_false {whole} {rest} plain other is reads window stops less = record {
+  leads = λ out.
+      let after = S.sink_body dead (body_of it.after) in
+      let first = sided dead it.built (body_of it.side) (S.sink_body dead (body_of it.side)) in
+      let second = sided dead it.built (body_of on_false) (S.sink_body dead (body_of on_false)) in
+      let test = Statement.cond (operand_of it.test) (body_of it.side) (body_of on_false) in
+      let opened : window_from dead skip rest it.built
+            ≡ (bind first λ a. bind second λ b. bind after λ rest'.
+                some (Statement.cond (operand_of it.test) a b ⨾ rest')) = rw (is, reads) refl in
+      let ends : after ≡ none → stepped dead out whole (built_by_it it.built) ≡ none =
+        λ no_rest. stepped_none dead out whole (built_by_it it.built)
+          (stops (ap (S.sink_body dead) is ∙ stopped (S.sink_statement dead test) after no_rest)) in
+      let begins : begun dead out whole it ≡ closed dead out whole it first second = rw (plain, other) refl in
+      ap (λ all. S.first_of (onto out all) (stepped dead out whole (built_by_it it.built)))
+        (window ∙ ap (onto (body_of it.own)) opened)
+      ∙ closes dead out whole it first second after refl ends
+      ∙ sym begins;
+  less = let work = ap work_in is in rw (plain, other) (omega (work, less));
+}
+
+-- ---- The bodies that wait
+
+pub led : {old new : List Around} {x y : Option Body} → new ≡ old → x ≡ y
+    → around_all (reversed new) x ≡ around_all (reversed old) y
+led is same = ap₂ (λ all it. around_all (reversed all) it) is same
+
+pub pushed : {old new : List Around} {frame : Around} {x goal : Option Body}
+    → new ≡ old ++ [ frame ]
+    → around_it frame x ≡ goal
+    → around_all (reversed new) x ≡ around_all (reversed old) goal
+pushed {old} {frame = frame} {x = x} is same =
+    ap (λ all. around_all all x) (ap reversed is ∙ reversed_push old frame) ∙ ap (around_all (reversed old)) same
+
+pub popped_from : {old new : List Around} {frame : Around} {x : Option Body}
+    → old ≡ new ++ [ frame ]
+    → around_all (reversed old) x ≡ around_all (reversed new) (around_it frame x)
+popped_from is = pushed is refl
+
+pub fresh : (dead : S.Dead) {out : Body} (body : Body) → out ≡ skip → onward dead out body ≡ S.sink_body dead body
+fresh dead body is = ap (λ it. onto it (S.sink_body dead body)) is ∙ onto_skip (S.sink_body dead body)
+
+pub takes_arm : (on : Operand) (sunk : List Arm) (keys : List ℕ) (first : Option Body) (more : Option Arms)
+    → (bind (bind first λ body. bind more λ rest. some (arm keys body rest)) λ all.
+        some (switch on (arms_onto sunk all)))
+      ≡ (bind first λ body. bind more λ rest. some (switch on (arms_onto sunk (arm keys body rest))))
+takes_arm on sunk keys none _ = refl
+takes_arm on sunk keys (some _) none = refl
+takes_arm on sunk keys (some _) (some _) = refl
+
+pub takes_last : (on : Operand) (sunk : List Arm) (last : Option Body)
+    → (bind (bind last λ body. some (otherwise body)) λ all. some (switch on (arms_onto sunk all)))
+      ≡ (bind last λ body. some (switch on (arms_onto sunk (otherwise body))))
+takes_last on sunk none = refl
+takes_last on sunk (some _) = refl
+
+-- ---- Work
+
+work_pushed : (old : List Around) (frame : Around)
+    → work_around (old ++ [ frame ]) ≡ work_around old + (work_in (body_of frame.rest) + work_after frame.after)
+work_pushed [] _ = omega
+work_pushed (first ∷ rest) frame = omega (work_pushed rest frame)
+
+pub pushed_work : {old new : List Around} {frame : Around} → new ≡ old ++ [ frame ]
+    → work_around new ≡ work_around old + (work_in (body_of frame.rest) + work_after frame.after)
+pushed_work {old} {frame = frame} is = ap work_around is ∙ work_pushed old frame
+
+-- ---- Which locals sink
+
+pub among_join : (a b : List Local) (z : Local) → S.is_among (a ++ b) z ≡ (S.is_among a z || S.is_among b z)
+among_join [] b z = refl
+among_join (x ∷ a) b z = grind_qf (among_join a b z)
+
+pub left_in_body : (z : Local) (body : Body) (after : List (Statement × Unit {0}))
+    → built_left (in_body tt body after) z ≡ (S.is_among (S.built_in body) z || built_left after z)
+left_in_body z skip after = refl
+left_in_body z (first ⨾ rest) after =
+    grind_qf (left_in_body z rest after, among_join (S.built_by first) (S.built_in rest) z)
+
+left_in_arms : (z : Local) (arms : Arms) (after : List (Statement × Unit {0}))
+    → built_left (in_arms tt arms after) z ≡ (S.is_among (S.built_in_arms arms) z || built_left after z)
+left_in_arms z (arm _ body rest) after =
+    grind_qf (left_in_body z body (in_arms tt rest after), left_in_arms z rest after,
+      among_join (S.built_in body) (S.built_in_arms rest) z)
+left_in_arms z (otherwise body) after = left_in_body z body after
+
+-- A statement that builds nothing itself.
+abbrev pub is_passed : Statement → Bool
+is_passed (assign _ (construct _ _ _)) = false
+is_passed (with_witness _ _ _ _ _) = false
+is_passed _ = true
+
+pub left_entered : (z : Local) (it : Statement) (after : List (Statement × Unit {0})) → is_passed it ≡ true
+    → built_left (in_statement tt it after) z ≡ (S.is_among (S.built_by it) z || built_left after z)
+left_entered z (assign _ (construct _ _ _)) _ never = absurd (cc only never)
+left_entered z (assign _ _) _ _ = grind_qf
+left_entered z (with_witness _ _ _ _ _) _ never = absurd (cc only never)
+left_entered z (with_storage _ _ body) after _ = left_in_body z body after
+left_entered z (Statement.cond _ on_true on_false) after _ =
+    grind_qf (left_in_body z on_true (in_body tt on_false after), left_in_body z on_false after,
+      among_join (S.built_in on_true) (S.built_in on_false) z)
+left_entered z (switch _ arms) after _ = left_in_arms z arms after
+left_entered z (block body) after _ = left_in_body z body after
+left_entered z (loop body) after _ = left_in_body z body after
+left_entered z (store _ _) _ _ = refl
+left_entered z (vector _ _) _ _ = refl
+left_entered z (bulk _ _ _) _ _ = refl
+left_entered z (call _ _ _) _ _ = refl
+left_entered z (read_constant _ _ _ _) _ _ = refl
+left_entered z (exit _) _ _ = refl
+left_entered z (return _) _ _ = refl
+left_entered z (label _) _ _ = refl
+left_entered z (abort _) _ _ = refl
+left_entered z unreachable _ _ = refl
+
+pub among_keys : (it : Set ℕ) (z : Local) → among it z ≡ S.is_among (map (λ entry. entry.0) it) z
+among_keys [] z = refl
+among_keys (entry ∷ rest) z = grind_qf (among_keys rest z)
+
+pub alone_among : (body : Body) (found : List Local) (z : Local)
+    → S.is_among (S.alone body found) z ≡ (S.is_among found z && sinks_alone body z)
+alone_among body [] z = refl
+alone_among body (x ∷ found) z = grind_qf (alone_among body found z)
+
+-- The set without one of its locals, which `minus` says.
+pub one_less : {eq : ℕ → ℕ → Bool} {hash : ℕ → ℕ → Type 0} {test : ℕ → Bool} {key : ℕ} {old new : Set ℕ}
+    → Deletes eq hash test old new
+    → ((x y : ℕ) → eq x y ≡ eqb x y)
+    → ((y : ℕ) → test y ≡ eqb y key)
+    → among new ≡ S.minus (among old) key
+one_less {eq} {key = key} {old} {new} it each at = fun_ext λ y.
+    let same : eq ≡ eqb = λ i x z. each x z i in
+    let member = rw same at (it.members y) in
+    grind_qf (member, at y)
+
+-- A set with just this local.
+pub just_one : {old new : Set ℕ} {key : ℕ}
+    → ((y : ℕ) → among old y ≡ false)
+    → ((y : ℕ) → among new y ≡ cond (eqb key y) true (among old y))
+    → among new ≡ (λ y. eqb y key)
+just_one empty more = fun_ext λ y. grind_qf (empty y, more y)
+
+-- The locals that are found are those that `dead_in` says.
+pub finds_dead : (body : Body) (none_so_far built alone : S.Dead)
+    → ((z : Local) → none_so_far z ≡ false)
+    → ((z : Local) → built z ≡ (none_so_far z || S.is_among (S.built_in body) z))
+    → ((z : Local) → alone z ≡ (built z && sinks_alone body z))
+    → alone ≡ S.is_among (S.alone body (S.built_in body))
+finds_dead body none_so_far built alone empty builds sinks = fun_ext λ z.
+    grind_qf (empty z, builds z, sinks z, alone_among body (S.built_in body) z)
+
+-- ---- No local sinks
+
+first_same : (window : Option Body) (first : Option Statement) (rest : Option Body) (it : Statement) (more : Body)
+    → window ≡ none → (first ≡ none) ⊎ (first ≡ some it) → (rest ≡ none) ⊎ (rest ≡ some more)
+    → (let all = S.first_of window (bind first λ first'. bind rest λ rest'. some (first' ⨾ rest')) in
+        (all ≡ none) ⊎ (all ≡ some (it ⨾ more)))
+first_same window first rest it more no_window (inl is) _ = inl (rw (no_window, is) refl)
+first_same window first rest it more no_window (inr is) (inl stops) = inl (rw (no_window, is, stops) refl)
+first_same window first rest it more no_window (inr is) (inr goes) = inr (rw (no_window, is, goes) refl)
+
+abbrev Kept : {A : Type 0} → Option A → A → Type 0
+Kept it same = (it ≡ none) ⊎ (it ≡ some same)
+
+kept_with : {A B : Type 0} {it : Option A} {same : A} (make : A → B) → Kept it same
+    → Kept (bind it λ a. some (make a)) (make same)
+kept_with make (inl is) = inl (rw is refl)
+kept_with make (inr is) = inr (rw is refl)
+
+kept_both : {A B C : Type 0} {it : Option A} {other : Option B} {same : A} {same' : B} (make : A → B → C)
+    → Kept it same → Kept other same' → Kept (bind it λ a. bind other λ b. some (make a b)) (make same same')
+kept_both make (inl is) _ = inl (rw is refl)
+kept_both make (inr is) (inl it) = inl (rw (is, it) refl)
+kept_both make (inr is) (inr it) = inr (rw (is, it) refl)
+
+kept_if : {A : Type 0} {it : Option A} {same : A} (test : Bool) → Kept it same → Kept (cond test it none) same
+kept_if true is = is
+kept_if false _ = inl refl
+
+abbrev pub nothing : S.Dead
+nothing _ = false
+
+pub has_nothing : (it : Set ℕ) → eqb (size it) 0 ≡ true → among it ≡ nothing
+has_nothing [] _ = refl
+has_nothing (_ ∷ rest) never = absurd (grind_qf only never)
+
+no_window_here : (it : Statement) (next : Local → Ty → ℕ → List Operand → Option Body)
+    → S.window_of nothing it next ≡ none
+no_window_here (assign _ (construct _ _ _)) _ = refl
+no_window_here it next = grind_qf
+
+mutual
+  pub kept_body : (body : Body) → Kept (S.sink_body nothing body) body
+  kept_body skip = inr refl
+  kept_body (first ⨾ rest) =
+      first_same _ (S.sink_statement nothing first) (S.sink_body nothing rest) first rest (no_window_here first _)
+        (kept_statement first) (kept_body rest)
+
+  kept_statement : (it : Statement) → Kept (S.sink_statement nothing it) it
+  kept_statement (assign x e) = kept_if (S.rvalue_ok nothing e) (inr refl)
+  kept_statement (store p a) = kept_if (S.place_ok nothing p && S.operand_ok nothing a) (inr refl)
+  kept_statement (vector _ _) = inl refl
+  kept_statement (bulk _ _ sources) = kept_if (S.operands_ok nothing sources) (inr refl)
+  kept_statement (call _ f arguments) = kept_if (S.callee_ok nothing f && S.operands_ok nothing arguments) (inr refl)
+  kept_statement (read_constant _ witness _ _) = kept_if (S.argument_ok nothing witness) (inr refl)
+  kept_statement (with_storage x ty body) = kept_with (with_storage x ty) (kept_body body)
+  kept_statement (with_witness _ _ _ _ _) = inl refl
+  kept_statement (Statement.cond a on_true on_false) =
+      kept_if (S.operand_ok nothing a) (kept_both (Statement.cond a) (kept_body on_true) (kept_body on_false))
+  kept_statement (switch a arms) = kept_if (S.operand_ok nothing a) (kept_with (switch a) (kept_arms arms))
+  kept_statement (block body) = kept_with block (kept_body body)
+  kept_statement (loop body) = kept_with loop (kept_body body)
+  kept_statement (exit _) = inr refl
+  kept_statement (return a) = kept_if (S.operand_ok nothing a) (inr refl)
+  kept_statement (label _) = inr refl
+  kept_statement (abort _) = inr refl
+  kept_statement unreachable = inr refl
+
+  kept_arms : (arms : Arms) → Kept (S.sink_arms nothing arms) arms
+  kept_arms (arm keys body rest) = kept_both (arm keys) (kept_body body) (kept_arms rest)
+  kept_arms (otherwise body) = kept_with otherwise (kept_body body)
+
+pub sunk_nothing : (f : Function) → S.sunk_with f (S.sink_body nothing f.body) ≡ f
+sunk_nothing f = elim (kept_body f.body) [
+  | inl is ↦ rw is refl
+  | inr is ↦ rw is refl
+]
