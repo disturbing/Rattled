@@ -5,6 +5,7 @@ train.py board REPOSITORY PLAN       picks who rides, from the open pull request
 train.py ride PLAN RESULT            tests the group and finds who breaks it. It runs their code, so it has no rights
 train.py show PLAN [RESULT]          says in Markdown what happened, and what would land
 train.py land REPOSITORY PLAN RESULT merges what passed, and tells the others why not
+train.py tell REPOSITORY PLAN        tells each one that conflicts with main itself, once for each commit of it
 
 What passes is the group: main with each pull request squashed onto it in turn, as GitHub does it. RESULT has the hash of
 that tree. `land` makes the tree again by itself, and lands nothing if it differs, or if main or a pull request moved.
@@ -23,6 +24,10 @@ whoever writes a change can write that line too. The label `reviewed` is that OK
 CURATION.md says who may put it on: a person, or for most changes an agent that has read the whole change.
 Who had to leave rides again after a push.
 
+A pull request that is ready but conflicts is left out before the ride. If it conflicts with main by itself, `tell`
+comments which files do, and it rides again once main merges cleanly into it. One that conflicts only with another
+rider is told nothing, since it may ride on the next train.
+
 Pull requests that change CI itself don't ride. They would be tested by the rules that they change, and GitHub doesn't
 let a workflow's token merge a change of workflows. A person merges those.
 """
@@ -35,6 +40,7 @@ import shutil
 import subprocess
 import sys
 import time
+import unicodedata
 from pathlib import Path
 from urllib.parse import quote
 
@@ -47,6 +53,8 @@ LIST = ".github/known-failures.json"
 VERDICTS = ("full-good", "What landed, and the small suite")
 # What affected.py writes if a change can reach every test.
 EVERYTHING = "everything"
+# A comment names at most this many files in conflict, in this many characters. GitHub takes 65,536 in all.
+MOST_FILES, MOST_CHARACTERS = 100, 40_000
 # With less time left than this, it starts no other trial: one of a whole group, or one of a few targets.
 TRIAL_SECONDS, SHORT_SECONDS = 90 * 60, 30 * 60
 
@@ -217,6 +225,21 @@ def squash(base, head, root=None):
     return done.stdout.split()[0]
 
 
+def files_in_conflict(base, head, root=None):
+    """The files in which `head` conflicts with `base`, or None if they merge.
+
+    With -z a name is as it is, not quoted. One that isn't UTF-8 has its other bytes escaped.
+    """
+    done = subprocess.run(["git", *(["-C", str(root)] if root else []), "merge-tree", "--write-tree", "--no-messages", "--name-only", "-z",
+                           base, head], capture_output=True, check=False)
+    if not done.returncode:
+        return None
+    if done.returncode != 1:
+        raise Stop(f"git merge-tree failed: {done.stderr.decode(errors='replace').strip()[:500]}")
+    # The first is the tree.
+    return [it.decode("utf-8", "backslashreplace") for it in done.stdout.split(b"\0")[1:] if it]
+
+
 def combine(main, riders, root=None):
     """The commit of main with each rider on it, and the riders that conflict, which are left out."""
     who = ["-c", "user.name=train", "-c", "user.email=train@example.invalid"]
@@ -356,7 +379,7 @@ def describe(plan, result):
     for it in result["left"]:
         yield f"- #{it['number']} has to leave. {reason(it)}"
     for it in plan["conflicts"]:
-        yield f"- #{it['number']} conflicts with main or with one before it."
+        yield f"- #{it['number']} conflicts with {'main' if 'files' in it else 'one before it'}."
     for it in plan["waiting"]:
         yield f"- #{it['number']} waits: {it['why']}."
     for it in result["notes"]:
@@ -387,6 +410,35 @@ def letter(left, head, main, run):
     yield mark(head)
 
 
+def conflict_mark(head):
+    """In what the train tells a pull request that conflicts, so that it says it once for each commit.
+
+    Unlike `mark`, it doesn't keep the pull request from riding.
+    """
+    return f"<!-- the train saw {head} conflict with main -->"
+
+
+def one_line(name):
+    """A file's name with its control characters escaped, so that it stays on its line and shows as it is."""
+    return "".join(it.encode("unicode_escape").decode() if unicodedata.category(it) in ("Cc", "Cf", "Zl", "Zp") else it for it in name)
+
+
+def notice(files, head, main):
+    """What a pull request is told that conflicts with main. Its author chose the names, so they go in a block of code."""
+    names, size = [], 0
+    for name in map(one_line, files[:MOST_FILES]):
+        size += len(name) + 1
+        if size > MOST_CHARACTERS:
+            break
+        names.append(name)
+    yield f"The train left this out: it conflicts with main {main[:9]} in these files."
+    yield load("issues").block("\n".join(names))
+    if len(files) > len(names):
+        yield f"And {len(files) - len(names)} more."
+    yield "Merge main into this branch, keep what both sides meant, and push. It can't ride as long as it conflicts."
+    yield conflict_mark(head)
+
+
 # ---- GitHub
 
 
@@ -400,6 +452,12 @@ def gh(*words, body=None):
 
 def lines(*words, run=gh):
     return [json.loads(it) for it in run("--paginate", *words).splitlines()]
+
+
+def told_by_train(repository, number, run=gh):
+    """The comments on a pull request that a workflow's token wrote. Anyone else may write the same text."""
+    return lines(f"repos/{repository}/issues/{number}/comments?per_page=100", "--jq",
+                 ".[] | select(.user.login == \"github-actions[bot]\") | .body | @json", run=run)
 
 
 def ready(repository, run=gh):
@@ -421,8 +479,7 @@ def ready(repository, run=gh):
         pushed = max([min(started), *forced]) if started else ""
         files = lines(f"repos/{repository}/pulls/{number}/files?per_page=100", "--jq", ".[] | [.filename, .previous_filename]", run=run)
         commits = lines(f"repos/{repository}/pulls/{number}/commits?per_page=100", "--jq", ".[] | .commit.message | @json", run=run)
-        told = lines(f"repos/{repository}/issues/{number}/comments?per_page=100", "--jq",
-                     ".[] | select(.user.login == \"github-actions[bot]\") | .body | @json", run=run)
+        told = told_by_train(repository, number, run)
         yield {
             "reviewed": bool(pushed) and max(labeled, default="") > pushed, "has_left": any(mark(head) in it for it in told),
             "number": number, "title": pull["title"], "head": head, "draft": pull["draft"], "base": pull["base"]["ref"],
@@ -513,6 +570,32 @@ def merge(repository, plan, result, done, run, root):
             raise Stop(f"main has the tree {landed[:9]} now, and {tree[:9]} passed. The check that this starts shows whether it is good")
 
 
+def tell(repository, plan, run=gh):
+    """Comments on each one in the plan that conflicts with main, and gives their numbers.
+
+    One that is closed, a draft or for another base by now, or has another commit, is left to the next train.
+    """
+    done, failed = [], []
+    for it in plan["conflicts"]:
+        if "files" not in it:
+            continue
+        number, head = it["number"], it["head"]
+        try:
+            pull = json.loads(run(f"repos/{repository}/pulls/{number}"))
+            if pull["state"] != "open" or pull["draft"] or pull["base"]["ref"] != "main" or pull["head"]["sha"] != head:
+                continue
+            if not any(conflict_mark(head) in body for body in told_by_train(repository, number, run)):
+                text = "\n\n".join(notice(it["files"], head, plan["main"]))
+                run("--method", "POST", f"repos/{repository}/issues/{number}/comments", body={"body": text})
+                done.append(number)
+        except Stop as error:
+            # One that can't be told, such as with its comments locked, doesn't keep the others from it.
+            failed.append(f"#{number}: {error}")
+    if failed:
+        raise Stop(f"not all could be told. {'; '.join(failed)}")
+    return done
+
+
 # ---- The commands
 
 
@@ -546,9 +629,14 @@ def main(words):
             fetch(riders)
             _, conflicts = combine(commit, riders)
             riders = [it for it in riders if it not in conflicts]
+            for rider in conflicts:
+                files = files_in_conflict(commit, rider["head"])
+                if files is not None:
+                    rider["files"] = files
             write(plan, {"main": commit, "window": window, "riders": riders, "waiting": waiting, "conflicts": conflicts})
             output("main", commit)
             output("riders", len(riders))
+            output("conflicts", sum("files" in it for it in conflicts))
         case ["ride", plan, result]:
             plan = read(plan)
             fetch(plan["riders"])
@@ -569,6 +657,8 @@ def main(words):
             fetch(plan["riders"])
             address = f"{os.environ['GITHUB_SERVER_URL']}/{repository}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
             print("Landed:", land(repository, plan, read(result), address) or "none")
+        case ["tell", repository, plan]:
+            print("Told that they conflict with main:", tell(repository, read(plan)) or "none")
         case _:
             sys.exit(__doc__)
 
