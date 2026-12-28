@@ -19,14 +19,14 @@
 //! - Builds that reuse what earlier ones made (`compile_again`, `--serve`, `--watch`). A verdict compiles afresh.
 //! - Threads, and other hosts than the one that `HostContract` describes.
 //!
-//! **Open, and for a person to decide**
+//! **Decided: where `layout` gives up, the whole function is refused**
 //!
 //! `layout` gives up on a type of more than 65,536 parts, or one whose `repr`, parameters or items it can't make out. The
 //! AnTT backend goes on there. Where `codegen` then takes 0 for a size (`size_or_zero`), or tries another way, its bytes
-//! may differ, and `file` would be false. If a function whose types `layout` gave up on is refused as a whole, it is a
+//! may differ, and `file` would be false. So a function whose types `layout` gave up on is refused as a whole: it is a
 //! stub, which `file` allows. That changes what compiles, in theory: in our 42 test builds and 8 library modules `layout`
-//! never gave up. `commands`, `bodies`, `data` and `file` need the answer. Until then they can say "the same, or `layout`
-//! gave up", and `file` can't be finished.
+//! never gave up. `commands`, `bodies` and `data` may say "the same, or `layout` gave up", and in the module of `file` such
+//! a function is a stub.
 //!
 //! **Tested parts**
 //!
@@ -36,13 +36,24 @@
 
 #![targets("x86_64-linux")]
 
-pub mod bodies;
-pub mod checks;
-pub mod claim;
-pub mod commands;
-pub mod data;
-pub mod file;
-pub mod input;
+pub const PRIORITY: u32 = 1;
+
 pub mod resume;
+
+pub mod checks;
+
 pub mod sinking;
-pub mod verdict;
+
+pub mod commands; // a person
+
+pub mod bodies; // a person
+
+pub mod data; // a person
+
+pub mod claim; // a person
+
+pub mod input; // a person
+
+pub mod file; // needs resume, checks, sinking, commands, bodies, data
+
+pub mod verdict; // a person

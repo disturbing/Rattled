@@ -1,0 +1,13 @@
+// How a program that works on these goals reads them. Lines like this one are comments.
+//
+// `order`: the line `pub const PRIORITY: u32 = N;` in a goal's lib.rt gives its place, from 0 to 99, the lowest first.
+// `prove`: the command that proves a goal's contracts and asks whether they say anything.
+// `guarded`: paths that no such program may change. There are none: a part may also change CI, the build rules and what the
+//   proofs rest on. The rules for pull requests decide what of that lands on main.
+//
+// Behind the name of a module in lib.rt may stand one mark. `// needs A, B`: it waits until those have landed.
+// `// a person`: no program takes it by itself. `// paused`: nobody does.
+// `//! Scope:` in a part says where its work happens. Files that many parts touch with a line are left out.
+order: priority
+prove: cd rattle && bazel test //goals/{goal}:{goal}_goal_test //goals/{goal}:{goal}_goal.weak_contracts_test
+guarded: none

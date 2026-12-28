@@ -12,6 +12,7 @@
 //! backends refuse the frame.
 //!
 //! If its proof takes more than 10 minutes, propose a split of the crate first.
+//! Scope: rattle/compiler/backend/wasm/codegen/src/mini/frames.rt, rattle/compiler/backend/wasm/codegen/src/mini/calls.rt, rattle/compiler/backend/wasm/codegen/src/calls.rt, rattle/compiler/backend/wasm/codegen/src/bodies.rt, rattle/compiler/backend/wasm/codegen/src/bodies/**
 #[total]
 pub fn tested() {
     todo!("//compiler/backend/wasm/codegen:wasm32_test")
