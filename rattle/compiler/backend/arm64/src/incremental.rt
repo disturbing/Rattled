@@ -14,8 +14,8 @@
 //! or removal of a `Type`/`Impl` declaration triggers a full clean invalidation, so that layouts
 //! are a fresh build's. The program behaves like a fresh build's, but its bytes can differ.
 
-use ::fields::{WORD, fit};
-use crate::arm64::{b_rel, bl_rel, movk, movz};
+use ::fields::{WORD, branch, fit};
+use crate::arm64::{movk, movz};
 use crate::buf::*;
 use crate::c_entry::{self, ThreadSlots};
 use crate::darwin::{DylibImport, LIBSYSTEM_IMPORTS};
@@ -2202,19 +2202,10 @@ impl Arm64Incremental {
                             match fix.kind {
                                 FixupKind::Branch { link } => {
                                     let pc = layout.text_start.wrapping_add(patch_off as u64);
-                                    let delta = target_off.wrapping_sub(pc).cast_signed();
-                                    if delta < -0x0800_0000
-                                        || delta >= 0x0800_0000
-                                        || (delta & 3) != 0
-                                    {
+                                    let Some(encoded) = branch(pc, target_off, link) else {
                                         return Err(String::from("arm64: text branch out of range"));
-                                    }
-                                    let w = if link {
-                                        bl_rel(delta >> 2)
-                                    } else {
-                                        b_rel(delta >> 2)
                                     };
-                                    write_u32_le_at(&mut text_bytes, patch_off, w);
+                                    write_u32_le_at(&mut text_bytes, patch_off, encoded);
                                 }
                                 FixupKind::U32Offset { rd, addend } => {
                                     let val = target_off.wrapping_add(addend);
