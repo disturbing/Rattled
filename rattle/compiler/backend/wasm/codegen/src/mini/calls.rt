@@ -4,6 +4,13 @@
 //! How a call passes each argument: in one word, itself or its address. The counterpart of the parts of
 //! `RattleMini.Statements.Calls` that no processor's code is in, and of the tests in `Control`.
 
+ghost { from Prim.Native.Nat use ◌<◌, ◌^◌ };
+ghost { from Rattle.layout.specs.Handles use Meaning };
+ghost { from Rattle.wasm32.specs.Held use number_of, word_of };
+ghost { from Rattle.wasm32.specs.Meant use home_of, passed_of };
+ghost { use Rattle.wasm_theory.specs.Mini.Control as C };
+ghost { use Rattle.wasm_theory.specs.Mini.Statements.Calls as Calls };
+
 use crate::mini::arithmetic::{extended, is_long, unsigned_of};
 use crate::mini::frames::{Home, padded, spare_depth};
 use crate::mini::objects::{Object, all};
@@ -28,11 +35,15 @@ pub struct Laid {
 }
 
 /// A home is padded, so it has a whole word unless it is empty.
-fn word_in(home: Home) -> Passed {
+fn word_in(home: Home) -> Passed
+    ensures { (m : Meaning) → passed_of result ≡ Calls.word_in (home_of m home) }
+{
     if home.size == 0 { Passed::ANumber(0) } else { Passed::WordAt(home.depth) }
 }
 
-pub fn incoming(index: u64) -> Word {
+pub fn incoming(index: u64) -> Word
+    ensures { index < 2 ^ 32 → (m : Meaning) → word_of m result ≡ Calls.incoming index }
+{
     if index < 6 {
         Word::Below(spare_depth(index))
     } else {
@@ -49,7 +60,9 @@ impl<'a> Program<'a> {
     }
 }
 
-fn has_key(is_long: bool, bits: &Number, key: u128) -> Word {
+fn has_key(is_long: bool, bits: &Number, key: u128) -> Word
+    ensures { (m : Meaning) → word_of m result ≡ C.has_key is_long (number_of m bits.now) key }
+{
     let (low, high) = (low_word(key), high_word(key));
     if is_long {
         choose(
@@ -64,7 +77,9 @@ fn has_key(is_long: bool, bits: &Number, key: u128) -> Word {
     }
 }
 
-pub fn is_one_of(is_long: bool, bits: &Number, keys: &[u128]) -> Word {
+pub fn is_one_of(is_long: bool, bits: &Number, keys: &[u128]) -> Word
+    ensures { (m : Meaning) → word_of m result ≡ C.is_one_of is_long (number_of m bits.now) keys.now }
+{
     let Some((last, others)) = keys.split_last() else {
         return Word::Number(0);
     };

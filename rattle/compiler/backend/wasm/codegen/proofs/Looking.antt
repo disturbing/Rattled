@@ -1,0 +1,65 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a choice from the last entry to the first gives is what the AnTT backend finds from the first on.
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from Rattle.wasm32.specs.Looking use RunsFit, bits_on, looked_up, one_of_these
+use Rattle.wasm_theory.specs.Mini.Arithmetic.Terms as T
+use Rattle.wasm_theory.specs.Mini.Control as C
+from Rattle.wasm_theory.specs.Mini.Numbers use Number
+use Rattle.wasm_theory.specs.Mini.Objects as O
+use Rattle.wasm_theory.specs.Mini.Statements.Vectors as V
+use Rattle.wasm_theory.specs.Mini.Words as M
+from std.Bool use Bool
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, ◌≡◌
+
+-- ---- The last entry comes first
+
+pub last_run : (word : M.Word) (rest : List O.Run) (key answer count : ℕ) (found : M.Word)
+    → looked_up word (rest ++ [ (key, answer, count) ]) found
+      ≡ looked_up word rest (looked_up word [ (key, answer, count) ] found)
+last_run word [] key answer count found = refl
+last_run word ((k, a, c) ∷ rest) key answer count found =
+    ap (λ other. M.choose (M.binary M.is_below (O.minus word k) (M.number c)) (O.plus (O.minus word k) a) other)
+      (last_run word rest key answer count found)
+
+pub last_bit : (rest : List M.Word) (last found : M.Word)
+    → bits_on (rest ++ [ last ]) found
+      ≡ bits_on rest (T.plus last (M.binary M.shift_left found (M.number 1)))
+last_bit [] last found = refl
+last_bit (first ∷ rest) last found =
+    ap (λ it. T.plus first (M.binary M.shift_left it (M.number 1))) (last_bit rest last found)
+
+pub last_key : (is_long : Bool) (bits : Number) (rest : List ℕ) (key : ℕ) (found : M.Word)
+    → one_of_these is_long bits (rest ++ [ key ]) found
+      ≡ one_of_these is_long bits rest (M.choose (C.has_key is_long bits key) (M.number 1) found)
+last_key is_long bits [] key found = refl
+last_key is_long bits (first ∷ rest) key found =
+    ap (λ other. M.choose (C.has_key is_long bits first) (M.number 1) other)
+      (last_key is_long bits rest key found)
+
+-- ---- The whole list
+
+pub runs_give : (word : M.Word) (runs : List O.Run) (default : ℕ) → default < 2 ^ 64 → RunsFit runs
+    → O.look_up word runs default ≡ some (looked_up word runs (M.number default))
+unfolding O.look_up
+runs_give word [] default small _ = grind (small)
+runs_give word ((key, answer, count) ∷ rest) default small (fits, others) =
+    grind (fits, runs_give word rest default small others)
+
+pub flags_give : (flags : List M.Word) → V.as_bits flags ≡ bits_on flags (M.number 0)
+flags_give [] = refl
+flags_give (first ∷ rest) =
+    ap (λ it. T.plus first (M.binary M.shift_left it (M.number 1))) (flags_give rest)
+
+pub keys_give : (is_long : Bool) (bits : Number) (others : List ℕ) (last : ℕ)
+    → C.is_one_of is_long bits (others ++ [ last ]) ≡ one_of_these is_long bits others (C.has_key is_long bits last)
+unfolding C.is_one_of
+keys_give is_long bits [] last = refl
+keys_give is_long bits [ key ] last = refl
+keys_give is_long bits (key ∷ next ∷ rest) last =
+    ap (λ other. M.choose (C.has_key is_long bits key) (M.number 1) other)
+      (keys_give is_long bits (next ∷ rest) last)

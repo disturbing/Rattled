@@ -4,6 +4,19 @@
 //! Expressions that compute a number from numbers. They also run in the lanes of a vector. The counterpart
 //! of `RattleMini.Statements.Scalars` and `Vectors`.
 
+ghost { from Rattle.layout.specs.Handles use Meaning, value_of };
+ghost { from Rattle.layout.specs.Interpreting use IsMeaningOf };
+ghost { from Rattle.mir.specs.Meaning use binary_op_of, format_of, int_ty_of, ty_of, unary_op_of };
+ghost { use Rattle.wasm32.specs.Held as held };
+ghost { from Rattle.wasm32.specs.Held use number_of, word_of };
+ghost { use Rattle.wasm_theory.specs.Mini.Statements.Scalars as S };
+ghost { use Rattle.wasm_theory.specs.Mini.Statements.Vectors as Lanes };
+ghost { from RattleIeee.Bits use top };
+ghost { from RattleLanguage.Types use scalar };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from std.List use map };
+ghost { from std.Option use map as option_map, some };
+
 use crate::mini::arithmetic;
 use crate::mini::objects::Object;
 use crate::mini::program::{Inside, Program};
@@ -21,32 +34,52 @@ pub enum Reader {
     Lane { lane: u64, target: Local },
 }
 
-fn sign_bit(format: Format) -> Word {
+fn sign_bit(format: Format) -> Word
+    ensures { result ≡ held.number (top (format_of format)) }
+{
     Word::Number(match format {
         Format::Binary32 => 1 << 31,
         Format::Binary64 => 1 << 63,
     })
 }
 
-fn by_sign(format: Format, bits: &Word, if_positive: &Word, if_negative: &Word) -> Number {
+fn by_sign(format: Format, bits: &Word, if_positive: &Word, if_negative: &Word) -> Number
+    ensures {
+        (m : Meaning)
+        → number_of m result
+          ≡ S.by_sign (format_of format) (word_of m bits.now) (word_of m if_positive.now) (word_of m if_negative.now)
+    }
+{
     let test = binary(Binary::IsBelow, bits, &sign_bit(format));
     of_word(choose(&test, if_positive, if_negative))
 }
 
-fn without_sign(format: Format, bits: &Word) -> Word {
+fn without_sign(format: Format, bits: &Word) -> Word
+    ensures { (m : Meaning) → word_of m result ≡ S.without_sign (format_of format) (word_of m bits.now) }
+{
     binary(Binary::Subtract, bits, &sign_bit(format))
 }
 
-fn negated(format: Format, a: &Number) -> Number {
+fn negated(format: Format, a: &Number) -> Number
+    ensures { (m : Meaning) → number_of m result ≡ S.negated (format_of format) (number_of m a.now) }
+{
     let flipped = binary(Binary::Add, &a.low, &sign_bit(format));
     by_sign(format, &a.low, &flipped, &without_sign(format, &a.low))
 }
 
-fn absolute(format: Format, a: &Number) -> Number {
+fn absolute(format: Format, a: &Number) -> Number
+    ensures { (m : Meaning) → number_of m result ≡ S.absolute (format_of format) (number_of m a.now) }
+{
     by_sign(format, &a.low, &a.low, &without_sign(format, &a.low))
 }
 
-fn apply_unary(op: UnaryOp, ty: Ty, a: &Number) -> Option<Number> {
+fn apply_unary(op: UnaryOp, ty: Ty, a: &Number) -> Option<Number>
+    ensures {
+        (m : Meaning)
+        → option_map (number_of m) result
+          ≡ S.apply_unary (unary_op_of op) (scalar (ty_of ty)) (number_of m a.now)
+    }
+{
     match (op, ty) {
         (_, Ty::Int(own)) => arithmetic::unary(own, op, a),
         (UnaryOp::Not, Ty::Bool) => Some(arithmetic::bool_not(a)),
@@ -56,7 +89,13 @@ fn apply_unary(op: UnaryOp, ty: Ty, a: &Number) -> Option<Number> {
     }
 }
 
-fn apply_binary(op: BinaryOp, ty: Ty, a: &Number, b: &Number) -> Option<Number> {
+fn apply_binary(op: BinaryOp, ty: Ty, a: &Number, b: &Number) -> Option<Number>
+    ensures {
+        (m : Meaning)
+        → option_map (number_of m) result
+          ≡ S.apply_binary (binary_op_of op) (scalar (ty_of ty)) (number_of m a.now) (number_of m b.now)
+    }
+{
     match ty {
         Ty::Int(own) => arithmetic::binary(own, op, a, b),
         Ty::Bool => arithmetic::bool_binary(op, a, b),
@@ -66,7 +105,9 @@ fn apply_binary(op: BinaryOp, ty: Ty, a: &Number, b: &Number) -> Option<Number> 
 }
 
 /// Each is 0 or 1, and the first is the lowest.
-fn as_bits(flags: &[Word]) -> Word {
+fn as_bits(flags: &[Word]) -> Word
+    ensures { (m : Meaning) → word_of m result ≡ Lanes.as_bits (map (word_of m) flags.now) }
+{
     let mut found = Word::Number(0);
     for it in flags.iter().rev() {
         found = plus(it, &binary(Binary::ShiftLeft, &found, &Word::Number(1)));
@@ -75,7 +116,13 @@ fn as_bits(flags: &[Word]) -> Word {
 }
 
 impl<'a> Program<'a> {
-    pub fn as_int(&self, ty: Concrete) -> Option<IntTy> {
+    pub fn as_int(&self, ty: Concrete) -> Option<IntTy>
+        ensures {
+            (m : Meaning)
+            → IsMeaningOf m self.now.types
+            → IfSome result λ own. S.as_int (value_of m ty) ≡ some (int_ty_of own)
+        }
+    {
         match self.scalar(ty)? {
             Ty::Int(own) => Some(own),
             _ => None,

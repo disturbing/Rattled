@@ -3,9 +3,17 @@
 
 //! Values in memory. The counterpart of `RattleMini.Objects`.
 
-ghost { from Rattle.wasm32.specs.Held use width_of };
+ghost { from Rattle.layout.specs.Handles use Meaning, value_of };
+ghost { from Rattle.layout.specs.Interpreting use IsMeaningOf };
+ghost { from Rattle.mir.specs.Meaning use format_of, int_ty_of };
+ghost { from Rattle.wasm32.specs.Held use command_of, number_of, width_of, word_of };
+ghost { from Rattle.wasm32.specs.Looking use RunsFit };
+ghost { from Rattle.wasm32.specs.Meant use object_of };
 ghost { use Rattle.wasm_theory.specs.Backend.Words as B };
-ghost { from std.Option use map as option_map };
+ghost { use Rattle.wasm_theory.specs.Mini.Objects as O };
+ghost { from RattleLanguage.Value use bits_type };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from std.Option use map as option_map, some };
 
 use crate::mini::arithmetic::with_sign;
 use crate::mini::program::Program;
@@ -22,7 +30,9 @@ pub struct Object {
     pub ty: Concrete,
 }
 
-pub fn plus(address: &Word, offset: u64) -> Word {
+pub fn plus(address: &Word, offset: u64) -> Word
+    ensures { (m : Meaning) → word_of m result ≡ O.plus (word_of m address.now) offset }
+{
     if offset == 0 {
         return address.clone();
     }
@@ -35,7 +45,9 @@ pub fn plus(address: &Word, offset: u64) -> Word {
     }
 }
 
-fn times(word: &Word, factor: u64) -> Word {
+fn times(word: &Word, factor: u64) -> Word
+    ensures { (m : Meaning) → word_of m result ≡ O.times (word_of m word.now) factor }
+{
     if factor == 1 {
         word.clone()
     } else {
@@ -56,14 +68,20 @@ pub fn width_for(size: u64) -> Option<Width>
 }
 
 /// The integer type of a float's bits.
-pub fn bits_type(format: Format) -> IntTy {
+pub fn bits_type(format: Format) -> IntTy
+    ensures { int_ty_of result ≡ bits_type (format_of format) }
+{
     match format {
         Format::Binary32 => IntTy::U32,
         Format::Binary64 => IntTy::U64,
     }
 }
 
-pub fn load_integer(ty: IntTy, address: &Word) -> Number {
+pub fn load_integer(ty: IntTy, address: &Word) -> Number
+    ensures {
+        (m : Meaning) → number_of m result ≡ O.load_integer (int_ty_of ty) (word_of m address.now)
+    }
+{
     let Some(w) = width_for((ty.width() / 8) as u64) else {
         return Number {
             low: load(Width::Bits64, address),
@@ -80,7 +98,12 @@ pub fn load_integer(ty: IntTy, address: &Word) -> Number {
     }
 }
 
-pub fn store_integer(ty: IntTy, address: &Word, it: &Number) -> Command {
+pub fn store_integer(ty: IntTy, address: &Word, it: &Number) -> Command
+    ensures {
+        (m : Meaning)
+        → command_of m result ≡ O.store_integer (int_ty_of ty) (word_of m address.now) (number_of m it.now)
+    }
+{
     match width_for((ty.width() / 8) as u64) {
         Some(w) => Command::Store(w, address.clone(), it.low.clone()),
         None => Command::StoreLong(address.clone(), it.low.clone(), it.high.clone()),
@@ -90,7 +113,9 @@ pub fn store_integer(ty: IntTy, address: &Word, it: &Number) -> Command {
 /// A key, its answer, and how many entries count up from them.
 type Run = (u64, u64, u64);
 
-fn minus(word: &Word, n: u64) -> Word {
+fn minus(word: &Word, n: u64) -> Word
+    ensures { (m : Meaning) → word_of m result ≡ O.minus (word_of m word.now) n }
+{
     if n == 0 {
         word.clone()
     } else {
@@ -98,7 +123,14 @@ fn minus(word: &Word, n: u64) -> Word {
     }
 }
 
-fn look_up(word: &Word, runs: &[Run], default: u64) -> Word {
+/// AnTT gives none if a key or an answer doesn't fit in a word. Those that `runs` finds do.
+fn look_up(word: &Word, runs: &[Run], default: u64) -> Word
+    ensures {
+        (m : Meaning)
+        → RunsFit runs.now
+        → O.look_up (word_of m word.now) runs.now default ≡ some (word_of m result)
+    }
+{
     let mut found = Word::Number(default);
     for (key, answer, count) in runs.iter().rev() {
         let index = minus(word, *key);
@@ -113,7 +145,13 @@ fn look_up(word: &Word, runs: &[Run], default: u64) -> Word {
 
 impl<'a> Program<'a> {
     /// Booleans, pointers and floats count as unsigned integers.
-    pub fn as_integer(&self, ty: Concrete) -> Option<IntTy> {
+    pub fn as_integer(&self, ty: Concrete) -> Option<IntTy>
+        ensures {
+            (m : Meaning)
+            → IsMeaningOf m self.now.types
+            → IfSome result λ own. O.as_integer (value_of m ty) ≡ some (int_ty_of own)
+        }
+    {
         match self.scalar(ty)? {
             Ty::Int(own) => Some(own),
             Ty::Bool => Some(IntTy::U8),
@@ -123,11 +161,24 @@ impl<'a> Program<'a> {
         }
     }
 
-    pub fn get(&self, from: &Object) -> Option<Number> {
+    pub fn get(&self, from: &Object) -> Option<Number>
+        ensures {
+            (m : Meaning)
+            → IsMeaningOf m self.now.types
+            → IfSome result λ it. O.get (object_of m from.now) ≡ some (number_of m it)
+        }
+    {
         Some(load_integer(self.as_integer(from.ty)?, &from.address))
     }
 
-    pub fn set(&self, to: &Object, it: &Number) -> Option<Command> {
+    pub fn set(&self, to: &Object, it: &Number) -> Option<Command>
+        ensures {
+            (m : Meaning)
+            → IsMeaningOf m self.now.types
+            → IfSome result λ command.
+                O.set (object_of m to.now) (number_of m it.now) ≡ some (command_of m command)
+        }
+    {
         Some(store_integer(self.as_integer(to.ty)?, &to.address, it))
     }
 

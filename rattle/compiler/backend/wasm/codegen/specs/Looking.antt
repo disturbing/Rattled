@@ -1,0 +1,37 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Loops that choose from the last entry of a list to the first, from what the entries after it give. The AnTT backend
+-- calls itself on the rest of the list instead.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.wasm_theory.specs.Mini.Arithmetic.Terms as T
+use Rattle.wasm_theory.specs.Mini.Control as C
+from Rattle.wasm_theory.specs.Mini.Numbers use Number
+from Rattle.wasm_theory.specs.Mini.Objects use Run, minus, plus
+use Rattle.wasm_theory.specs.Mini.Words as M
+from std.Bool use Bool
+from std.List use List, [], ◌∷◌
+
+-- The keys and the answers of each run fit in a word. The answers stop one below the last word.
+abbrev pub RunsFit : List Run → Type 0
+RunsFit [] = Unit {0}
+RunsFit ((key, answer, count) ∷ rest) =
+    ((key < 2 ^ 64) × (key + count ≤ 2 ^ 64) × (answer + count < 2 ^ 64)) × RunsFit rest
+
+mod _ (word : M.Word) where
+  abbrev pub looked_up : List Run → (found : M.Word) → M.Word
+  looked_up [] found = found
+  looked_up ((key, answer, count) ∷ rest) found =
+      M.choose (M.binary M.is_below (minus word key) (M.number count)) (plus (minus word key) answer)
+        (looked_up rest found)
+
+abbrev pub bits_on : List M.Word → (found : M.Word) → M.Word
+bits_on [] found = found
+bits_on (first ∷ rest) found = T.plus first (M.binary M.shift_left (bits_on rest found) (M.number 1))
+
+mod _ (is_long : Bool) (bits : Number) where
+  abbrev pub one_of_these : (keys : List ℕ) → (found : M.Word) → M.Word
+  one_of_these [] found = found
+  one_of_these (key ∷ rest) found =
+      M.choose (C.has_key is_long bits key) (M.number 1) (one_of_these rest found)
