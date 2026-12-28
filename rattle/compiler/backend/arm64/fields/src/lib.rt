@@ -27,3 +27,40 @@ pub fn fit(n: u64, most: u32, what: &str) -> Result<u32, String>
     }
     Ok(n as u32)
 }
+
+/// B or BL from this instruction to another word in the same image.
+/// The signed 26-bit immediate counts words, relative to the branch itself.
+#[total]
+pub fn branch(pc: u64, target: u64, link: bool) -> Option<u32>
+    ensures aligned { (w : ℕ) → result ≡ Some w → (pc % 4 ≡ 0) × (target % 4 ≡ 0) }
+    ensures opcode { (w : ℕ) → result ≡ Some w → w / (2 ^ 26) ≡ cond link 37 5 }
+    ensures forward {
+        (w : ℕ) → result ≡ Some w → w % (2 ^ 26) < 2 ^ 25 → pc + 4 * (w % (2 ^ 26)) ≡ target
+    }
+    ensures backward {
+        (w : ℕ) → result ≡ Some w → 2 ^ 25 ≤ w % (2 ^ 26) → target + 4 * (2 ^ 26 - w % (2 ^ 26)) ≡ pc
+    }
+    ensures takes {
+        pc % 4 ≡ 0 → target % 4 ≡ 0 → pc ≤ target + 2 ^ 27 → target < pc + 2 ^ 27 → result ≢ None
+    }
+{
+    if pc % 4 != 0 || target % 4 != 0 {
+        return None;
+    }
+    // Subtract the smaller offset from the larger so even a full-width distance cannot wrap.
+    let immediate = if pc <= target {
+        let bytes = target - pc;
+        if bytes >= 1 << 27 {
+            return None;
+        }
+        (bytes / 4) as u32
+    } else {
+        let bytes = pc - target;
+        if bytes > 1 << 27 {
+            return None;
+        }
+        (1 << 26) - (bytes / 4) as u32
+    };
+    let opcode = if link { 37 << 26 } else { 5 << 26 };
+    Some(opcode + immediate)
+}

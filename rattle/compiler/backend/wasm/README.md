@@ -31,13 +31,29 @@ it for anything that matters.
 
 *Modified by d-rattle: this section is new. The rest of this file is by77er's.*
 
-`rattle build --unproved --target wasm32` needs none of the tools below, only the compiler. It uses `codegen/`, a
-counterpart in Rattle of `backend/` that is meant to give the same bytes. `tests/` compares them, and `PROOF.md` lists
-what is left to prove. The host is `portable/run.mjs`, or `portable/channel.mjs` for Workers.
+**Building for wasm32 requires `--unproved`.** The [theorem below](#what-is-proved) covers the AnTT backend in
+`backend/`. The command uses `codegen/`, written in Rattle. Its encoder, helpers, integer operations and instruction
+selection for words and commands have proofs of agreement with AnTT. [Byte comparisons](tests/compare.py) check individual programs.
+The [remaining proofs](PROOF.md) include showing that the two backends agree on a whole program.
 
-The compiled library is kept between builds in `$RATTLE_CACHE`, or else in `$XDG_CACHE_HOME/rattle` or
-`$HOME/.cache/rattle`. An entry is found by the compiler, the library's sources and the options that made it, and is
-checked before use. `RATTLE_CACHE=` (empty) keeps nothing. Nothing is ever removed, so delete the folder when it is large.
+To try the [hello program](../../../tests/programs/hello/src/main.rt) with Node, start in the repository root.
+Set `R` to the versioned toolchain directory that `install.sh` printed, the one containing `bin/` and `lib/`.
+
+```sh
+"$R/bin/rattle" build --unproved --target wasm32 --crate-name hello --output hello.wasm \
+    $(cat "$R/lib/wasm32/std.crates") hello=rattle/tests/programs/hello/src/main.rt,core,std
+node "$R/wasm/run.mjs" hello.wasm < /dev/null
+```
+
+The program prints `hello`. The [Node host](portable/run.mjs) reads standard input to the end before it runs the module.
+The [Workers host](portable/channel.mjs) also lets the program read and write on file descriptor 3.
+
+For [library modules](#a-library-module), use `lib/wasm32-library/std.crates` instead. The compiler refuses a standard
+library built for the other kind of module.
+
+When given the standard library's sources, the compiler caches the compiled crates in `$RATTLE_CACHE`, or else in
+`$XDG_CACHE_HOME/rattle`. The fallback is `$HOME/.cache/rattle` on Unix and `%LOCALAPPDATA%\rattle` on Windows.
+`RATTLE_CACHE=` (empty) disables that cache. Only `--serve` trims old entries, in its own `--cache` folder.
 
 With `--incremental` or `--watch` it keeps running. An edit remakes only the MIR of the crates that it reaches, and compiles
 only the functions that have changed, or whose types have. The module has the bytes of a fresh build, which
@@ -129,11 +145,13 @@ A crate can't choose another with `#[global_allocator]`.
 `tests/library.mjs COMPILER WORK` tests all this in Node: the crates of `tests/library` as library modules and as programs that
 call the same functions, whose answers and panics' texts have to be the same, and an edit in a running `--incremental` build.
 
-### Write programs for it in the Rust dialect
+### Runtime checks
 
-No build for this target checks a proof. In Rattle's own dialect, overflow and an index that is out of bounds are
-undefined then: the program can go on with a wrong number or write over other memory, without a message. So start each crate
-with `#![dialect(Rust)]`, which makes both panic, or prove the program for another target first.
+In Rattle's own dialect, an unproved build can give a wrong answer on overflow or write past the end of a slice.
+Use `--checks all` to make overflow, a bad index and division by zero panic in every crate outside the standard library.
+Use `--checks NAME` for one crate. In Rattle's dialect these checks also catch integer casts whose results don't fit.
+`#![dialect(Rust)]` already checks the first three cases but keeps the low bits on a narrowing integer cast.
+None of these checks verifies the program's contracts.
 
 ### What it can't compile
 

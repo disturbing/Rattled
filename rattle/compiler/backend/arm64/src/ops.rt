@@ -247,6 +247,42 @@ pub fn emit_binary_scalar(b: &mut CodeBuf, op: BinaryOp, ty: Ty) {
     }
 }
 
+/// The one instruction that shifts or rotates X0 by a constant, for integers of 32 and 64 bits. As with a count in a
+/// register, only the count's low 5 or 6 bits matter. The form for 32 bits reads W0 and clears the upper half of X0.
+/// `None` for any other operation or type, which takes `emit_binary_scalar`.
+pub fn shift_by_constant(op: BinaryOp, ty: Ty, count: u64) -> Option<u32> {
+    let ity = match ty {
+        Ty::Usize => IntTy::U64,
+        Ty::Isize => IntTy::I64,
+        Ty::Int(ity) => ity,
+        _ => return None,
+    };
+    let bits = int_bits(ity);
+    if bits != 32 && bits != 64 {
+        return None;
+    }
+    let wide = bits == 64;
+    let top = if wide { 63u32 } else { 31u32 };
+    let k = (count & 63) as u32 & top;
+    // The count that rotates the other way, and where LSL puts bit 0.
+    let back = 0u32.wrapping_sub(k) & top;
+    match op {
+        BinaryOp::Shl(_) => {
+            let high = top.wrapping_sub(k);
+            Some(if wide { ubfm64(X0, X0, back, high) } else { ubfm32(X0, X0, back, high) })
+        }
+        BinaryOp::Shr(_) => Some(match (is_int_signed(ity), wide) {
+            (true, true) => sbfm64(X0, X0, k, top),
+            (true, false) => sbfm32(X0, X0, k, top),
+            (false, true) => ubfm64(X0, X0, k, top),
+            (false, false) => ubfm32(X0, X0, k, top),
+        }),
+        BinaryOp::RotateLeft => Some(if wide { extr64(X0, X0, X0, back) } else { extr32(X0, X0, X0, back) }),
+        BinaryOp::RotateRight => Some(if wide { extr64(X0, X0, X0, k) } else { extr32(X0, X0, X0, k) }),
+        _ => None,
+    }
+}
+
 fn emit_binary_int(b: &mut CodeBuf, op: BinaryOp, ity: IntTy) {
     let bits = int_bits(ity);
     let signed = is_int_signed(ity);

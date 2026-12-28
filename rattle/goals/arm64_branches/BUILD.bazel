@@ -6,12 +6,15 @@ load("//tests:defs.bzl", "theorem_test")
 
 rattle_library(
     name = "arm64_branches_goal",
+    logic = "//compiler:front_logic",
     unproved = [
-        "branch",
         "linkers",
         "model",
     ],
-    deps = ["//library/std"],
+    deps = [
+        "//compiler/backend/arm64/fields",
+        "//library/std",
+    ],
 )
 
 theorem_test(

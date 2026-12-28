@@ -1,13 +1,13 @@
 # Rattle
 
-This folder contains the Rattle language: its compiler, program logic, standard library and examples. If you are new to Rattle, build the compiler below and then read [the guide](docs/GUIDE.md).
+This folder contains the Rattle compiler, program logic, standard library and examples. Start with [a prebuilt compiler and a first proof](../README.md#try-a-proof) or follow the Linux source build below. [The guide](docs/GUIDE.md) explains the language.
 
 ## How it works
 
 - **Contracts**: Functions declare `requires` and `ensures` contracts written in AnTT. The compiler turns each function into proof obligations, discharges the routine ones from the borrow checker, and leaves the rest to a tactic or [handwritten proof](docs/BY_HAND.md).
 - **Verified unsafe code**: `unsafe` blocks are verified along with everything else, so a verified program without foreign code has no undefined behavior.
 - **A Rust dialect**: Rattle supports a Rust dialect, similar to how Rust handles editions. You can start from [ordinary Rust](tests/dialect/README.md) without contracts and get memory safety proofs, often without manual proof effort.
-- **A verified backend**: Proofs are about MIR, the compiler's intermediate representation, and [the backend's theorem](compiler/backend/refinement/README.md) carries them down to the executable for programs without foreign code. The front end, which lowers source to MIR, is proven memory safe apart from its calls into AnTT, but we trust it to be correct.
+- **A verified backend** carries proofs from MIR, the compiler's intermediate representation, to the executable on x86-64-v3 Linux. [The backend's theorem](compiler/backend/refinement/README.md) covers verified programs without foreign code. We trust the front end to translate source and contracts correctly.
 - **Self-hosting**: The compiler is written in Rattle and [bootstraps from AnTT](#bootstrapping).
 
 ## Bootstrapping
@@ -22,7 +22,7 @@ The final `rattle` executable is not verified, since it statically links AnTT an
 
 ## Limitations
 
-Rattle only supports x86-64 Linux. The language and standard library are [incomplete](docs/GUIDE.md#what-is-missing).
+The [target table](../README.md#targets-and-guarantees) distinguishes verified Linux x86-64 output, MIR-only ARM64 verdicts and unproved builds for Windows, wasm32 and older Linux x86-64 processors. The language and standard library are [incomplete](docs/GUIDE.md#what-is-missing).
 
 A verified program can still abort by running out of stack or heap, and the backend's theorem allows a stack overflow at any call. [The threat model](docs/THREAT_MODEL.md) enumerates the trusted base and lists known holes.
 

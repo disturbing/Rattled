@@ -23,13 +23,16 @@ fn empty() -> Slot {
            first: usize::MAX, last: 0, reads: 0, local: true, reg: 0 }
 }
 
-/// Only decode the two addressing modes emitted directly by load_at/store_at.
-fn access(word: u32, frame: u64) -> Option<(u64, bool, u32)>
+/// Only decode the addressing modes emitted by load_at/store_at. `computed` is the depth of the address
+/// in X15, for the load or store that it was computed for.
+fn access(word: u32, frame: u64, computed: Option<u64>) -> Option<(u64, bool, u32)>
     ensures { (depth : _) (load : _) (width : _) → result ≡ Some (depth , load , width) → width ≤ 3 }
 {
     let base = (word >> 5) & 31;
     let width = word >> 30;
-    let depth = if base == FP && (word & 0x3fA0_0c00) == 0x3800_0000 {
+    let depth = if let Some(depth) = computed {
+        depth
+    } else if base == FP && (word & 0x3fA0_0c00) == 0x3800_0000 {
         let raw = ((word >> 12) & 511) as u64;
         if raw < 256 { return None; }
         512u64.wrapping_sub(raw)
@@ -213,6 +216,10 @@ impl CodeBuf {
         for fix in &self.fixups {
             if let Some(flag) = split.get_mut(fix.word_idx.wrapping_add(1)) { *flag = true; }
         }
+        let mut computed: Vec<Option<u64>> = vec![None; self.words.len()];
+        for it in &self.computed {
+            if let Some(depth) = computed.get_mut(it.at) { *depth = Some(it.depth); }
+        }
         let mut wide = false;
         let mut block = entry;
         for (pc, &word) in self.words.iter().enumerate() {
@@ -221,7 +228,7 @@ impl CodeBuf {
                 block = pc.wrapping_add(1);
             }
             if (word & 31) == X6 || (word & 31) == X7 { wide = true; }
-            if let Some((depth, load, width)) = access(word, self.frame) {
+            if let Some((depth, load, width)) = access(word, self.frame, computed.get(pc).copied().flatten()) {
                 if depth & 7 != 0 {
                     // An unaligned store can overlap two adjacent lanes.
                     if let Some(owner) = slots.get(index(depth)).map(|s| s.owner) {
@@ -256,13 +263,25 @@ impl CodeBuf {
         }
         if !joined.is_empty() { incoming.sort_unstable_by_key(|edge| edge.0); }
         let used = assign(&mut slots, &joined, &incoming, wide);
+        // An access that becomes a register no longer needs its address.
+        let mut unused = vec![false; self.words.len()];
+        for it in &self.computed {
+            if slots.get(index(it.depth)).is_some_and(|s| s.reg != 0) {
+                let mut pc = it.start;
+                while pc < it.at {
+                    if let Some(flag) = unused.get_mut(pc) { *flag = true; }
+                    pc = pc.wrapping_add(1);
+                }
+            }
+        }
         let mut now = Vec::with_capacity(self.words.len().wrapping_add(1));
         let mut out = Vec::with_capacity(self.words.len());
         for (pc, &word) in self.words.iter().enumerate() {
             if pc == entry { preserve(&mut out, used, false); }
             now.push(out.len());
             if word == mov_sp(SP, FP) { preserve(&mut out, used, true); }
-            if let Some((depth, load, width)) = access(word, self.frame) {
+            if *unused.get(pc).unwrap_or(&false) { continue; }
+            if let Some((depth, load, width)) = access(word, self.frame, computed.get(pc).copied().flatten()) {
                 let reg = slots.get(index(depth)).map(|s| s.reg).unwrap_or(0);
                 if reg == XZR { continue; }
                 let rt = word & 31;

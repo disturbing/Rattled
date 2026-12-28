@@ -324,6 +324,9 @@ def main():
                             ignore=shutil.ignore_patterns("cache"))
 
     check("the start")
+    if failed:
+        # Two builds that fail agree, so a compiler that builds nothing would pass.
+        sys.exit(f"seed {options.seed}: the program doesn't build before any edit")
     kept, step = [], 0
     while step < options.edits:
         step += 1

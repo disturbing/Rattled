@@ -5,15 +5,16 @@ load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")
 
 rattle_library(
-    name = "edit_cycle_goal",
+    name = "native_release_goal",
     unproved = [
-        "trait_edits",
+        "intel_archive",
+        "intel_host",
     ],
     deps = ["//library/std"],
 )
 
 theorem_test(
-    name = "edit_cycle_goal_test",
+    name = "native_release_goal_test",
     size = "small",
-    crate = ":edit_cycle_goal",
+    crate = ":native_release_goal",
 )

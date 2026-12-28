@@ -151,6 +151,32 @@ END
 rebuild 15
 edit inner.rs ' use super::Sort::Only as One;' '' 14
 
+# A required method comes and goes in the trait's file. Leave the impl's file alone.
+mkdir inner
+echo 'pub trait Measure { fn width(&self) -> u8; }' > inner/traits.rs
+trait_edit() {
+    rebuild "$1"
+    edit inner/traits.rs ' }' ' fn extra(&self); }' none
+    grep -Fxq 'error: this impl lacks `app::inner::traits::Measure::extra`' fresh.errors
+    edit inner/traits.rs ' fn extra(&self);' '' "$1"
+}
+
+cat > inner.rs <<'END'
+mod traits;
+use self::traits::Measure;
+impl Measure for str { fn width(&self) -> u8 { self.len() as u8 } }
+pub fn get() -> u8 { "abc".width() }
+END
+trait_edit 16
+
+cat > inner.rs <<'END'
+mod traits;
+use self::traits::Measure;
+impl<T> Measure for [T] { fn width(&self) -> u8 { self.len() as u8 } }
+pub fn get() -> u8 { let xs: &[u8] = &[1, 2]; xs.width() }
+END
+trait_edit 15
+
 # A body's `Self` names a generic associated type, whose value changes in the crate below.
 echo 'pub trait Rows { type Of<T>; } impl Rows for u8 { type Of<T> = [T; 2]; }' >> lib.rt
 cat > inner.rs <<'END'
