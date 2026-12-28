@@ -475,6 +475,11 @@ jobs:
           # Who may write the shared Bazel cache and publish the compiler. The step above has made sure of PyYAML.
           python3 .github/scripts/workflow_rules.py || fail=1
           python3 .github/scripts/test_ci_scripts.py || fail=1
+          # A new test without proofs goes into a folder of its own (rattle/tests/unproved/README.md).
+          python3 -I .github/scripts/test_new_tests.py || fail=1
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            python3 -I .github/scripts/new_tests.py HEAD^1 || fail=1
+          fi
           # The library's files for f32 on wasm32 are written from those beside them. Whoever changes them also runs
           # every_f32.sh, which takes 16 minutes and isn't in CI.
           python3 -I rattle/compiler/backend/wasm/tests/native/narrow.py --check || fail=1

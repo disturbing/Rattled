@@ -1,4 +1,54 @@
-# Warm edit latency
+# Tests without proofs
+
+## A new test
+
+A new test goes into a folder of its own, `tests/unproved/NAME/`, with its script and a `BUILD.bazel` that has one entry. Don't add it to the `BUILD.bazel` beside this file: two pull requests that each add an entry at its end conflict, though they have nothing to do with each other. The check `ci` of a pull request refuses a new name there. The entries that it already has stay, since scripts use some of them by path.
+
+For a test `NAME_test`, this is the whole of `tests/unproved/NAME/BUILD.bazel`:
+
+```starlark
+# Copyright 2026 Anthropic PBC
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:logic.bzl", "logic_test")
+
+logic_test(
+    name = "NAME_test",
+    size = "small",
+    compiler = "//bazel:rattle",
+    data = ["//tests/unproved:core"],
+    program = "NAME.sh",
+    tags = [
+        "runs_program",
+    ],
+)
+```
+
+`runs_program` says that the test runs what it builds; leave it out if it only builds. The script, `tests/unproved/NAME/NAME.sh`, has to be executable. It finds the compiler in `$RATTLE` and gets a folder to work in as its first argument. `core` is three folders above its own:
+
+```sh
+#!/bin/bash
+# Copyright 2026 Anthropic PBC
+# SPDX-License-Identifier: Apache-2.0
+
+# Checks that a program's exit status is what `main` returns.
+set -euo pipefail
+
+rattle=$(realpath -s "$RATTLE")
+core=$(realpath -s "$(dirname "$0")/../../../library/core/core")
+mkdir -p "$1"
+cd "$1"
+
+echo 'fn main() -> u8 { 7 }' > app.rt
+"$rattle" build --unproved --crate-name app --output app "core=$core.rti" app=app.rt,core
+status=0
+./app || status=$?
+[[ $status == 7 ]]
+```
+
+Run it from `rattle/` with `bazel test //tests/unproved/NAME:NAME_test`.
+
+## Warm edit latency
 
 Run from `rattle/` on one x86-64 Linux machine in a sandbox. The benchmark runs both compilers and the programs they build. Each input is a trusted, unpacked [codegen benchmark package](../codegen_bench/README.md) containing `rattle` and its own built `std/`, including `std/core.rti` and the matching objects.
 
