@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """affected.py PUBLISHED OWN BASE [HEAD]: writes two Bazel queries, for the tests of a pull request.
+affected.py --main QUERY BASE [HEAD]: writes one query, for what landed on main since BASE.
 affected.py --wasm BASE [HEAD]: prints whether the change reaches the wasm32 backend's own AnTT project (wasm-check.sh).
 
 Every action has the compiler as an input, so when that changes, Bazel's cache has no result for any test or proof,
-until full.yml has run them on main. All of them take hours. So the light check of a pull request, and of the train, has two parts:
+until full.yml has run them on main, and it runs all of them only for a release. They take hours. So the light check of
+a pull request, and of the train, has two parts:
 
 - PUBLISHED runs with the compiler that main published last, so what hasn't changed comes from the cache. It has the
   tests and the proofs of each package of the compiler and the library that the change touches, and the tests, without
@@ -14,8 +16,11 @@ until full.yml has run them on main. All of them take hours. So the light check 
 A file that a link in rattle/ leads to counts in both places. A file that can change each rule is the exception: then OWN
 is the word `everything`, which list-tests.sh knows, and PUBLISHED is empty. It prints one line that says why it chose so.
 
-full.yml runs all the others on main, within the hour. That is also where a change of antt/, x86-model/ or logic/ meets
-every proof: it makes another compiler, so here it gets the small suite.
+Nothing runs the others before a release does (full.yml by hand, or release-check.yml). That is also where a change of
+antt/, x86-model/ or logic/ meets every proof: it makes another compiler, so here it gets the small suite.
+
+With --main, full.yml asks for both parts at once after a landing, since main's compiler is the published one there. Then a
+file that can change each rule gets the small suite alone: its pull request ran everything, and a landing doesn't.
 """
 
 import os
@@ -140,8 +145,8 @@ def queries(names):
 
 
 if __name__ == "__main__":
-    only_wasm = sys.argv[1:2] == ["--wasm"]
-    outputs, commits = ([], sys.argv[2:]) if only_wasm else (sys.argv[1:3], sys.argv[3:])
+    only_wasm, on_main = sys.argv[1:2] == ["--wasm"], sys.argv[1:2] == ["--main"]
+    outputs, commits = ([], sys.argv[2:]) if only_wasm else (sys.argv[2 if on_main else 1:3], sys.argv[3:])
     if len(commits) not in (1, 2):
         sys.exit(__doc__)
     files = changed(*(commits if len(commits) == 2 else [*commits, "HEAD"]))
@@ -149,7 +154,10 @@ if __name__ == "__main__":
         print("true" if reaches_wasm(files) else "false")
         sys.exit()
     each = for_all(files)
-    if each:
+    if each and on_main:
+        print(f"The small suite alone, since {each} can change each rule")
+        found = queries([])
+    elif each:
         print(f"Every test and proof, since {each} can change each rule")
         found = None, EVERYTHING
     else:
@@ -157,6 +165,8 @@ if __name__ == "__main__":
         shown = " ".join("//" + it for it in names[:20]) + (f" and {len(names) - 20} more" if len(names) > 20 else "")
         print(f"The small suite, and what these changed packages reach: {shown or 'none'}")
         found = queries(names)
+    if on_main:
+        found = [" union ".join(it for it in found if it)]
     for path, text in zip(outputs, found, strict=True):
         # `set()` is the query for nothing.
         Path(path).write_text((text or "set()") + "\n", encoding="utf-8")

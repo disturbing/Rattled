@@ -7,6 +7,26 @@
 //! Each function appends to `out`, and gives `None` where that one has no code. Then `out` may have a part
 //! of it, which the caller drops.
 
+ghost { from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌, ◌^◌ };
+ghost { from Rattle.layout.specs.Handles use Meaning };
+ghost { from Rattle.wasm32.specs.Emitted use Names, Token, comparison_of, function_type_of, single, token_of, tokens_in };
+ghost { use Rattle.wasm32.specs.Emitted as emitted };
+ghost { from Rattle.wasm32.specs.Held use binary_of, command_of, half_of, item_of, parts_of, unary_of, width_of, word_of };
+ghost { from Rattle.wasm32.specs.Noted use CommandNoted, Every, IsNoted, PushingNoted, WordNoted };
+ghost { from Rattle.wasm32.specs.Pushed use Emits, SameCode, Tells, access_of, framed_address, moved, piece_of };
+ghost { from Rattle.wasm32.specs.Same use promoted_of };
+ghost { from Rattle.wasm32.specs.Walk use GoesOn, IsSingle, SpreadsFit, Stands, code, run, steps_of, written_by };
+ghost { from Rattle.wasm32.types use words-Pushing as PushingOf };
+ghost { use Rattle.wasm_theory.specs.Backend.Words as B };
+ghost { from Rattle.wasm_theory.specs.Backend.Words use ◌>>◌ };
+ghost { use Rattle.wasm_theory.specs.Mini.Words as M };
+ghost { use Wasm.Syntax as W };
+ghost { from Wasm.Syntax use done, ◌⨾◌ };
+ghost { from RattleLemmas.Options use IsSomeAnd };
+ghost { from native.List use drop, take };
+ghost { from std.Option use map as option_map, some };
+ghost { from std.List use List, map, ◌++◌, ◌∷◌ };
+
 use crate::helpers::{COMPARE_BYTES_FUNCTION, LONG_DIVISION_FUNCTION, MULTIPLY_HIGH_FUNCTION};
 use crate::mini::objects::width_for;
 use crate::mini::program::Places;
@@ -51,44 +71,60 @@ pub const TO_INT: Instr = Instr::Change(Conversion::ToInt(FloatTy::F64));
 
 pub const TO_FLOAT: Instr = Instr::Change(Conversion::ToFloat(FloatTy::F64));
 
-pub fn load_word(w: Width, offset: u64) -> Instr {
+pub fn load_word(w: Width, offset: u64) -> Instr
+    ensures { (names : Names) → token_of names result ≡ single (W.load W.i64 (B.width_of (width_of w)) W.unsigned offset) }
+{
     Instr::Load(Ty::I64, w, Sign::Unsigned, offset)
 }
 
-pub fn store_word(w: Width) -> Instr {
+pub fn store_word(w: Width) -> Instr
+    ensures { (names : Names) → token_of names result ≡ single (W.store W.i64 (B.width_of (width_of w)) 0) }
+{
     Instr::Store(Ty::I64, w, 0)
 }
 
 /// From what the local holds to the word.
-pub fn to_word(out: &mut Code, float: bool) {
+pub fn to_word(out: &mut Code, float: bool)
+    ensures { (names : Names) → Emits names out.old out.new (B.to_word float) }
+{
     if float {
         out.push(TO_INT);
     }
 }
 
 /// And back.
-pub fn of_word(out: &mut Code, float: bool) {
+pub fn of_word(out: &mut Code, float: bool)
+    ensures { (names : Names) → Emits names out.old out.new (B.of_word float) }
+{
     if float {
         out.push(TO_FLOAT);
     }
 }
 
-pub fn number_code(out: &mut Code, n: u64) {
+pub fn number_code(out: &mut Code, n: u64)
+    ensures { (names : Names) → Emits names out.old out.new (B.number_code n) }
+{
     out.push(Instr::Const(Value::I64Of(n)));
 }
 
 /// The address this many bytes below the frame pointer.
-pub fn below_code(out: &mut Code, depth: u64) {
+pub fn below_code(out: &mut Code, depth: u64)
+    ensures { (names : Names) → Emits names out.old out.new (framed_address W.sub depth) }
+{
     out.push(Instr::LocalGet(FRAME_POINTER));
     number_code(out, depth);
     out.push(SUB);
 }
 
-pub fn gives() -> FunctionType {
+pub fn gives() -> FunctionType
+    ensures { function_type_of result ≡ B.gives }
+{
     FunctionType { parameters: Vec::new(), results: vec![WORD] }
 }
 
-fn mask(w: Width) -> u64 {
+fn mask(w: Width) -> u64
+    ensures { result ≡ B.mask (width_of w) }
+{
     match w {
         Width::Bits8 => 0xff,
         Width::Bits16 => 0xffff,
@@ -97,7 +133,9 @@ fn mask(w: Width) -> u64 {
     }
 }
 
-fn unary_code(out: &mut Code, op: Unary) {
+fn unary_code(out: &mut Code, op: Unary)
+    ensures { (names : Names) → Emits names out.old out.new (B.unary_code (unary_of op)) }
+{
     match op {
         Unary::ZeroExtend(w) => {
             number_code(out, mask(w));
@@ -112,13 +150,21 @@ fn unary_code(out: &mut Code, op: Unary) {
 }
 
 /// A test gives 0 or 1, as a word.
-fn test_code(out: &mut Code, c: Comparison) {
+fn test_code(out: &mut Code, c: Comparison)
+    ensures { (names : Names) → Emits names out.old out.new (B.test_code (comparison_of c)) }
+{
     out.push(Instr::Compare(Ty::I64, c));
     out.push(EXTEND);
 }
 
 /// With both operands on the stack.
-fn binary_code(out: &mut Code, op: Binary) {
+fn binary_code(out: &mut Code, op: Binary)
+    ensures {
+        (names : Names)
+        → names.own 6 ≡ 6
+        → IsSomeAnd (B.binary_code (binary_of op)) (Emits names out.old out.new)
+    }
+{
     let own = match op {
         Binary::Add => BinaryOp::Add,
         Binary::Subtract => BinaryOp::Sub,
@@ -140,17 +186,23 @@ fn binary_code(out: &mut Code, op: Binary) {
 }
 
 /// The largest word that this one times keeps within a word.
-fn most_by(c: u64) -> u64 {
+fn most_by(c: u64) -> u64
+    ensures { result ≡ B.most_by c }
+{
     if c == 0 { u64::MAX } else { u64::MAX / c }
 }
 
 /// With a word on the stack: 1 if it is at most `most_by c`, else 0.
-fn at_most_code(out: &mut Code, c: u64) {
+fn at_most_code(out: &mut Code, c: u64)
+    ensures { (names : Names) → Emits names out.old out.new (B.at_most_code c) }
+{
     number_code(out, most_by(c));
     test_code(out, Comparison::Le(Sign::Unsigned));
 }
 
-fn half_kind(half: Half) -> u64 {
+fn half_kind(half: Half) -> u64
+    ensures { result ≡ B.half_kind (half_of half) }
+{
     match half {
         Half::Low => 0,
         Half::High => 1,
@@ -164,7 +216,9 @@ pub const TEMPORARIES: u64 = 3;
 pub const SMALL_COPY: u64 = 64;
 
 /// The pieces of a small copy of `left` bytes.
-pub fn pieces(left: u64) -> Vec<Width> {
+pub fn pieces(left: u64) -> Vec<Width>
+    ensures { map piece_of result ≡ B.pieces left left }
+{
     let mut found = Vec::new();
     let mut left = left;
     for w in [Width::Bits64, Width::Bits32, Width::Bits16, Width::Bits8] {
@@ -177,7 +231,15 @@ pub fn pieces(left: u64) -> Vec<Width> {
 }
 
 /// With the count on the stack and the others in the temporaries: the bulk instruction, unless it is 0.
-fn unless_none(out: &mut Code, t: u64, bulk: Instr) {
+fn unless_none(out: &mut Code, t: u64, bulk: Instr)
+    ensures {
+        (names : Names) (that : W.Instr)
+        → t + 2 < 2 ^ 64
+        → token_of names bulk ≡ single that
+        → tokens_in that ≡ [ single that ]
+        → Emits names out.old out.new (B.unless_none t that)
+    }
+{
     out.push(Instr::LocalTee(t.saturating_add(2)));
     out.push(Instr::Eqz(Ty::I64));
     let body = vec![
@@ -203,12 +265,16 @@ pub enum Access {
 }
 
 /// The `count` bytes `depth` below the frame pointer miss the home.
-pub fn misses(p: &Promoted, depth: u64, count: u64) -> bool {
-    p.depth.saturating_add(count) <= depth
-        || depth.saturating_add(byte_count(p.width)) <= p.depth
+pub fn misses(p: &Promoted, depth: u64, count: u64) -> bool
+    ensures { result ≡ B.misses (promoted_of p.now) depth count }
+{
+    let own = byte_count(p.width);
+    count <= depth && p.depth <= depth - count || own <= p.depth && depth <= p.depth - own
 }
 
-pub fn home_access(promoted: &[Promoted], depth: u64, w: Width) -> Access {
+pub fn home_access(promoted: &[Promoted], depth: u64, w: Width) -> Access
+    ensures { access_of result ≡ B.home_access (map promoted_of promoted.now) depth (width_of w) }
+{
     for p in promoted {
         if p.depth == depth {
             return if p.width == w {
@@ -226,17 +292,33 @@ pub fn home_access(promoted: &[Promoted], depth: u64, w: Width) -> Access {
     Access::InMemory
 }
 
-pub fn misses_all(promoted: &[Promoted], depth: u64, count: u64) -> bool {
-    promoted.iter().all(|p| misses(p, depth, count))
+pub fn misses_all(promoted: &[Promoted], depth: u64, count: u64) -> bool
+    ensures { result ≡ B.misses_all (map promoted_of promoted.now) depth count }
+{
+    for p in promoted {
+        if !misses(p, depth, count) {
+            return false;
+        }
+    }
+    true
 }
 
 /// Each of the others has another local and other bytes.
-pub fn apart_all(p: &Promoted, others: &[Promoted]) -> bool {
-    others.iter().all(|q| p.index != q.index && misses(q, p.depth, byte_count(p.width)))
+pub fn apart_all(p: &Promoted, others: &[Promoted]) -> bool
+    ensures { result ≡ B.apart_all (promoted_of p.now) (map promoted_of others.now) }
+{
+    for q in others {
+        if p.index == q.index || !misses(q, p.depth, byte_count(p.width)) {
+            return false;
+        }
+    }
+    true
 }
 
 /// No home is in local 0, and no two share a local or a byte.
-pub fn valid(homes: &[Promoted]) -> bool {
+pub fn valid(homes: &[Promoted]) -> bool
+    ensures { result ≡ B.valid (map promoted_of homes.now) }
+{
     let mut rest = homes;
     while let Some((p, others)) = rest.split_first() {
         if p.index == 0 || !apart_all(p, others) {
@@ -247,28 +329,48 @@ pub fn valid(homes: &[Promoted]) -> bool {
     true
 }
 
-pub fn inside_homes(homes_end: u64, homes: &[Promoted]) -> bool {
-    homes.iter().all(|p| byte_count(p.width).saturating_add(64) <= p.depth && p.depth <= homes_end)
+pub fn inside_homes(homes_end: u64, homes: &[Promoted]) -> bool
+    ensures { result ≡ B.inside_homes homes_end (map promoted_of homes.now) }
+{
+    for p in homes {
+        if p.depth < byte_count(p.width).saturating_add(64) || homes_end < p.depth {
+            return false;
+        }
+    }
+    true
 }
 
-pub fn indexed_below(count: u64, homes: &[Promoted]) -> bool {
-    homes.iter().all(|p| p.index < count)
+pub fn indexed_below(count: u64, homes: &[Promoted]) -> bool
+    ensures { result ≡ B.indexed_below count (map promoted_of homes.now) }
+{
+    for p in homes {
+        if count <= p.index {
+            return false;
+        }
+    }
+    true
 }
 
 /// An access at an address below the frame pointer goes where the home there is.
-fn access(promoted: &[Promoted], address: &Word, w: Width) -> Access {
+fn access(promoted: &[Promoted], address: &Word, w: Width) -> Access
+    ensures { (m : Meaning) → access_of result ≡ B.access (map promoted_of promoted.now) (word_of m address.now) (width_of w) }
+{
     match address {
         Word::Below(depth) => home_access(promoted, *depth, w),
         _ => Access::InMemory,
     }
 }
 
-fn is_framed(address: &Word) -> bool {
+fn is_framed(address: &Word) -> bool
+    ensures { (m : Meaning) → result ≡ B.is_framed (word_of m address.now) }
+{
     matches!(address, Word::Below(_))
 }
 
 /// Whether a word reads only homes.
-pub fn framed(word: &Word) -> bool {
+pub fn framed(word: &Word) -> bool
+    ensures { (m : Meaning) → result ≡ B.framed (word_of m word.now) }
+{
     let mut waiting = vec![word];
     while let Some(word) = waiting.pop() {
         match word {
@@ -281,7 +383,9 @@ pub fn framed(word: &Word) -> bool {
 }
 
 /// Whether a command reads and writes only homes.
-pub fn framed_command(command: &Command) -> bool {
+pub fn framed_command(command: &Command) -> bool
+    ensures { (m : Meaning) → result ≡ B.framed_command (command_of m command.now) }
+{
     let mut waiting = vec![command];
     while let Some(command) = waiting.pop() {
         let is_ok = match command {
@@ -308,7 +412,9 @@ pub fn framed_command(command: &Command) -> bool {
 }
 
 /// The low `w` of a word, as a store of `w` keeps it.
-pub fn low_part(out: &mut Code, w: Width) {
+pub fn low_part(out: &mut Code, w: Width)
+    ensures { (names : Names) → Emits names out.old out.new (B.low_part (width_of w)) }
+{
     if w != Width::Bits64 {
         number_code(out, mask(w));
         out.push(AND);
@@ -316,7 +422,9 @@ pub fn low_part(out: &mut Code, w: Width) {
 }
 
 /// The low `w` of the word on the stack replaces that of the local, which keeps the rest.
-pub fn low_store(out: &mut Code, w: Width, index: u64) {
+pub fn low_store(out: &mut Code, w: Width, index: u64)
+    ensures { (names : Names) → Emits names out.old out.new (B.low_store (width_of w) index) }
+{
     low_part(out, w);
     out.push(Instr::LocalGet(index));
     number_code(out, u64::MAX - mask(w));
@@ -326,7 +434,13 @@ pub fn low_store(out: &mut Code, w: Width, index: u64) {
 }
 
 /// A float's copy from one `f64` local to another, with no word between: the locals to and from.
-fn float_move(to: Access, promoted: &[Promoted], w: Width, a: &Word) -> Option<(u64, u64)> {
+fn float_move(to: Access, promoted: &[Promoted], w: Width, a: &Word) -> Option<(u64, u64)>
+    ensures {
+        (m : Meaning)
+        → option_map moved result
+          ≡ B.float_move (access_of to) (map promoted_of promoted.now) (width_of w) (word_of m a.now)
+    }
+{
     let (Access::InLocal(j, true), Width::Bits64, Word::Load(Width::Bits64, from)) = (to, w, a) else {
         return None;
     };
@@ -337,7 +451,9 @@ fn float_move(to: Access, promoted: &[Promoted], w: Width, a: &Word) -> Option<(
 }
 
 /// Each promoted home's local, from the frame.
-pub fn fill_code(out: &mut Code, homes: &[Promoted]) {
+pub fn fill_code(out: &mut Code, homes: &[Promoted])
+    ensures { (names : Names) → Emits names out.old out.new (B.fill_code (map promoted_of homes.now)) }
+{
     for p in homes {
         below_code(out, p.depth);
         out.push(AS_ADDRESS);
@@ -348,7 +464,9 @@ pub fn fill_code(out: &mut Code, homes: &[Promoted]) {
 }
 
 /// Each promoted home back to the frame, from its local.
-pub fn flush_code(out: &mut Code, homes: &[Promoted]) {
+pub fn flush_code(out: &mut Code, homes: &[Promoted])
+    ensures { (names : Names) → Emits names out.old out.new (B.flush_code (map promoted_of homes.now)) }
+{
     for p in homes {
         below_code(out, p.depth);
         out.push(AS_ADDRESS);
@@ -361,7 +479,9 @@ pub fn flush_code(out: &mut Code, homes: &[Promoted]) {
 // ---- Loads and stores
 
 /// The word on the stack goes to a home's local, or its low bytes, or to memory, at the address below it.
-fn put_code(out: &mut Code, w: Width, to: Access) -> Option<()> {
+fn put_code(out: &mut Code, w: Width, to: Access) -> Option<()>
+    ensures { (names : Names) → SameCode names result out.old out.new (B.put_code (width_of w) (access_of to)) }
+{
     match to {
         Access::InLocal(index, float) => {
             low_part(out, w);
@@ -384,7 +504,9 @@ enum Fitting<'w> {
 }
 
 /// Whether a word is sure to fit in this width, by its form.
-fn fits_in(w: Width, word: &Word) -> bool {
+fn fits_in(w: Width, word: &Word) -> bool
+    ensures { (m : Meaning) → result ≡ B.fits_in (width_of w) (word_of m word.now) }
+{
     let (mut waiting, mut found) = (vec![Fitting::Word(word)], Vec::new());
     while let Some(next) = waiting.pop() {
         let fits = match next {
@@ -411,7 +533,9 @@ fn fits_in(w: Width, word: &Word) -> bool {
 }
 
 /// Takes the code from here on.
-pub fn cut(out: &mut Code, start: usize) -> Code {
+pub fn cut(out: &mut Code, start: usize) -> Code
+    ensures { (out.new ≡ take start out.old) × (result ≡ drop start out.old) }
+{
     out.split_off(start.min(out.len()))
 }
 
@@ -431,7 +555,11 @@ enum Pushing<'w> {
 }
 
 /// The same for the parts of a word.
-fn push_all<'w>(word: &'w Word, waiting: &mut Vec<Pushing<'w>>) {
+fn push_all<'w>(word: &'w Word, waiting: &mut Vec<Pushing<'w>>)
+    ensures {
+        waiting.new ≡ waiting.old ++ map PushingOf.Word (parts_of word.now)
+    }
+{
     let mut parts = Vec::new();
     word.push_parts(&mut parts);
     for it in parts {
@@ -449,12 +577,21 @@ enum Doing<'w> {
 
 impl<'f> Frame<'f> {
     /// The same, with every home in the frame.
-    pub fn with(self, promoted: &'f [Promoted]) -> Frame<'f> {
+    pub fn with(self, promoted: &'f [Promoted]) -> Frame<'f>
+        ensures { result ≡ record { places = self.places; promoted = promoted } }
+    {
         Frame { places: self.places, promoted }
     }
 
     /// The item's address, which stays open. `item_address` has noted the item.
-    fn address_of(&self, out: &mut Code, item: &Item) {
+    fn address_of(&self, out: &mut Code, item: &Item)
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            → Stands m names self.now frame
+            → IsNoted self.now.places.now item.now
+            → Emits names out.old out.new (B.number_code (B.address_for frame (item_of m item.now)))
+        }
+    {
         match self.places.find(item) {
             Some(number) => out.push(Instr::Address(number)),
             None => number_code(out, 0),
@@ -462,7 +599,13 @@ impl<'f> Frame<'f> {
     }
 
     /// Of the bytes `depth` below the frame pointer.
-    pub fn load_below(&self, out: &mut Code, depth: u64, w: Width) -> Option<()> {
+    pub fn load_below(&self, out: &mut Code, depth: u64, w: Width) -> Option<()>
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            → Stands m names self.now frame
+            → SameCode names result out.old out.new (B.word_code frame (M.load (width_of w) (M.below depth)))
+        }
+    {
         match home_access(self.promoted, depth, w) {
             Access::InLocal(index, float) => {
                 out.push(Instr::LocalGet(index));
@@ -483,7 +626,14 @@ impl<'f> Frame<'f> {
     }
 
     /// Code that pushes the word.
-    pub fn word_code(&self, out: &mut Code, word: &Word) -> Option<()> {
+    pub fn word_code(&self, out: &mut Code, word: &Word) -> Option<()>
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            → Stands m names self.now frame
+            → WordNoted self.now.places.now word.now
+            → SameCode names result out.old out.new (B.word_code frame (word_of m word.now))
+        }
+    {
         let (mut waiting, mut starts, mut arms) = (vec![Pushing::Word(word)], Vec::new(), Vec::new());
         while let Some(next) = waiting.pop() {
             match next {
@@ -519,7 +669,24 @@ impl<'f> Frame<'f> {
     }
 
     /// The code of a word with no parts. Else what is to do for its parts, and then with them on the stack.
-    fn push_word<'w>(&self, out: &mut Code, word: &'w Word, waiting: &mut Vec<Pushing<'w>>) -> Option<()> {
+    fn push_word<'w>(&self, out: &mut Code, word: &'w Word, waiting: &mut Vec<Pushing<'w>>) -> Option<()>
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            (starts : List ℕ) (arms : List (List Token))
+            → Stands m names self.now frame
+            → WordNoted self.now.places.now word.now
+            → GoesOn result
+                (run (code (B.word_code frame (word_of m word.now)) ∷ steps_of m names frame waiting.old)
+                  (record { written = written_by names out.old; starts = starts; arms = arms }))
+                (run (steps_of m names frame waiting.new)
+                  (record { written = written_by names out.new; starts = starts; arms = arms }))
+        }
+        ensures noted {
+            Every (PushingNoted self.now.places.now) waiting.old
+            → WordNoted self.now.places.now word.now
+            → Every (PushingNoted self.now.places.now) waiting.new
+        }
+    {
         match word {
             Word::Number(n) => number_code(out, *n),
             Word::Below(offset) => below_code(out, *offset),
@@ -584,21 +751,45 @@ impl<'f> Frame<'f> {
         Some(())
     }
 
-    pub fn address_code(&self, out: &mut Code, a: &Word) -> Option<()> {
+    pub fn address_code(&self, out: &mut Code, a: &Word) -> Option<()>
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            → Stands m names self.now frame
+            → WordNoted self.now.places.now a.now
+            → SameCode names result out.old out.new (B.address_code frame (word_of m a.now))
+        }
+    {
         self.word_code(out, a)?;
         out.push(AS_ADDRESS);
         Some(())
     }
 
     /// The address, where the access needs one.
-    fn under_code(&self, out: &mut Code, address: &Word, to: Access) -> Option<()> {
+    fn under_code(&self, out: &mut Code, address: &Word, to: Access) -> Option<()>
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            → Stands m names self.now frame
+            → WordNoted self.now.places.now address.now
+            → SameCode names result out.old out.new
+                (B.under_code (B.address_code frame (word_of m address.now)) (access_of to))
+        }
+    {
         match to {
             Access::InMemory => self.address_code(out, address),
             _ => Some(()),
         }
     }
 
-    pub fn store_in(&self, out: &mut Code, w: Width, to: &Word, a: &Word) -> Option<()> {
+    pub fn store_in(&self, out: &mut Code, w: Width, to: &Word, a: &Word) -> Option<()>
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            → Stands m names self.now frame
+            → WordNoted self.now.places.now to.now
+            → WordNoted self.now.places.now a.now
+            → SameCode names result out.old out.new
+                (B.store_in frame (width_of w) (word_of m to.now) (word_of m a.now))
+        }
+    {
         let place = access(self.promoted, to, w);
         if let Some((j, i)) = float_move(place, self.promoted, w, a) {
             out.push(Instr::LocalGet(i));
@@ -621,7 +812,13 @@ impl<'f> Frame<'f> {
     // ---- A copy in pieces
 
     /// A piece `at` bytes into the source, on the stack.
-    fn part_load(&self, out: &mut Code, t: u64, from: &Word, w: Width, at: u64) -> Option<()> {
+    fn part_load(&self, out: &mut Code, t: u64, from: &Word, w: Width, at: u64) -> Option<()>
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            → Stands m names self.now frame
+            → SameCode names result out.old out.new (B.part_load frame t (word_of m from.now) (width_of w) at)
+        }
+    {
         if let Word::Below(depth) = from {
             return self.load_below(out, depth.saturating_sub(at), w);
         }
@@ -632,7 +829,13 @@ impl<'f> Frame<'f> {
     }
 
     /// What the stack needs below a piece to store it `at` bytes into the destination.
-    fn part_address(&self, out: &mut Code, t: u64, to: &Word, w: Width, at: u64) -> Option<()> {
+    fn part_address(&self, out: &mut Code, t: u64, to: &Word, w: Width, at: u64) -> Option<()>
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            → Stands m names self.now frame
+            → SameCode names result out.old out.new (B.part_address frame t (word_of m to.now) (width_of w) at)
+        }
+    {
         if let Word::Below(depth) = to {
             let place = depth.saturating_sub(at);
             return self.under_code(out, &Word::Below(place), home_access(self.promoted, place, w));
@@ -642,7 +845,13 @@ impl<'f> Frame<'f> {
         Some(())
     }
 
-    fn part_store(&self, out: &mut Code, to: &Word, w: Width, at: u64) -> Option<()> {
+    fn part_store(&self, out: &mut Code, to: &Word, w: Width, at: u64) -> Option<()>
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            → Stands m names self.now frame
+            → SameCode names result out.old out.new (B.part_store frame (word_of m to.now) (width_of w) at)
+        }
+    {
         if let Word::Below(depth) = to {
             return put_code(out, w, home_access(self.promoted, depth.saturating_sub(at), w));
         }
@@ -650,7 +859,14 @@ impl<'f> Frame<'f> {
         Some(())
     }
 
-    fn keeps_side(&self, out: &mut Code, t: u64, a: &Word) -> Option<()> {
+    fn keeps_side(&self, out: &mut Code, t: u64, a: &Word) -> Option<()>
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            → Stands m names self.now frame
+            → WordNoted self.now.places.now a.now
+            → SameCode names result out.old out.new (B.keeps_side frame t (word_of m a.now))
+        }
+    {
         if !is_framed(a) {
             self.word_code(out, a)?;
             out.push(Instr::LocalSet(t));
@@ -659,7 +875,18 @@ impl<'f> Frame<'f> {
     }
 
     /// Every load comes before any store. Then the stores, the last piece first.
-    fn split_copy(&self, out: &mut Code, t: u64, to: &Word, from: &Word, size: u64) -> Option<()> {
+    fn split_copy(&self, out: &mut Code, t: u64, to: &Word, from: &Word, size: u64) -> Option<()>
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            → Stands m names self.now frame
+            → WordNoted self.now.places.now to.now
+            → WordNoted self.now.places.now from.now
+            → t + 2 < 2 ^ 64
+            → size ≤ 64
+            → SameCode names result out.old out.new
+                (B.split_copy frame t (word_of m to.now) (word_of m from.now) (B.pieces size size))
+        }
+    {
         self.keeps_side(out, t, to)?;
         self.keeps_side(out, t.saturating_add(1), from)?;
         let all = pieces(size);
@@ -677,7 +904,13 @@ impl<'f> Frame<'f> {
     }
 
     /// A side that goes to memory whole.
-    fn whole_side(&self, side: &Word, count: u64) -> bool {
+    fn whole_side(&self, side: &Word, count: u64) -> bool
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            → Stands m names self.now frame
+            → result ≡ B.whole_side frame (word_of m side.now) count
+        }
+    {
         match side {
             Word::Below(depth) => misses_all(self.promoted, *depth, count),
             _ => true,
@@ -685,7 +918,17 @@ impl<'f> Frame<'f> {
     }
 
     /// Between places in memory, or wherever they are if they are small.
-    pub fn copy_code(&self, out: &mut Code, t: u64, size: u64, to: &Word, from: &Word) -> Option<()> {
+    pub fn copy_code(&self, out: &mut Code, t: u64, size: u64, to: &Word, from: &Word) -> Option<()>
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            → Stands m names self.now frame
+            → WordNoted self.now.places.now to.now
+            → WordNoted self.now.places.now from.now
+            → t + 2 < 2 ^ 64
+            → SameCode names result out.old out.new
+                (B.command_code frame t (M.copy size (word_of m to.now) (word_of m from.now)))
+        }
+    {
         if size == 0 {
             return Some(());
         }
@@ -704,7 +947,17 @@ impl<'f> Frame<'f> {
         self.bulk_copy(out, size, to, from)
     }
 
-    pub fn bulk_copy(&self, out: &mut Code, size: u64, to: &Word, from: &Word) -> Option<()> {
+    pub fn bulk_copy(&self, out: &mut Code, size: u64, to: &Word, from: &Word) -> Option<()>
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            → Stands m names self.now frame
+            → WordNoted self.now.places.now to.now
+            → WordNoted self.now.places.now from.now
+            → SameCode names result out.old out.new
+                (B.address_code frame (word_of m to.now) >> B.address_code frame (word_of m from.now)
+                  >> some (W.const (W.i32_of (size % 2 ^ 32)) ⨾ (W.memory_copy ⨾ done)))
+        }
+    {
         self.address_code(out, to)?;
         self.address_code(out, from)?;
         out.push(Instr::Const(Value::I32Of(size % (1 << 32))));
@@ -712,14 +965,31 @@ impl<'f> Frame<'f> {
         Some(())
     }
 
-    fn keep_word(&self, out: &mut Code, word: &Word, index: u64) -> Option<()> {
+    fn keep_word(&self, out: &mut Code, word: &Word, index: u64) -> Option<()>
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            → Stands m names self.now frame
+            → WordNoted self.now.places.now word.now
+            → SameCode names result out.old out.new
+                (B.word_code frame (word_of m word.now) >> some (B.one (W.local_set index)))
+        }
+    {
         self.word_code(out, word)?;
         out.push(Instr::LocalSet(index));
         Some(())
     }
 
     /// Code for the command. `t` is the first local that it may use.
-    pub fn command_code(&self, out: &mut Code, t: u64, command: &Command) -> Option<()> {
+    pub fn command_code(&self, out: &mut Code, t: u64, command: &Command) -> Option<()>
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            → Stands m names self.now frame
+            → CommandNoted self.now.places.now command.now
+            → t + 2 < 2 ^ 64
+            → SpreadsFit command.now
+            → SameCode names result out.old out.new (B.command_code frame t (command_of m command.now))
+        }
+    {
         let (mut waiting, mut starts, mut arms) = (vec![Doing::Command(command)], Vec::new(), Vec::new());
         while let Some(next) = waiting.pop() {
             match next {
@@ -753,7 +1023,17 @@ impl<'f> Frame<'f> {
     }
 
     /// Of a command that has no others in it.
-    fn one_command(&self, out: &mut Code, t: u64, command: &Command) -> Option<()> {
+    fn one_command(&self, out: &mut Code, t: u64, command: &Command) -> Option<()>
+        ensures {
+            (m : Meaning) (names : Names) (frame : B.Frame)
+            → Stands m names self.now frame
+            → CommandNoted self.now.places.now command.now
+            → t + 2 < 2 ^ 64
+            → IsSingle command.now
+            → SpreadsFit command.now
+            → SameCode names result out.old out.new (B.command_code frame t (command_of m command.now))
+        }
+    {
         match command {
             // These have others.
             Command::Skip | Command::Then(..) | Command::Branch(..) => {}
@@ -806,13 +1086,17 @@ impl<'f> Frame<'f> {
     }
 
     /// The temporaries come after the promoted homes' locals.
-    fn needs_temporaries(&self, t: u64) -> Option<()> {
+    fn needs_temporaries(&self, t: u64) -> Option<()>
+        ensures { Tells result (B.indexed_below t (map promoted_of self.now.promoted.now)) }
+    {
         if indexed_below(t, self.promoted) { Some(()) } else { None }
     }
 }
 
 /// A side of a copy in pieces doesn't go past the frame pointer.
-fn fits_side(side: &Word, count: u64) -> bool {
+fn fits_side(side: &Word, count: u64) -> bool
+    ensures { (m : Meaning) (frame : B.Frame) → result ≡ B.fits_side frame (word_of m side.now) count }
+{
     match side {
         Word::Below(depth) => count <= *depth,
         _ => true,
@@ -822,7 +1106,13 @@ fn fits_side(side: &Word, count: u64) -> bool {
 /// With the address in the local `t`, the first `size` bytes are repeated: each copy doubles the part that has the
 /// pattern, and the last ends it. The sizes are known here, so the code has no loop.
 #[partial]
-fn spread_code(out: &mut Code, t: u64, size: u64, total: u64) {
+fn spread_code(out: &mut Code, t: u64, size: u64, total: u64)
+    ensures {
+        (names : Names)
+        → (size ≡ 0 → total ≡ 0)
+        → Emits names out.old out.new (B.doubled total t total size)
+    }
+{
     let mut have = size;
     // Without a pattern, it would never end.
     while have < total && have != 0 {

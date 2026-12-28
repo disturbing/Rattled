@@ -1,0 +1,210 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `words.rt` appends, and where its accesses go.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Words {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌, ◌/◌, ◌^◌
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+from Rattle.layout.specs.Handles use Meaning
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.crate.proofs.Emitting use tokens-then
+from Rattle.wasm32.specs.Emitted use token_of
+from Rattle.wasm32.specs.Held use Word, width_of, word_of
+use Rattle.wasm32.specs.Held as held
+from Rattle.wasm32.specs.Same use promoted_of
+from Rattle.wasm32.types use syntax-Width as Width
+use Rattle.wasm_theory.specs.Backend.Words as B
+use Rattle.wasm_theory.specs.Mini.Words as M
+from std.Bool use false, true
+from std.List use List, [], append-nil, append_assoc, map, map-append, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use refl, sym, ◌≡◌
+
+pub words-to_word-returns : goal.words-to_word-returns-goal
+words-to_word-returns known names = grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub words-of_word-returns : goal.words-of_word-returns-goal
+words-of_word-returns known names = grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub words-number_code-returns : goal.words-number_code-returns-goal
+words-number_code-returns known names = grind (usual, map-append (token_of names), append_assoc, append-nil,
+      tokens-then)
+
+pub words-below_code-returns : goal.words-below_code-returns-goal
+words-below_code-returns known names = grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub words-unary_code-returns : goal.words-unary_code-returns-goal
+words-unary_code-returns known names = grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub words-test_code-returns : goal.words-test_code-returns-goal
+words-test_code-returns known names = grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub words-at_most_code-returns : goal.words-at_most_code-returns-goal
+words-at_most_code-returns known names = grind (usual, map-append (token_of names), append_assoc, append-nil,
+      tokens-then)
+
+pub words-low_part-returns : goal.words-low_part-returns-goal
+words-low_part-returns known names = grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub words-low_store-returns : goal.words-low_store-returns-goal
+words-low_store-returns known names = grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub words-put_code-returns : goal.words-put_code-returns-goal
+words-put_code-returns known names = grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+none_by : (c : ℕ) → c ≡ 0 → B.most_by c ≡ 2 ^ 64 - 1
+unfolding B.most_by
+none_by zero _ = refl
+none_by (suc c) is = absurd (cc is)
+
+some_by : (c : ℕ) → ¬ (c ≡ 0) → B.most_by c ≡ (2 ^ 64 - 1) / c
+unfolding B.most_by
+some_by zero other = absurd (other refl)
+some_by (suc c) _ = refl
+
+pub words-most_by-returns : goal.words-most_by-returns-goal
+words-most_by-returns known = elim known.if-c-eq0.branch [
+  | inl way ↦ grind (usual, none_by known.args.c)
+  | inr way ↦ grind (usual, some_by known.args.c)
+]
+
+same_width_is : (a b : Width) → a ≡ b → B.same_width (width_of a) (width_of b) ≡ true
+same_width_is Width.Bits8 _ is = rw (sym is) refl
+same_width_is Width.Bits16 _ is = rw (sym is) refl
+same_width_is Width.Bits32 _ is = rw (sym is) refl
+same_width_is Width.Bits64 _ is = rw (sym is) refl
+
+same_width_is_not : (a b : Width) → ¬ (a ≡ b) → B.same_width (width_of a) (width_of b) ≡ false
+same_width_is_not a b other = grind (usual, other)
+
+pub words-home_access-returns-then-depth-depth : goal.words-home_access-returns-then-depth-depth-goal
+unfolding B.home_access
+words-home_access-returns-then-depth-depth known =
+    let same = same_width_is known.in-Some.field-0.now.width known.args.w in
+    let other = same_width_is_not known.in-Some.field-0.now.width known.args.w in
+    grind (usual, same, other)
+
+pub words-misses_all-loop-p-preserved : goal.words-misses_all-loop-p-preserved-goal
+unfolding B.misses_all
+words-misses_all-loop-p-preserved known = grind usual
+
+pub words-misses_all-returns : goal.words-misses_all-returns-goal
+unfolding B.misses_all
+words-misses_all-returns known = grind usual
+
+pub words-apart_all-loop-q-preserved : goal.words-apart_all-loop-q-preserved-goal
+unfolding B.apart_all
+words-apart_all-loop-q-preserved known = grind usual
+
+pub words-apart_all-returns : goal.words-apart_all-returns-goal
+unfolding B.apart_all
+words-apart_all-returns known = grind usual
+
+pub words-inside_homes-loop-p-preserved : goal.words-inside_homes-loop-p-preserved-goal
+unfolding B.inside_homes
+words-inside_homes-loop-p-preserved known = grind usual
+
+pub words-inside_homes-returns : goal.words-inside_homes-returns-goal
+unfolding B.inside_homes
+words-inside_homes-returns known = grind usual
+
+pub words-indexed_below-loop-p-preserved : goal.words-indexed_below-loop-p-preserved-goal
+unfolding B.indexed_below
+words-indexed_below-loop-p-preserved known = grind usual
+
+pub words-indexed_below-returns : goal.words-indexed_below-returns-goal
+unfolding B.indexed_below
+words-indexed_below-returns known = grind usual
+
+pub words-home_access-loop-p-preserved : goal.words-home_access-loop-p-preserved-goal
+unfolding B.home_access
+words-home_access-loop-p-preserved known = grind usual
+
+pub words-home_access-returns : goal.words-home_access-returns-goal
+unfolding B.home_access
+words-home_access-returns known = grind usual
+
+pub words-valid-loop-rest-preserved : goal.words-valid-loop-rest-preserved-goal
+unfolding B.valid
+words-valid-loop-rest-preserved known = grind usual
+
+pub words-valid-returns : goal.words-valid-returns-goal
+unfolding B.valid
+words-valid-returns known = grind usual
+
+pub words-valid-returns-then-not-apart_all : goal.words-valid-returns-then-not-apart_all-goal
+unfolding B.valid
+words-valid-returns-then-not-apart_all known = grind usual
+
+pub words-home_access-returns-then-not-misses : goal.words-home_access-returns-then-not-misses-goal
+unfolding B.home_access
+words-home_access-returns-then-not-misses known = grind usual
+
+pub words-misses_all-returns-then-not-misses : goal.words-misses_all-returns-then-not-misses-goal
+unfolding B.misses_all
+words-misses_all-returns-then-not-misses known = grind usual
+
+pub words-apart_all-returns-then-not-misses : goal.words-apart_all-returns-then-not-misses-goal
+unfolding B.apart_all
+words-apart_all-returns-then-not-misses known = grind usual
+
+pub words-inside_homes-returns-then-homes_end-depth : goal.words-inside_homes-returns-then-homes_end-depth-goal
+unfolding B.inside_homes
+words-inside_homes-returns-then-homes_end-depth known = grind usual
+
+pub words-indexed_below-returns-then-count-index : goal.words-indexed_below-returns-then-count-index-goal
+unfolding B.indexed_below
+words-indexed_below-returns-then-count-index known = grind usual
+
+-- Only an address below the frame pointer may be in a local.
+pub access_below : (homes : List B.Promoted) (depth : ℕ) (w : _)
+    → B.access homes (M.below depth) w ≡ B.home_access homes depth w
+unfolding B.home_access
+access_below [] _ _ = refl
+access_below (_ ∷ _) _ _ = refl
+
+pub access_else : (m : Meaning) (homes : List B.Promoted) (a : Word) (w : _)
+    → ((depth : ℕ) → ¬ (a ≡ held.below depth))
+    → B.access homes (word_of m a) w ≡ B.in_memory
+access_else m [] a w _ = refl
+access_else m (_ ∷ _) (held.below depth) _ other = absurd (other depth refl)
+access_else m (_ ∷ _) (held.number _) _ _ = refl
+access_else m (_ ∷ _) (held.above _) _ _ = refl
+access_else m (_ ∷ _) (held.address_of _) _ _ = refl
+access_else m (_ ∷ _) held.thread_pointer _ _ = refl
+access_else m (_ ∷ _) (held.load _ _) _ _ = refl
+access_else m (_ ∷ _) (held.unary _ _) _ _ = refl
+access_else m (_ ∷ _) (held.binary _ _ _) _ _ = refl
+access_else m (_ ∷ _) (held.choose _ _ _) _ _ = refl
+access_else m (_ ∷ _) (held.long_quotient _ _ _ _ _) _ _ = refl
+access_else m (_ ∷ _) (held.long_remainder _ _ _ _ _) _ _ = refl
+access_else m (_ ∷ _) (held.compare_bytes _ _ _) _ _ = refl
+
+pub words-access-returns : goal.words-access-returns-goal
+words-access-returns known m = elim known.match-address.branch [
+  | inl way ↦ grind (usual, access_below (map promoted_of known.args.promoted.now))
+  | inr way ↦
+      let other : (depth : ℕ) → ¬ (known.args.address.now ≡ held.below depth) = λ depth is. grind (usual, is) in
+      grind (usual,
+            access_else m (map promoted_of known.args.promoted.now) known.args.address.now (width_of known.args.w) other)
+]
+
+pub words-fill_code-loop-p-preserved : goal.words-fill_code-loop-p-preserved-goal
+unfolding B.fill_code
+words-fill_code-loop-p-preserved known names =
+    grind (usual, known.loop-p.invariant names, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub words-fill_code-returns : goal.words-fill_code-returns-goal
+unfolding B.fill_code
+words-fill_code-returns known names = grind (usual, known.loop-p.invariant names, append-nil)
+
+pub words-flush_code-loop-p-preserved : goal.words-flush_code-loop-p-preserved-goal
+unfolding B.flush_code
+words-flush_code-loop-p-preserved known names =
+    grind (usual, known.loop-p.invariant names, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub words-flush_code-returns : goal.words-flush_code-returns-goal
+unfolding B.flush_code
+words-flush_code-returns known names = grind (usual, known.loop-p.invariant names, append-nil)

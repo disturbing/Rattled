@@ -1,0 +1,40 @@
+# Copyright 2026 d-rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+# A wasm32 build that reuses an earlier one has to make the same module as a fresh build.
+# incremental.sh edits a program at random, with fixed seeds. serve.sh drives `rattle build --serve`.
+[
+    sh_test(
+        name = name + "_test",
+        size = "medium",
+        timeout = "short",
+        srcs = [name + ".sh"],
+        args = [
+            "$(rootpath //bazel:rattle)",
+            "$(rootpath //compiler:backend/wasm/tests/%s.py)" % name,
+        ],
+        data = [
+            "//bazel:rattle",
+            "//compiler:backend/wasm/tests/%s.py" % name,
+        ] + [
+            "//library/{0}:{0}_files".format(crate)
+            for crate in [
+                "access",
+                "alloc",
+                "core",
+                "global",
+                "heap",
+                "os",
+                "std",
+            ]
+        ],
+        # The compiler runs 4 threads.
+        tags = ["cpu:4"],
+    )
+    for name in [
+        "incremental",
+        "serve",
+    ]
+]

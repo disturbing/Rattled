@@ -1,14 +1,16 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Descriptors 0, 1 and 2. A console takes and gives UTF-16 through `ReadConsoleW` and `WriteConsoleW`, whatever its
-//! code page is (the byte functions would show UTF-8 as mojibake on code page 437 or 850). Anything else (a file, a
-//! pipe, `NUL`) gets the bytes unchanged through `ReadFile` and `WriteFile`: no translation of line ends, no byte
-//! order mark. Which of the two it is, is decided on each call by `GetConsoleMode`, because Microsoft's `WriteConsole`
-//! page says that the console functions fail for a handle that is redirected. (The `GetConsoleMode` page advises
-//! `NtQueryVolumeInformationFile` instead; see `ioctl_tcgets` for why this does not use it.)
+//! Descriptors 0, 1 and 2, and any other that is a console (a copy of one of them). A console takes and gives UTF-16
+//! through `ReadConsoleW` and `WriteConsoleW`, whatever its code page is (the byte functions would show UTF-8 as
+//! mojibake on code page 437 or 850). Anything else (a file, a pipe, `NUL`) gets the bytes unchanged through `ReadFile`
+//! and `WriteFile`: no translation of line ends, no byte order mark. Which of the two it is, is decided on each call by
+//! `GetConsoleMode`, because Microsoft's `WriteConsole` page says that the console functions fail for a handle that is
+//! redirected. (The `GetConsoleMode` page advises `NtQueryVolumeInformationFile` instead; see `ioctl_tcgets` for why
+//! this does not use it.)
 //!
-//! Direction, as on Linux: a write to descriptor 0 and a read from 1 or 2 answer `EBADF`.
+//! Direction, as on Linux: a write to descriptor 0 and a read from 1 or 2 answer `EBADF`. For another descriptor
+//! Windows refuses the wrong direction.
 //!
 //! Bytes held for a character that a write cut (`OUT_TAIL`, `ERR_TAIL`) and are still held when the program exits are
 //! dropped: nothing writes U+FFFD for them. Rust's `std` loses them the same way.
@@ -105,7 +107,7 @@ fn standard_handle(file: u32) -> Option<Handle> {
 /// Whether the handle is a console, which `GetConsoleMode` tells by failing for anything else.
 #[partial]
 #[unconfined]
-fn is_console(handle: Handle) -> bool {
+pub fn is_console(handle: Handle) -> bool {
     let mut mode: u32 = 0;
     unsafe { GetConsoleMode(handle, &mut mode as *mut u32) != 0 }
 }
@@ -176,6 +178,14 @@ unsafe fn write_console(handle: Handle, tail: &AtomicU64, bytes: *const u8, size
         done += take;
     }
     size as isize
+}
+
+/// `write` on a console by a descriptor above 2. The start of a character that a write ended in the middle of is held
+/// with standard output's: both go to one screen, so the rest may come by either.
+#[partial]
+#[unconfined]
+pub unsafe fn console_write(handle: Handle, bytes: *const u8, size: usize) -> isize {
+    unsafe { write_console(handle, &OUT_TAIL, bytes, size) }
 }
 
 /// `write` on a descriptor of 0 to 2, which `files::write` calls. Descriptor 0 is for reading: `EBADF`, as on Linux.
@@ -324,6 +334,17 @@ unsafe fn read_console(handle: Handle, buffer: *mut u8, size: usize) -> isize {
         IN_STATE.store(word | rest as u64, Ordering::Release);
         return give as isize;
     }
+}
+
+/// `read` on a console by a descriptor above 2. What a read holds for the next one is standard input's too: there is
+/// one keyboard.
+#[partial]
+#[unconfined]
+pub unsafe fn console_read(handle: Handle, buffer: *mut u8, size: usize) -> isize {
+    if size == 0 {
+        return 0;
+    }
+    unsafe { read_console(handle, buffer, size) }
 }
 
 /// `read` on a descriptor of 0 to 2, which `files::read` calls.

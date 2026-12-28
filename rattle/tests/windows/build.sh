@@ -69,13 +69,35 @@ refused() {
   grep -qF -- "$message" "$out/refused.stderr" || { echo "FAIL: wrong message for $*:"; cat "$out/refused.stderr"; exit 1; }
   echo "OK   refused: $*"
 }
-link_args=(link --library-crates $libs --crate-name app --output "$out/refused.exe")
+link_args=(link --library-crates "$libs" --crate-name app --output "$out/refused.exe")
 refused "$linker" "is a PE file but not a DLL" "${link_args[@]}" --unproved --target x86_64-windows --image "$out/hello.exe" "$out/hello.object" "$lib"/*.object
-refused "$linker" "unknown target \`x86_64-macos\`" "${link_args[@]}" --unproved --target x86_64-macos "$out/hello.object" "$lib"/*.object
+refused "$linker" "unknown target \`x86_64-freebsd\`" "${link_args[@]}" --unproved --target x86_64-freebsd "$out/hello.object" "$lib"/*.object
+refused "$linker" "does one step" "${link_args[@]}" --unproved --target x86_64-macos "$out/hello.object" "$lib"/*.object
 refused "$linker" "needs \`--unproved\`" "${link_args[@]}" --target x86_64-windows "$out/hello.object" "$lib"/*.object
 refused "$linker" "does one step" object --library-crates $libs --crate-name app --output "$out/refused.object" --baseline --target x86_64-windows "$here/src/hello.rt"
 refused "$linker" "does one step" "${link_args[@]}" --unproved "$out/hello.object" "$lib"/*.object
 refused "$compiler" "is done by the program \`link_windows\`" "${link_args[@]}" --unproved --target x86_64-windows "$out/hello.object" "$lib"/*.object
+
+# The older processor takes the same input objects. Opting in changes the executable, never the default or the proof requirement.
+(
+  cpu=$(mktemp -d)
+  trap 'rm -rf "$cpu"' EXIT
+  inputs=(--target x86_64-windows --library-crates "$libs" --crate-name app "$out/hello.object" "$lib"/*.object)
+  "$linker" link --cpu x86-64-v3 --unproved --output "$cpu/v3.exe" "${inputs[@]}"
+  cmp "$out/hello.exe" "$cpu/v3.exe"
+  "$linker" link --cpu x86-64 --unproved --output "$cpu/older.exe" "${inputs[@]}"
+  python3 -B "$here/check_mapped.py" "$cpu/older.exe" --uses "$printing" --entry "$entry"
+  grep -aFq 'This build needs x86-64-v3' "$cpu/v3.exe"
+  if grep -aFq 'This build needs x86-64-v3' "$cpu/older.exe"; then
+    echo "FAIL: the link for older processors kept the x86-64-v3 check"; exit 1
+  fi
+  "$linker" link --cpu x86-64 --unproved --target x86_64-windows --library-crates "$libs" --crate-name app \
+    --output "$cpu/threads.exe" "$out/threads.object" "$lib"/*.object
+  python3 -B "$here/check_shim.py" --older "$cpu/threads.exe"
+  refused "$linker" "expects \`x86-64\` or \`x86-64-v3\`" link --cpu unknown --unproved --output "$cpu/bad.exe" "${inputs[@]}"
+  refused "$linker" "needs \`--unproved\`" link --cpu x86-64 --output "$cpu/bad.exe" "${inputs[@]}"
+  [ ! -e "$cpu/bad.exe" ] || { echo "FAIL: a refused CPU or proof mode left a program"; exit 1; }
+)
 
 # The Windows loader refuses an image of 2 GiB or more (`MAX_IMAGE_BYTES` in `backend/windows/src/image.rt`), and says only "is not a
 # valid Win32 application". So the linker refuses it, and says why. A static of zeros is nearly free in the file and counts in full in memory,
@@ -92,7 +114,7 @@ rm -f "$limit/over.exe"
 refused "$linker" "takes 2 GiB or more of memory" link --unproved --target x86_64-windows --library-crates $libs --crate-name app --output "$limit/over.exe" "$limit/over.object" "$lib"/*.object
 [ ! -e "$limit/over.exe" ] || { echo "FAIL: the refused link left a file"; exit 1; }
 # The tables count too, and a size that no 32-bit address reaches is an error like any other.
-hello=(--library-crates $libs --crate-name app --output "$limit/over.exe" "$out/hello.object" "$lib"/*.object)
+hello=(--library-crates "$libs" --crate-name app --output "$limit/over.exe" "$out/hello.object" "$lib"/*.object)
 for space in 2147483648 4294967296 1099511627776 18446744073709551615; do
   refused "$linker" "takes 2 GiB or more of memory" link --unproved --target x86_64-windows --table-space $space "${hello[@]}"
 done

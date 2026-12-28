@@ -6,13 +6,22 @@
 //!
 //! A number there has any size. Here it is taken modulo 2^64, as `number_code` takes it.
 
+ghost { from Rattle.assembler.specs.Machine use byte_count as the_byte_count };
+ghost { from Rattle.layout.specs.Handles use Meaning };
+ghost { from Rattle.wasm32.types use mini-words-Command as Command };
+ghost { use Rattle.wasm32.specs.Held as held };
+ghost { use Rattle.wasm_theory.specs.Mini.Numbers as N };
+
 use base::ItemId;
 use layout::Concrete;
+use std::marker::Model;
 use std::rc::Rc;
 
 pub use crate::syntax::Width;
 
-pub fn byte_count(w: Width) -> u64 {
+pub fn byte_count(w: Width) -> u64
+    ensures { result ≡ the_byte_count (held.width_of w) }
+{
     match w {
         Width::Bits8 => 1,
         Width::Bits16 => 2,
@@ -93,9 +102,27 @@ pub enum Word {
     CompareBytes(Rc<Word>, Rc<Word>, Rc<Word>),
 }
 
+impl Model for Word {
+    ghost Value = { held.Word };
+    ghost Number = { λ n. held.number n };
+    ghost Below = { λ n. held.below n };
+    ghost Above = { λ n. held.above n };
+    ghost AddressOf = { λ it. held.address_of it };
+    ghost ThreadPointer = { held.thread_pointer };
+    ghost Load = { λ w a. held.load w a };
+    ghost Unary = { λ op a. held.unary op a };
+    ghost Binary = { λ op a b. held.binary op a b };
+    ghost Choose = { λ test a b. held.choose test a b };
+    ghost LongQuotient = { λ half a b c d. held.long_quotient half a b c d };
+    ghost LongRemainder = { λ half a b c d. held.long_remainder half a b c d };
+    ghost CompareBytes = { λ a b c. held.compare_bytes a b c };
+}
+
 impl Word {
     /// Those that it is made of, the first of them last: a walk with a stack of its own takes them in order.
-    pub fn push_parts<'w>(&'w self, waiting: &mut Vec<&'w Word>) {
+    pub fn push_parts<'w>(&'w self, waiting: &mut Vec<&'w Word>)
+        ensures { waiting.new ≡ waiting.old ++ held.parts_of self.now }
+    {
         match self {
             Word::Number(_) | Word::Below(_) | Word::Above(_) | Word::AddressOf(_) | Word::ThreadPointer => {}
             Word::Load(_, a) | Word::Unary(_, a) => waiting.push(&**a),
@@ -162,19 +189,27 @@ impl Drop for Word {
     }
 }
 
-pub fn load(w: Width, address: &Word) -> Word {
+pub fn load(w: Width, address: &Word) -> Word
+    ensures { result ≡ held.load w address.now }
+{
     Word::Load(w, Rc::new(address.clone()))
 }
 
-pub fn unary(op: Unary, a: &Word) -> Word {
+pub fn unary(op: Unary, a: &Word) -> Word
+    ensures { result ≡ held.unary op a.now }
+{
     Word::Unary(op, Rc::new(a.clone()))
 }
 
-pub fn binary(op: Binary, a: &Word, b: &Word) -> Word {
+pub fn binary(op: Binary, a: &Word, b: &Word) -> Word
+    ensures { result ≡ held.binary op a.now b.now }
+{
     Word::Binary(op, Rc::new(a.clone()), Rc::new(b.clone()))
 }
 
-pub fn choose(test: &Word, a: &Word, b: &Word) -> Word {
+pub fn choose(test: &Word, a: &Word, b: &Word) -> Word
+    ensures { result ≡ held.choose test.now a.now b.now }
+{
     Word::Choose(Rc::new(test.clone()), Rc::new(a.clone()), Rc::new(b.clone()))
 }
 
@@ -219,7 +254,9 @@ impl Drop for Command {
     }
 }
 
-pub fn both(first: Command, rest: Command) -> Command {
+pub fn both(first: Command, rest: Command) -> Command
+    ensures { result ≡ Command.Then first rest }
+{
     Command::Then(Box::new(first), Box::new(rest))
 }
 
@@ -231,22 +268,30 @@ pub struct Number {
     pub high: Word,
 }
 
-pub fn low_word(n: u128) -> u64 {
+pub fn low_word(n: u128) -> u64
+    ensures { result ≡ n % 2 ^ 64 }
+{
     (n % (1 << 64)) as u64
 }
 
-pub fn high_word(n: u128) -> u64 {
+pub fn high_word(n: u128) -> u64
+    ensures { result ≡ n / 2 ^ 64 }
+{
     (n >> 64) as u64
 }
 
-pub fn literal(n: u128) -> Number {
+pub fn literal(n: u128) -> Number
+    ensures { (m : Meaning) → held.number_of m result ≡ N.literal n }
+{
     Number {
         low: Word::Number(low_word(n)),
         high: Word::Number(high_word(n)),
     }
 }
 
-pub fn of_word(word: Word) -> Number {
+pub fn of_word(word: Word) -> Number
+    ensures { result ≡ record { low = word; high = held.number 0 } }
+{
     Number {
         low: word,
         high: Word::Number(0),

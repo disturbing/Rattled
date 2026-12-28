@@ -1,13 +1,15 @@
 # The train: lands the pull requests that are ready, as a group that was tested together (.github/scripts/train.py).
 #
-#   board  picks the open pull requests whose check `ci` passed, up to the size of this train
+#   board  picks the open pull requests whose check `ci` passed, up to the size of this train, and leaves out each
+#          one that conflicts
+#   tell   comments on each one that was left out and conflicts with main itself, once for each commit of it
 #   ride   puts them together on main and runs what the group reaches, as ci.yml does for one. If it fails, it finds
 #          who breaks it, and tests the rest again
 #   next   has the size of the next train in its name, where the next `board` reads it
-#   land   merges what passed, each as a squash, starts full.yml, and tells who had to leave
+#   land   merges what passed, each as a squash, starts full.yml's light check, and tells who had to leave
 #
-# It is dry until the repository variable TRAIN_LANDS is `on`: then `land` is skipped, and the summary of `ride` says
-# what would land. No label is needed to ride, so a draft is how to say "not yet". Only what asks for a person's
+# It is dry until the repository variable TRAIN_LANDS is `on`: until then `tell` and `land` are skipped, and the summary
+# of `ride` says what would land. No label is needed to ride, so a draft is how to say "not yet". Only what asks for a person's
 # review waits for the label `reviewed`, put on after its last push.
 #
 # Who may do what:
@@ -15,8 +17,10 @@
 #   Pull requests from forks never get there.
 # - `land` can write to main. It runs none of their code, on GitHub's own machine, and it takes from `ride` only who
 #   passed and the hash of the tree that passed. It makes that tree again itself, and stops if it differs.
+# - `tell` can write to pull requests, and nothing else. It runs none of their code, on GitHub's own machine, and it
+#   takes from `board` only the plan. It also runs when nobody rides.
 # - Nothing that `ride` builds or proves goes into the shared cache or a release. Only full.yml writes those.
-#   It runs on what landed within the hour, with every test.
+#   After a landing it publishes the compiler and runs a light check. Every test runs for a release.
 
 name: train
 
@@ -60,6 +64,7 @@ jobs:
     outputs:
       main: ${{ steps.board.outputs.main }}
       riders: ${{ steps.board.outputs.riders }}
+      conflicts: ${{ steps.board.outputs.conflicts }}
       tag: ${{ steps.find.outputs.tag }}
       manifest_sha256: ${{ steps.find.outputs.manifest_sha256 }}
     steps:
@@ -124,6 +129,36 @@ jobs:
       - name: Discard job caches
         if: always()
         run: rm -rf "${RUNNER_TEMP}/d-rattle/${GITHUB_RUN_ID}/${GITHUB_JOB}"
+
+  tell:
+    name: tell
+    needs: board
+    if: github.ref == 'refs/heads/main' && vars.TRAIN_LANDS == 'on' && needs.board.outputs.conflicts != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.board.outputs.main }}
+          persist-credentials: false
+
+      - name: Fetch the plan
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plan
+          path: ${{ runner.temp }}/plan
+
+      - name: Tell who conflicts with main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -I .github/scripts/train.py tell "$GITHUB_REPOSITORY" "$RUNNER_TEMP/plan/plan.json" |
+            tee -a "$GITHUB_STEP_SUMMARY"
 
   ride:
     name: ride

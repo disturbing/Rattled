@@ -30,6 +30,7 @@ for folder in plain twin; do
     echo 'pub fn value() -> u8 { 1 }' > $folder/a.rt
 done
 echo 'pub fn value() -> u8 { 2 }' > twin/a.windows.rt
+echo 'pub fn value() -> u8 { 3 }' > twin/a.x86_64-macos.rt
 
 # mir FOLDER OUTPUT [OPTION...]. It runs in the folder, so that the files have the same names in each.
 mir() {
@@ -49,6 +50,18 @@ cmp twin.linux twin.explicit
 cmp plain.linux plain.windows
 # With one, it reads the twin.
 if cmp -s twin.linux twin.windows; then echo "the Windows target read the same files as Linux"; exit 1; fi
+
+# The Intel Mac's twin is distinct from both. A step with a proof must never use it.
+mir plain plain.intel --target x86_64-macos
+mir twin twin.intel --target x86_64-macos
+cmp plain.linux plain.intel
+for system in linux windows; do
+    if cmp -s twin.$system twin.intel; then echo "the Intel Mac target read the files of $system"; exit 1; fi
+done
+for proof in logic contracts questions theorem typing verdict; do
+    refuses 'refuses `--target x86_64-macos`' "$proof" --target x86_64-macos twin/app.rt
+    [[ ! -e app.$proof ]]
+done
 
 # Only a `rattle` that runs on Windows builds for Windows (tests/windows/build), so this one refuses the target, names
 # the program that links for Windows, and leaves no file.
@@ -72,9 +85,9 @@ for proof in typing verdict logic; do
 done
 # So does a step that reads no source.
 refuses 'reads no source' export --target x86_64-windows plain.linux
-refuses 'reads no source' object --target x86_64-windows plain.linux
-# The only other target is Linux.
-refuses 'unknown target `x86_64-macos`' mir --target x86_64-macos twin/app.rt
+# The dev generator, which `object` takes with neither option, isn't asked for a target.
+refuses 'writes the same code for both systems' object --target x86_64-windows plain.linux
+refuses 'unknown target `x86_64-freebsd`' mir --target x86_64-freebsd twin/app.rt
 
 # The crate's list is checked against the target. A crate that lists only Linux refuses Windows, and one that lists both, or
 # nothing, takes either.

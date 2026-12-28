@@ -12,12 +12,18 @@ pub fn target() -> Target {
     match (consts::ARCH, consts::OS) {
         ("aarch64", "macos") => Target::Arm64Macos,
         ("aarch64", _) => Target::Arm64Linux,
+        (_, "macos") => Target::X86_64Macos,
         _ => Target::X86_64Linux,
     }
 }
 
 /// Whether this program can write a program for Windows: only a compiler built for Windows has its linker.
 pub fn links_windows() -> bool {
+    false
+}
+
+/// The older Windows compiler builds for the processors it can run on. Only the bootstrap chooses this.
+pub fn windows_x64_v1() -> bool {
     false
 }
 

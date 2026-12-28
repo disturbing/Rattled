@@ -8,6 +8,9 @@
 //!
 //!     link_windows link --unproved --target x86_64-windows --library-crates ... --crate-name app --output app.exe app.object ...
 //!
+//! To link for processors without AVX2, put `--cpu x86-64` immediately after `link`. This takes objects from
+//! `--baseline`. A DLL has to support the processor itself. The default is `--cpu x86-64-v3`.
+//!
 //! It reads the objects as `link` does. The foreign code of a Windows program is the functions of Windows that it declares
 //! with `extern "win64"`, which the executable imports (`windows::imports`), and with an `--image FILE`, which is a DLL,
 //! the functions that it calls in C's convention (`extern "C"`, and the shims of `extern "Rust"`), which the executable
@@ -33,28 +36,44 @@ fn main() -> ExitCode {
         return cli::finish(Err(String::from("error: can't read the arguments as UTF-8")));
     };
     let words: Vec<String> = arguments.skip(1).collect();
-    cli::finish(run(&words))
+    cli::finish(run(words))
+}
+
+/// Take only a leading option. A later `--cpu` could be another option's value. No proof step accepts these CPU settings.
+fn take_cpu(words: &mut Vec<String>) -> Result<bool, String> {
+    if words.get(1).map_or("", |it| it.as_str()) != "--cpu" {
+        return Ok(false);
+    }
+    let is_v1 = match words.get(2).map_or("", |it| it.as_str()) {
+        "x86-64" => true,
+        "x86-64-v3" => false,
+        _ => return Err(String::from("error: `link_windows link --cpu` expects `x86-64` or `x86-64-v3`")),
+    };
+    words.remove(1);
+    words.remove(1);
+    Ok(is_v1)
 }
 
 #[unconfined]
-fn run(words: &[String]) -> Result<(), String> {
-    let arguments = Arguments::parse(words)?;
+fn run(mut words: Vec<String>) -> Result<(), String> {
+    let is_v1 = take_cpu(&mut words)?;
+    let arguments = Arguments::parse(&words)?;
     if !matches!(arguments.step, Step::Link) || !arguments.is_windows {
         return Err(String::from(
             "error: this program does one step, `link --unproved --target x86_64-windows`",
         ));
     }
     disk::remove_old_output(arguments.output)?;
-    link(&arguments, &Pool::new(arguments.threads.unwrap_or(1)))
+    link(&arguments, is_v1, &Pool::new(arguments.threads.unwrap_or(1)))
 }
 
-/// `cli::steps::link` and `link_inputs`, with `windows::link_imports` as the linker. The `--image`, if there is one, is
+/// `cli::steps::link` and `link_inputs`, with `windows::link_imports_for` as the linker. The `--image`, if there is one, is
 /// read and checked before anything else: it is a file of bytes that somebody else made.
 ///
 /// The objects are loaded whole, since the adapters redirect the pointers of all of them and the link keeps what
 /// `main` reaches afterwards: `std` for Windows declares all of its imports, and most of them are not the program's.
 #[unconfined]
-fn link(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
+fn link(arguments: &Arguments<'_>, is_v1: bool, pool: &Pool) -> Result<(), String> {
     let image = match arguments.image {
         Some(path) => Some(read_image(path)?),
         None => None,
@@ -64,13 +83,14 @@ fn link(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
     let objects = stored::load_whole(inputs, pool)?;
 
     let (limits, config) = (arguments.limits, arguments.runtime());
-    let program = windows::link_imports(
+    let program = windows::link_imports_for(
         objects,
         arguments.crate_name,
         limits,
         config,
         image.as_ref(),
         arguments.foreign_stack,
+        is_v1,
         pool,
     )
     .map_err(|error| failed(arguments, &error))?;

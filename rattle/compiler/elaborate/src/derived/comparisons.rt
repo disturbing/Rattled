@@ -36,7 +36,7 @@ struct Comparison {
 }
 
 /// `PartialEq`'s, `PartialOrd`'s or `Ord`'s. With no laws a field's two orders may differ, so it shows that
-/// `partial_cmp` calls `cmp` in a type that derives both and has no type parameter.
+/// `partial_cmp` calls `cmp` only if the type has no type parameter and already derives `Ord`.
 pub(crate) fn comparison_method(
     cx: &mut Context<'_>,
     span: Span,
@@ -50,6 +50,7 @@ pub(crate) fn comparison_method(
     let mut it = Comparison::new(cx, span, lang, ty, output);
     if lang == LangItem::LoosePartialOrd
         && !has_type_parameter(cx.header())
+        && matches!(cx.types.owner(), Some(owner) if owner.item.name() != "impl-LoosePartialOrd-by-fields")
         && derives(cx, LangItem::LooseOrd, ty)
     {
         it.order_totally(cx);

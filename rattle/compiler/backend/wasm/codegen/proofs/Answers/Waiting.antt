@@ -1,0 +1,167 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The walks that only look at words and commands, and the pieces of a copy.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Waiting {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use copied, popped, popped_none, usual
+from Rattle.layout.specs.Handles use Meaning
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.crate.proofs.Walking use reversed_push, top_is
+from Rattle.wasm32.specs.Held use Word, command_of, width_of, word_of
+from Rattle.wasm32.specs.Pushed use piece_of
+from Rattle.wasm32.specs.Reversed use reversed
+from Rattle.wasm32.specs.Waiting use all_commands_framed, all_framed, below, settled, top
+from Rattle.wasm32.types use mini-words-Command as Command
+use Rattle.wasm_theory.specs.Backend.Words as B
+from RattleOwnership.References use RefValue
+use Wasm.Syntax as W
+from native.List use get_elem?, length, take
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, map-append, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+framed_join : (m : Meaning) (rest more : List (RefValue Word))
+    → all_framed m (rest ++ more) ≡ (all_framed m rest && all_framed m more)
+framed_join _ [] _ = refl
+framed_join m (first ∷ rest) more = grind (framed_join m rest more)
+
+commands_join : (m : Meaning) (rest more : List (RefValue (Command Word)))
+    → all_commands_framed m (rest ++ more) ≡ (all_commands_framed m rest && all_commands_framed m more)
+commands_join _ [] _ = refl
+commands_join m (first ∷ rest) more = grind (commands_join m rest more)
+
+pub words-framed-returns-in-Some : goal.words-framed-returns-in-Some-goal
+words-framed-returns-in-Some known m =
+    let whole = popped known.loop-waiting.waiting (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest in
+    grind (usual, known.loop-waiting.invariant m, whole, framed_join m)
+
+pub words-framed-returns : goal.words-framed-returns-goal
+words-framed-returns known m =
+    let none = popped_none known.loop-waiting.waiting (sym known.in-None.is ∙ known.pop.ensures.last) known.pop.ensures.rest in
+    grind (usual, known.loop-waiting.invariant m, none.0)
+
+pub words-framed-loop-waiting-preserved : goal.words-framed-loop-waiting-preserved-goal
+words-framed-loop-waiting-preserved known m =
+    let whole = popped known.loop-waiting.waiting (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest in
+    grind (usual, known.loop-waiting.invariant m, whole, framed_join m)
+
+pub words-framed_command-returns-then-not-is_ok : goal.words-framed_command-returns-then-not-is_ok-goal
+words-framed_command-returns-then-not-is_ok known m =
+    let whole = popped known.loop-waiting.waiting (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest in
+    grind (usual, known.loop-waiting.invariant m, whole, commands_join m)
+
+pub words-framed_command-returns : goal.words-framed_command-returns-goal
+words-framed_command-returns known m =
+    let none = popped_none known.loop-waiting.waiting (sym known.in-None.is ∙ known.pop.ensures.last) known.pop.ensures.rest in
+    grind (usual, known.loop-waiting.invariant m, none.0)
+
+reversed_join : {A : Type 0} (rest more : List A) → reversed (rest ++ more) ≡ reversed more ++ reversed rest
+reversed_join [] more = sym (append-nil (reversed more))
+reversed_join (first ∷ rest) more =
+    ap (λ it. it ++ [ first ]) (reversed_join rest more) ∙ append_assoc (reversed more) (reversed rest) [ first ]
+
+abbrev is_true : Option Bool → Bool
+is_true (some it) = it
+is_true none = false
+
+-- What a pop gives is the top, and what it leaves is the rest.
+popped_found : {old new : List Bool} (result : Option Bool)
+    → result ≡ get_elem? old (length old - 1)
+    → new ≡ take (length old - 1) old
+    → (reversed new ≡ below (reversed old)) × (is_true result ≡ top (reversed old))
+popped_found {old} none last rest =
+    let none_wait = popped_none old last rest in
+    grind (none_wait.0, none_wait.1)
+popped_found {old} {new} (some it) last rest =
+    let whole = popped old last rest in
+    let on_top = top_is whole in
+    grind on_top
+
+pub words-fits_in-returns : goal.words-fits_in-returns-goal
+words-fits_in-returns known m =
+    let none_wait = popped_none known.loop-waiting.waiting (sym known.in-None.is ∙ known.pop.ensures.last) known.pop.ensures.rest in
+    let found = popped_found known.pop-2.result known.pop-2.ensures.last known.pop-2.ensures.rest in
+    grind (usual, known.loop-waiting.invariant m, none_wait.0, found.0, found.1)
+
+pub words-fits_in-loop-waiting-preserved : goal.words-fits_in-loop-waiting-preserved-goal
+unfolding B.fits_in
+words-fits_in-loop-waiting-preserved known m =
+    let whole = popped known.loop-waiting.waiting (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest in
+    grind (usual, known.loop-waiting.invariant m, top_is whole, reversed_join known.borrow-pop.new)
+
+pub words-fits_in-loop-waiting-preserved-2 : goal.words-fits_in-loop-waiting-preserved-2-goal
+unfolding B.fits_in
+words-fits_in-loop-waiting-preserved-2 known m =
+    let whole = popped known.loop-waiting.waiting (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest in
+    grind (usual, known.loop-waiting.invariant m, top_is whole, reversed_join known.borrow-pop.new)
+
+pub words-fits_in-loop-waiting-preserved-3 : goal.words-fits_in-loop-waiting-preserved-3-goal
+unfolding B.fits_in
+words-fits_in-loop-waiting-preserved-3 known m =
+    let whole = popped known.loop-waiting.waiting (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest in
+    let on_top = top_is whole in
+    let before = known.loop-waiting.invariant m in
+    let found = reversed_push known.after-match-next.found known.after-match-next.fits in
+    elim known.after-match-next.branch [
+      | inl way ↦ grind (usual, before, on_top, found)
+      | inr (inl way) ↦ grind (usual, before, on_top, found)
+      | inr (inr (inl way)) ↦ grind (usual, before, on_top, found)
+      | inr (inr (inr (inl way))) ↦ grind (usual, before, on_top, found)
+      | inr (inr (inr (inr way))) ↦
+          let one = popped_found way.pop-in-Some.result way.pop-in-Some.ensures.last way.pop-in-Some.ensures.rest in
+          let two = popped_found way.pop-in-Some-2.result way.pop-in-Some-2.ensures.last way.pop-in-Some-2.ensures.rest in
+          grind (usual, before, on_top, found, one.0, one.1, two.0, two.1)
+    ]
+
+pub words-framed_command-loop-waiting-preserved : goal.words-framed_command-loop-waiting-preserved-goal
+words-framed_command-loop-waiting-preserved known m =
+    let whole = popped known.loop-waiting.waiting (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest in
+    grind (usual, known.loop-waiting.invariant m, whole, commands_join m)
+
+-- More fuel than bytes changes nothing.
+enough : (one other left : ℕ) → left ≤ one → left ≤ other → B.pieces one left ≡ B.pieces other left
+unfolding B.pieces
+enough zero zero _ _ _ = refl
+enough zero (suc other) left few _ = grind few
+enough (suc one) zero left _ few = grind few
+enough (suc one) (suc other) left few less =
+    grind (few, less, enough one other (left - 8), enough one other (left - 4), enough one other (left - 2),
+      enough one other (left - 1))
+
+none_left : B.pieces 0 0 ≡ []
+unfolding B.pieces
+none_left = refl
+
+by_eight : (left : ℕ) → 8 ≤ left → B.pieces left left ≡ W.bits64 ∷ B.pieces (left - 8) (left - 8)
+unfolding B.pieces
+by_eight zero is = absurd (grind is)
+by_eight (suc one) is = grind (is, enough one (suc one - 8) (suc one - 8))
+
+by_four : (left : ℕ) → 4 ≤ left → left < 8 → B.pieces left left ≡ W.bits32 ∷ B.pieces (left - 4) (left - 4)
+unfolding B.pieces
+by_four zero is _ = absurd (grind is)
+by_four (suc one) is less = grind (is, less, enough one (suc one - 4) (suc one - 4))
+
+by_two : (left : ℕ) → 2 ≤ left → left < 4 → B.pieces left left ≡ W.bits16 ∷ B.pieces (left - 2) (left - 2)
+unfolding B.pieces
+by_two zero is _ = absurd (grind is)
+by_two (suc one) is less = grind (is, less, enough one (suc one - 2) (suc one - 2))
+
+by_one : (left : ℕ) → 1 ≤ left → left < 2 → B.pieces left left ≡ W.bits8 ∷ B.pieces (left - 1) (left - 1)
+unfolding B.pieces
+by_one zero is _ = absurd (grind is)
+by_one (suc one) is less = grind (is, less, enough one (suc one - 1) (suc one - 1))
+
+pub words-pieces-returns : goal.words-pieces-returns-goal
+words-pieces-returns known = grind (usual, known.loop-w.invariant, none_left, append-nil)
+
+pub words-pieces-loop-w-2-preserved : goal.words-pieces-loop-w-2-preserved-goal
+words-pieces-loop-w-2-preserved known =
+    let left = known.loop-w-2.left in
+    grind (usual, known.loop-w-2.invariant, map-append piece_of, append_assoc, by_eight left, by_four left,
+          by_two left, by_one left)

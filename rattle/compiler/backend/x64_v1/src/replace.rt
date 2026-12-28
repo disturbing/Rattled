@@ -198,6 +198,15 @@ fn write(out: &mut Writer, newer: Newer, live: Set, spread: u64) -> Option<()> {
             lanes::spread(out, if is_wide { 0x0F_3859 } else { 0x0F_3858 }, to, to);
             give_word(out, loan);
         }
+        // movups leaves a loaded register's upper bits alone. Windows preserves only its low
+        // 128 bits, and no instruction in the lowered program reads the upper bits.
+        Newer::SavedVector { is_load, index, address } => {
+            if is_load {
+                out.load_vector(index, &address);
+            } else {
+                out.store_vector(&address, index);
+            }
+        }
     }
     Some(())
 }

@@ -7,26 +7,27 @@
 //! (16 KiB pages, `LC_DYLD_CHAINED_FIXUPS`, optional `libantt_facade.dylib` binding,
 //! and embedded ad-hoc `LC_CODE_SIGNATURE`) with zero external C compiler, linker, or `codesign`.
 
-#![targets("x86_64-linux")]
+#![targets("x86_64-linux", "x86_64-windows")]
 #![total(derives)]
 #![never_panics]
 
 mod arm64;
 mod buf;
 mod c_entry;
-mod darwin;
+pub mod darwin;
 mod data;
 mod emit;
 mod handles;
 mod incremental;
 mod linux_elf;
 mod linux_runtime;
-mod macho;
+pub mod macho;
 mod ops;
 mod runtime;
 mod sha256;
 
 pub use incremental::Arm64Incremental;
+pub use runtime::LINUX_ERRORS;
 
 /// Target operating system & executable format for the ARM64 backend.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -56,8 +57,8 @@ impl Arm64Os {
     }
 }
 
-use ::fields::{WORD, fit};
-use crate::arm64::{b_rel, bl_rel, movk, movz};
+use ::fields::{WORD, branch, fit};
+use crate::arm64::{movk, movz};
 use crate::buf::*;
 use crate::c_entry::ThreadSlots;
 use crate::darwin::{DylibImport, LIBSYSTEM_IMPORTS};
@@ -1137,12 +1138,11 @@ fn emit_image(
                         FixupKind::Branch { link } => {
                             let pc = layout.text_start.wrapping_add(text_bytes.len() as u64)
                                 .wrapping_add((fix.word_idx as u64).wrapping_mul(4));
-                            let delta = target_off.wrapping_sub(pc).cast_signed();
-                            if delta < -0x0800_0000 || delta >= 0x0800_0000 || (delta & 3) != 0 {
+                            let Some(encoded) = branch(pc, target_off, link) else {
                                 return Err(String::from("arm64: text branch out of range"));
-                            }
+                            };
                             if let Some(word) = buf.words.get_mut(fix.word_idx) {
-                                *word = if link { bl_rel(delta >> 2) } else { b_rel(delta >> 2) };
+                                *word = encoded;
                             }
                         }
                         FixupKind::U32Offset { rd, addend } => {

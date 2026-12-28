@@ -1,0 +1,55 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the loops of `words.rt` that only look at words still have to look at, and what is left of a copy.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from Rattle.assembler.specs.Machine use byte_count
+from Rattle.layout.specs.Handles use Meaning
+from Rattle.wasm32.specs.Held use Word, command_of, width_of, word_of
+from Rattle.wasm32.types use
+    mini-words-Command as Command, syntax-Width as Width, words-Fitting as Fitting
+use Rattle.wasm_theory.specs.Backend.Words as B
+use Wasm.Syntax as W
+from RattleOwnership.References use RefValue
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub top : List Bool → Bool
+top [] = false
+top (it ∷ _) = it
+
+abbrev pub below : List Bool → List Bool
+below [] = []
+below (_ ∷ rest) = rest
+
+mod _ (m : Meaning) where
+  abbrev pub all_framed : List (RefValue Word) → Bool
+  all_framed [] = true
+  all_framed (it ∷ rest) = B.framed (word_of m it.now) && all_framed rest
+
+  abbrev pub all_commands_framed : List (RefValue (Command Word)) → Bool
+  all_commands_framed [] = true
+  all_commands_framed (it ∷ rest) = B.framed_command (command_of m it.now) && all_commands_framed rest
+
+  -- Whether the word fits, once all that waits is done. Both lists have the latest first, and what isn't there is false.
+  abbrev pub settled : Width → List (Fitting Word) → (found : List Bool) → Bool
+  settled _ [] found = top found
+  settled w (Fitting.Word word ∷ later) found =
+      settled w later (B.fits_in (width_of w) (word_of m word.now) ∷ found)
+  settled w (Fitting.Either ∷ later) found = settled w later ((top (below found) || top found) ∷ below (below found))
+  settled w (Fitting.Both ∷ later) found = settled w later ((top (below found) && top found) ∷ below (below found))
+
+-- The widths that are left to try, and why the ones before them aren't needed any more.
+abbrev pub Remains : List Width → (left : ℕ) → Type 0
+Remains widths left =
+    (widths ≡ [ Width.Bits64, Width.Bits32, Width.Bits16, Width.Bits8 ])
+    ⊎ (((widths ≡ [ Width.Bits32, Width.Bits16, Width.Bits8 ]) × left < 8)
+      ⊎ (((widths ≡ [ Width.Bits16, Width.Bits8 ]) × left < 4)
+        ⊎ (((widths ≡ [ Width.Bits8 ]) × left < 2) ⊎ ((widths ≡ []) × left < 1))))
+
+abbrev pub total_of : List W.Width → ℕ
+total_of [] = 0
+total_of (w ∷ rest) = byte_count (B.own_width w) + total_of rest

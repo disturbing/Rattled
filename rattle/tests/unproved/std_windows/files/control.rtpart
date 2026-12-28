@@ -6,6 +6,9 @@
 //! line for each check that fails, notes for what Windows answers differently, and `control ok` if none failed), and
 //! exits with the number of the first check that failed.
 
+use std::os::windows::kernel32::{LockFileEx, UnlockFileEx};
+use std::os::windows::types::Overlapped;
+
 fn main() -> u8 {
     let mut r = Report { text: Vec::new(), first: 0 };
     let r = &mut r;
@@ -122,14 +125,16 @@ fn locking(r: &mut Report) {
     r.check(3, "nor share it: EAGAIN", linux::flock(b as u32, 1 | 4) == -EAGAIN);
     r.check(3, "the holder reads and writes", text_of(a, 6) == b"locked" && put(a, b"!") == 1);
     let others = linux::read(b as u32, &mut [0u8; 4]);
-    r.note("read through another handle while a lock is held (Linux: succeeds; the lock is advisory)", others);
-    r.check(3, "a lock is mandatory here: the other handle cannot read the locked bytes", others == -EAGAIN);
+    r.check(3, "the lock is advisory: the other handle reads", others == 4);
+    r.check(3, "and writes at an offset", linux::pwrite64(b as u32, b"L", 0) == 1);
+    r.check(3, "the holder reads at an offset", linux::pread64(a as u32, &mut [0u8; 4], 0) == 4);
+    r.check(3, "and writes at one", linux::pwrite64(a as u32, b"l", 0) == 1);
     r.check(3, "LOCK_UN", linux::flock(a as u32, 8) == 0);
     r.check(3, "now the other can lock", linux::flock(b as u32, 2 | 4) == 0);
     r.check(3, "and the first cannot", linux::flock(a as u32, 1 | 4) == -EAGAIN);
     r.check(3, "unlock of the second", linux::flock(b as u32, 8) == 0);
     r.check(3, "unlock of an unlocked file is 0", linux::flock(b as u32, 8) == 0);
-    // Shared locks: both can hold one; nobody can write.
+    // Shared locks: both can hold one, and both can write.
     r.check(3, "LOCK_SH on the first", linux::flock(a as u32, 1) == 0);
     r.check(3, "LOCK_SH on the second", linux::flock(b as u32, 1 | 4) == 0);
     r.check(3, "LOCK_EX | LOCK_NB with shared locks held is EAGAIN", {
@@ -138,9 +143,8 @@ fn locking(r: &mut Report) {
         shut(c);
         answer == -EAGAIN
     });
-    let wrote = put(a, b"?");
-    r.note("write through the holder of a shared lock (Linux: succeeds)", wrote);
-    r.check(3, "a shared lock denies writes, even to its holder", wrote == -EAGAIN);
+    r.check(3, "the holder of a shared lock writes", put(a, b"?") == 1);
+    r.check(3, "at an offset too", linux::pwrite64(a as u32, b"l", 0) == 1);
     r.check(3, "reading is still possible", text_of(b, 2).len() == 2);
     // Converting.
     r.check(3, "unlock the second", linux::flock(b as u32, 8) == 0);
@@ -177,11 +181,32 @@ fn locking(r: &mut Report) {
     shut(c);
     shut(copy);
     shut(b);
+    // As Rust's `std` locks it: all bytes.
+    whole_file(r);
+    let log = open("l.bin", O_WRONLY | O_APPEND);
+    r.check(3, "a descriptor that can only append is EACCES (Linux: 0)", linux::flock(log as u32, 2 | 4) == -EACCES);
+    shut(log);
     let dir = open("d", O_DIRECTORY);
     let on_directory = linux::flock(dir as u32, 1 | 4);
     r.note("flock of a directory (Linux: 0)", on_directory);
     r.check(3, "flock of a directory is EINVAL or works", on_directory == -EINVAL || on_directory == 0);
     shut(dir);
+}
+
+fn whole_file(r: &mut Report) {
+    let a = open("l.bin", O_RDWR);
+    let b = open("l.bin", O_RDWR);
+    let mut range = Overlapped { internal: 0, internal_high: 0, offset: 0, offset_high: 0, event: 0 };
+    let all = 0xFFFF_FFFF;
+    let ours = unsafe { LockFileEx(a as usize, 3, 0, all, all, &mut range as *mut Overlapped) } != 0;
+    r.check(3, "a lock of all bytes, as Rust's std takes it", ours);
+    r.check(3, "keeps flock out", linux::flock(b as u32, 1 | 4) == -EAGAIN);
+    r.check(3, "and is let go", unsafe { UnlockFileEx(a as usize, 0, all, all, &mut range as *mut Overlapped) } != 0);
+    r.check(3, "flock", linux::flock(b as u32, 2 | 4) == 0);
+    let refused = unsafe { LockFileEx(a as usize, 3, 0, all, all, &mut range as *mut Overlapped) } == 0;
+    r.check(3, "keeps a lock of all bytes out", refused);
+    shut(b);
+    shut(a);
 }
 
 fn modes(r: &mut Report) {

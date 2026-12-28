@@ -3,6 +3,10 @@
 
 //! Values in memory. The counterpart of `RattleMini.Objects`.
 
+ghost { from Rattle.wasm32.specs.Held use width_of };
+ghost { use Rattle.wasm_theory.specs.Backend.Words as B };
+ghost { from std.Option use map as option_map };
+
 use crate::mini::arithmetic::with_sign;
 use crate::mini::program::Program;
 use crate::mini::words::{
@@ -39,7 +43,9 @@ fn times(word: &Word, factor: u64) -> Word {
     }
 }
 
-pub fn width_for(size: u64) -> Option<Width> {
+pub fn width_for(size: u64) -> Option<Width>
+    ensures { option_map width_of result ≡ B.width_for size }
+{
     match size {
         1 => Some(Width::Bits8),
         2 => Some(Width::Bits16),

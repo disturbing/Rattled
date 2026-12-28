@@ -25,6 +25,7 @@ allowances = [
   ("bodies::impl-Bodies::summarized", allocations),
   ("bodies::impl-Bodies::undefined", allocations),
   ("bodies::impl-Bodies::with_linked", fallible_allocations),
+  ("bodies::impl-Bodies::with_whole_summaries", allocations),
   ("changes::Change::impl-Clone::clone", no_more),
   ("chosen::load_chosen", unrestricted),
   ("declarations::impl-Declarations::items", no_more),

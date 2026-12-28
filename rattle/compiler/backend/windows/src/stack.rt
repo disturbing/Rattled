@@ -21,16 +21,44 @@
 //! ignores `rsp`, the `lea` that measures the frame from `rbp`, or the code is refused.
 //!
 //! The code is read one instruction after another, so bytes of a constant are never taken for code. The reader knows
-//! what `assembler` writes (`encode.rt`) and the few instructions that this crate and the adapters write as bytes. It
-//! refuses everything else, and also any other load or store at a negative offset from `rsp`. Then the link fails,
-//! with the function's name. It can't see an access below `rsp` through another register.
+//! what `assembler` writes (`encode.rt`), what the optimizing generator writes (`x64_encode`), and the few instructions
+//! that this crate and the adapters write as bytes. It refuses everything else, and also any other load or store at a
+//! negative offset from `rsp`. Then the link fails, with the function's name. It can't see an access below `rsp`
+//! through another register, or one whose address adds an index to `rsp`: `[rsp + 8 * rbx - 8]` is how optimized code
+//! reads the element `rbx - 1` of an array that starts at `rsp`. That those stay in the frame follows from the
+//! generator's theorem and the program's own checks of its indices.
+//!
+//! The optimizing generator puts data after a function's last instruction, and nothing marks it:
+//!
+//!     instructions ; jump tables ; int3 up to a multiple of 16 ; constants of 8 bytes
+//!
+//! The reader finds a table by the four instructions that jump through it, and the constants by the `lea` that takes
+//! their address, or rather that of the place 16 bytes before them (`relocate.rt` of `o3_emit`). It passes over them
+//! only if they can't run:
+//!
+//! - all that comes before them is instructions, and the last of those doesn't go on to the next;
+//! - each jump or call that no relocation fills in goes to the start of an instruction that was read, or is a jump that
+//!   nothing leads to;
+//! - so does each row of each table;
+//! - so does each other `lea` of a place in the function;
+//! - a jump to an address in a register goes through a table, or is one of the calls in `stack/indirect.rt`;
+//! - no relocation lies in them.
+//!
+//! That a table's index is below its number of rows is a theorem about the generator, and isn't checked here.
 //!
 //! No theorem covers this module: this crate is not proved (see `lib.rt`).
 
-use base::Name;
-use object::{Batch, Code, Contents, Definition, Object, Symbol};
+mod indirect;
+mod instruction;
 
-const RSP: u8 = 4;
+use base::Name;
+use instruction::{Kind, instruction};
+use object::{Batch, Code, Contents, Definition, Marker, Object, Relocation, Symbol};
+
+const INT3: u8 = 0xCC;
+
+/// The code takes the address of its constants to be this far before the first.
+const POOL_HEADER: usize = 16;
 
 const OPENING: [u8; 10] = [0x48, 0x89, 0x6C, 0x24, 0xF8, 0x48, 0x8D, 0x6C, 0x24, 0xF8];
 const NEW_OPENING: [u8; 10] = [0x55, 0x48, 0x89, 0xE5, 0x66, 0x0F, 0x1F, 0x44, 0x00, 0x00];
@@ -41,27 +69,30 @@ const CLOSING: [u8; 9] = [0x48, 0x8D, 0x65, 0x08, 0x48, 0x8B, 0x6D, 0x00, 0xC3];
 const NEW_CLOSING: [u8; 9] = [0x48, 0x89, 0xEC, 0x5D, 0xC3, 0xCC, 0xCC, 0xCC, 0xCC];
 
 /// The objects, with nothing kept below `rsp`, or the name of a function whose code this doesn't understand.
-pub fn above_rsp(objects: Vec<Object>) -> Result<Vec<Object>, Name> {
+/// A link for older processors must also refuse embedded data. It will move instructions and cannot adjust
+/// an optimizing generator's jump table or keep its constants in place.
+pub fn above_rsp(objects: Vec<Object>, is_v1: bool) -> Result<Vec<Object>, Name> {
     let mut changed = Vec::new();
     for object in objects {
         let mut batches = Vec::new();
         for batch in object.batches() {
-            batches.push(raise_batch(batch)?);
+            batches.push(raise_batch(batch, is_v1)?);
         }
         changed.push(Object::from_batches(batches, object.imports().to_vec()));
     }
     Ok(changed)
 }
 
-fn raise_batch(batch: &Batch) -> Result<Batch, Name> {
+fn raise_batch(batch: &Batch, is_v1: bool) -> Result<Batch, Name> {
     let mut definitions = Vec::new();
     for definition in batch.definitions() {
         let declaration = definition.declaration();
         let contents = match (declaration.symbol(), definition.contents()) {
             // A recipe has the form of code, since it holds distances, but nothing runs it.
             (Symbol::Recipe(_), recipe) => recipe.clone(),
-            (_, Contents::Code(code)) => match raise(code.bytes()) {
-                Some(bytes) => Contents::Code(Code::new(bytes, code.relocations().to_vec())),
+            (_, Contents::Code(code)) => match raise(code) {
+                Some(it) if is_v1 && it.data != 0 => return Err(declaration.name().clone()),
+                Some(it) => Contents::Code(Code::new(it.bytes, code.relocations().to_vec())),
                 None => return Err(declaration.name().clone()),
             },
             (_, other) => other.clone(),
@@ -71,30 +102,284 @@ fn raise_batch(batch: &Batch) -> Result<Batch, Name> {
     Ok(Batch::new(definitions))
 }
 
+#[derive(Drop)]
+pub struct Raised {
+    pub bytes: Vec<u8>,
+    /// How many bytes at the end are tables and constants.
+    pub data: usize,
+}
+
 /// The same code, as long as before, that keeps nothing below `rsp`.
-pub fn raise(code: &[u8]) -> Option<Vec<u8>> {
-    let mut bytes = code.to_vec();
-    let mut at = 0;
-    while at < code.len() {
-        let rest = &code[at..];
-        if rest.starts_with(&OPENING) {
-            if !is_frame_address(&rest[OPENING.len()..]) {
-                return None;
-            }
-            replace(&mut bytes, at, &NEW_OPENING);
-            at += OPENING.len();
-        } else if rest.starts_with(&CLOSING) {
-            replace(&mut bytes, at, &NEW_CLOSING);
-            at += CLOSING.len();
-        } else {
-            if rest.starts_with(&RAISE) {
-                return None;
-            }
-            at += instruction(rest)?;
+pub fn raise(code: &Code) -> Option<Raised> {
+    // A `lea` may take the address of an instruction, which can look like that of constants. If it is one, everything
+    // after it is read too, so either answer will do.
+    match raise_with(code, true) {
+        Some(it) => Some(it),
+        None => raise_with(code, false),
+    }
+}
+
+fn raise_with(code: &Code, has_pool: bool) -> Option<Raised> {
+    let mut reader = Reader::new(code, has_pool);
+    let bytes = reader.read()?;
+    if !reader.is_closed() {
+        return None;
+    }
+    let data = bytes.len() - reader.end;
+    Some(Raised { bytes, data })
+}
+
+#[derive(Drop)]
+struct Reader<'a> {
+    code: &'a [u8],
+    relocations: &'a [Relocation<Symbol>],
+    /// Whether an instruction starts at each byte.
+    starts: Vec<bool>,
+    /// Whether a relocation ends before each byte, or at the end.
+    is_filled_in: Vec<bool>,
+    /// Whether the function may have constants.
+    has_pool: bool,
+    /// Where the jumps and calls go that stay in the function, and what else the code takes the address of.
+    targets: Vec<usize>,
+    /// Where jumps to the end of the code start, which come after an instruction that doesn't go on to them.
+    unused: Vec<usize>,
+    /// Where jump tables start.
+    tables: Vec<usize>,
+    /// Where the constants start.
+    pool: Option<usize>,
+    /// Where the instructions end, once `read` is done.
+    end: usize,
+    /// Whether the last instruction goes on to the next.
+    goes_on: bool,
+}
+
+impl<'a> Reader<'a> {
+    fn new(code: &'a Code, has_pool: bool) -> Reader<'a> {
+        let size = code.bytes().len();
+        let mut is_filled_in = vec![false; size + 1];
+        for relocation in code.relocations() {
+            is_filled_in[relocation.end() as usize] = true;
+        }
+        Reader {
+            code: code.bytes(),
+            relocations: code.relocations(),
+            starts: vec![false; size + 1],
+            is_filled_in,
+            has_pool,
+            targets: Vec::new(),
+            unused: Vec::new(),
+            tables: Vec::new(),
+            pool: None,
+            end: size,
+            goes_on: true,
         }
     }
-    // An instruction that is cut short would end past the code.
-    if at == code.len() { Some(bytes) } else { None }
+
+    /// Reads up to the data. This gives the bytes with each frame rewritten.
+    fn read(&mut self) -> Option<Vec<u8>> {
+        let code = self.code;
+        let mut bytes = code.to_vec();
+        let mut at = 0;
+        while at < self.end && !self.is_padding(at) {
+            self.starts[at] = true;
+            let is_unused = !self.goes_on;
+            self.goes_on = true;
+            let rest = &code[at..];
+            if rest.starts_with(&OPENING) {
+                if !is_frame_address(&rest[OPENING.len()..]) {
+                    return None;
+                }
+                replace(&mut bytes, at, &NEW_OPENING);
+                at += OPENING.len();
+            } else if rest.starts_with(&CLOSING) {
+                replace(&mut bytes, at, &NEW_CLOSING);
+                at += CLOSING.len();
+                self.goes_on = false;
+            } else {
+                if rest.starts_with(&RAISE) {
+                    return None;
+                }
+                at = self.step(at, is_unused)?;
+            }
+        }
+        // An instruction that is cut short, or that reaches into the data, would end past it.
+        if at > self.end || self.pool.is_none() && at != self.end {
+            return None;
+        }
+        self.end = at;
+        Some(bytes)
+    }
+
+    /// Whether only the filling is left before the constants.
+    fn is_padding(&self, at: usize) -> bool {
+        match self.pool {
+            Some(pool) => self.tables.is_empty() && pool - at < 16 && self.code[at..pool].iter().all(|it| *it == INT3),
+            None => false,
+        }
+    }
+
+    /// Reads the instruction at `at`, or a few that belong together, and gives where the next one starts. `is_unused` is
+    /// whether the one before doesn't go on to it.
+    fn step(&mut self, at: usize, is_unused: bool) -> Option<usize> {
+        if let Some(size) = indirect::tail_call(&self.code[at..]) {
+            self.goes_on = false;
+            return Some(at + size);
+        }
+        let it = instruction(&self.code[at..])?;
+        let next = at + it.size;
+        if next > self.code.len() {
+            return None;
+        }
+        match it.kind {
+            Kind::Plain => {}
+            Kind::Stop => self.goes_on = false,
+            Kind::Jump(size) => {
+                self.goes_on = false;
+                // The tables' routines have such a jump after a return. `is_closed` sees that nothing goes to it.
+                let to_end = (self.code.len() - next) as i64;
+                if is_unused && !self.is_filled_in[next] && self.distance(next, size) == Some(to_end) {
+                    self.unused.push(at);
+                } else {
+                    self.follow(next, size)?;
+                }
+            }
+            Kind::Branch(size) => self.follow(next, size)?,
+            Kind::TakeAddress if self.is_filled_in[next] => {
+                if let Some(size) = indirect::through_import(&self.code[next..]) && self.takes_imports(next) {
+                    self.goes_on = false;
+                    return Some(next + size);
+                }
+            }
+            Kind::TakeAddress => return self.take_address(at, next),
+            Kind::Indirect => return None,
+        }
+        Some(next)
+    }
+
+    /// The distance ends at `next`, and counts from there.
+    fn follow(&mut self, next: usize, size: usize) -> Option<()> {
+        if self.is_filled_in[next] {
+            // It leaves the function. No relocation is shorter than four bytes.
+            return if size == 4 { Some(()) } else { None };
+        }
+        self.targets.push(self.place(next, self.distance(next, size)?)?);
+        Some(())
+    }
+
+    fn distance(&self, next: usize, size: usize) -> Option<i64> {
+        // `as i8` would need a number that fits, but in a build with `--lossy-casts`.
+        if size == 1 { Some(i8::from_le_bytes([self.code[next - 1]]) as i64) } else { Some(four(self.code, next - 4)? as i64) }
+    }
+
+    /// The place this far from `from`, if it is in the code.
+    fn place(&self, from: usize, distance: i64) -> Option<usize> {
+        let to = from as i64 + distance;
+        if 0 <= to && to < self.code.len() as i64 { Some(to as usize) } else { None }
+    }
+
+    /// Whether the `lea` that ends at `next` takes the address of the table of the DLLs' functions.
+    fn takes_imports(&self, next: usize) -> bool {
+        self.relocations
+            .iter()
+            .any(|it| it.end() == next as u64 && it.target() == Symbol::Marker(Marker::LocalsEnd))
+    }
+
+    /// The `lea` from `at` to `next` takes the address of something in this function: of a table or of the constants.
+    fn take_address(&mut self, at: usize, next: usize) -> Option<usize> {
+        let to = self.place(next, four(self.code, next - 4)? as i64)?;
+        let (lea, rest) = (&self.code[at..next], &self.code[next..]);
+        // With no REX prefix it would be half of an address.
+        if lea.len() != 7 || lea[0] & 0xFB != 0x48 {
+            return None;
+        }
+        if let Some(size) = indirect::through_rows(lea, rest) {
+            // The rows come after every instruction.
+            if to < next + size {
+                return None;
+            }
+            self.goes_on = false;
+            self.tables.push(to);
+            self.end = self.end.min(to);
+            return Some(next + size);
+        }
+        if let Some(size) = indirect::through_jumps(lea, rest) {
+            // The rows are the instructions that follow. How many of them isn't known, so this takes each.
+            if to != next + size || *self.code.get(to)? != 0xE9 {
+                return None;
+            }
+            let mut row = to;
+            while row < self.code.len() && self.code[row] == 0xE9 {
+                self.targets.push(row);
+                row += 5;
+            }
+            self.goes_on = false;
+            return Some(to);
+        }
+
+        let pool = to + POOL_HEADER;
+        let is_whole = pool % 16 == 0 && pool < self.code.len() && (self.code.len() - pool) % 8 == 0;
+        if !self.has_pool || !is_whole || pool < next {
+            // The start of a thread in this crate's `_spawn`, or nothing that is known.
+            self.targets.push(to);
+            return Some(next);
+        }
+        if self.pool.is_some_and(|it| it != pool) {
+            return None;
+        }
+        self.pool = Some(pool);
+        self.end = self.end.min(pool);
+        Some(next)
+    }
+
+    /// Whether nothing but the instructions that were read can run.
+    fn is_closed(&self) -> bool {
+        let has_data = self.pool.is_some() || !self.tables.is_empty();
+        let is_kept = |to: usize| to < self.end && self.starts[to] && !self.unused.contains(&to);
+        self.targets.iter().all(|to| is_kept(*to))
+            && self.rows().is_some_and(|rows| rows.iter().all(|to| is_kept(*to)))
+            && !(has_data && self.goes_on)
+            && !(has_data && self.relocations.iter().any(|it| it.end() > self.end as u64))
+    }
+
+    /// Where the rows of all tables go, or `None` if something else is among them.
+    fn rows(&self) -> Option<Vec<usize>> {
+        let mut all = Vec::new();
+        if self.tables.is_empty() {
+            return Some(all);
+        }
+
+        let mut end = self.code.len();
+        if let Some(pool) = self.pool {
+            end = pool;
+            // No row ends in this byte, since each goes back less than 2^24 bytes or is refused below.
+            while end > self.end && pool - end < 15 && self.code[end - 1] == INT3 {
+                end -= 1;
+            }
+        }
+        if self.tables.iter().any(|it| *it >= end || (*it - self.end) % 4 != 0) {
+            return None;
+        }
+        let mut table = self.end;
+        let mut at = self.end;
+        while at < end {
+            if self.tables.contains(&at) {
+                table = at;
+            }
+            if at + 4 > end {
+                return None;
+            }
+            all.push(self.place(table, four(self.code, at)? as i64)?);
+            at += 4;
+        }
+        Some(all)
+    }
+}
+
+fn four(code: &[u8], at: usize) -> Option<i32> {
+    match code.get(at..at + 4)? {
+        [a, b, c, d] => Some(i32::from_le_bytes([*a, *b, *c, *d])),
+        _ => None,
+    }
 }
 
 /// Whether this starts with `lea rax, [rbp + n]` or `lea rsp, [rbp + n]`.
@@ -109,138 +394,4 @@ fn replace(bytes: &mut Vec<u8>, at: usize, with: &[u8]) {
     for index in 0..with.len() {
         bytes[at + index] = with[index];
     }
-}
-
-/// What follows an instruction's opcode.
-#[derive(Clone, Copy)]
-enum Form {
-    /// This many bytes of a constant.
-    Plain(usize),
-    /// An operand byte and what it asks for, and then this many bytes of a constant.
-    Operand(usize),
-    /// The same, but the operand is an address and nothing is read or written there.
-    AddressOnly,
-}
-
-/// The size of the instruction at the start of `code`, or `None` if it isn't known or reads or writes below `rsp`.
-fn instruction(code: &[u8]) -> Option<usize> {
-    let mut at = 0;
-    // `lock`, the segment of the thread's block, and those that are part of an opcode.
-    while let 0x65 | 0x66 | 0xF0 | 0xF2 | 0xF3 = *code.get(at)? {
-        at += 1;
-    }
-    let first = *code.get(at)?;
-    if first == 0xC4 || first == 0xC5 {
-        return vector(code, at);
-    }
-
-    let mut rex = 0;
-    if first & 0xF0 == 0x40 {
-        rex = first;
-        at += 1;
-    }
-    let opcode = *code.get(at)?;
-    let form = if opcode == 0x0F {
-        at += 1;
-        two_bytes(code, at)?
-    } else {
-        one_byte(opcode, rex & 8 != 0, code.get(at + 1).copied())?
-    };
-    if opcode == 0x0F && *code.get(at)? == 0x3A {
-        at += 1;
-    }
-    finish(code, at + 1, rex & 1, form)
-}
-
-fn one_byte(opcode: u8, is_wide: bool, next: Option<u8>) -> Option<Form> {
-    match opcode {
-        // Arithmetic between a register and an operand.
-        0x00..=0x3B if opcode & 7 == 1 || opcode & 7 == 3 => Some(Form::Operand(0)),
-        0x63 | 0x86..=0x8B | 0xD3 => Some(Form::Operand(0)),
-        0x8D => Some(Form::AddressOnly),
-        0x69 | 0x81 => Some(Form::Operand(4)),
-        0x6B | 0x83 | 0xC1 => Some(Form::Operand(1)),
-        0x70..=0x7F | 0xEB => Some(Form::Plain(1)),
-        0xE8 | 0xE9 => Some(Form::Plain(4)),
-        0x90 | 0x99 | 0xC3 | 0xCC => Some(Form::Plain(0)),
-        0xB8..=0xBF => Some(Form::Plain(if is_wide { 8 } else { 4 })),
-        // The operand byte's middle says which instruction these are.
-        0xC7 if next? & 0x38 == 0 => Some(Form::Operand(4)),
-        0xF7 if next? & 0x38 >= 0x20 => Some(Form::Operand(0)),
-        0xFF if next? & 0x38 == 0x10 || next? & 0x38 == 0x20 => Some(Form::Operand(0)),
-        _ => None,
-    }
-}
-
-/// After `0F`, at `at`.
-fn two_bytes(code: &[u8], at: usize) -> Option<Form> {
-    match *code.get(at)? {
-        // `syscall`, `ud2` and `cpuid`.
-        0x05 | 0x0B | 0xA2 => Some(Form::Plain(0)),
-        // `xgetbv`.
-        0x01 if *code.get(at + 1)? == 0xD0 => Some(Form::Plain(1)),
-        0x80..=0x8F => Some(Form::Plain(4)),
-        0x3A if *code.get(at + 1)? == 0x0A || *code.get(at + 1)? == 0x0B => Some(Form::Operand(1)),
-        0x10 | 0x11 | 0x2A | 0x2C | 0x2E | 0x40..=0x4F | 0x51 | 0x58 | 0x59 | 0x5A | 0x5C | 0x5E
-        | 0x6E | 0x7E | 0x90..=0x9F | 0xAF | 0xB0 | 0xB1 | 0xB6..=0xB8 | 0xBC..=0xBF | 0xC0 | 0xC1 =>
-            Some(Form::Operand(0)),
-        _ => None,
-    }
-}
-
-/// An instruction whose first byte, at `at`, is `C4` or `C5`.
-fn vector(code: &[u8], at: usize) -> Option<usize> {
-    let (after, base, map) = if *code.get(at)? == 0xC5 {
-        (at + 2, 0, 1)
-    } else {
-        let second = *code.get(at + 1)?;
-        (at + 3, if second & 0x20 == 0 { 1 } else { 0 }, second & 0x1F)
-    };
-    let form = match (map, *code.get(after)?) {
-        (1, 0x77) => Form::Plain(0),
-        (1, 0x10 | 0x11 | 0x50) => Form::Operand(0),
-        (2, 0x29 | 0x59 | 0xB9) => Form::Operand(0),
-        (3, 0xF0) => Form::Operand(1),
-        _ => return None,
-    };
-    finish(code, after + 1, base, form)
-}
-
-/// `at` is past the opcode, and `high` is 1 if the operand's register is one of the last eight.
-fn finish(code: &[u8], at: usize, high: u8, form: Form) -> Option<usize> {
-    let (constant, is_access) = match form {
-        Form::Plain(size) => return Some(at + size),
-        Form::Operand(constant) => (constant, true),
-        Form::AddressOnly => (0, false),
-    };
-    let operand = *code.get(at)?;
-    let (mode, mut base) = (operand >> 6, operand & 7);
-    let mut at = at + 1;
-    if mode == 3 {
-        return Some(at + constant);
-    }
-    if base == 4 {
-        let scaled = *code.get(at)?;
-        // `assembler` never adds a second register.
-        if scaled & 0x38 != 0x20 {
-            return None;
-        }
-        base = scaled & 7;
-        at += 1;
-    }
-
-    let offset_size = match mode {
-        // An address without a register, or one that is relative to this place.
-        0 if base == 5 => 4,
-        0 => 0,
-        1 => 1,
-        _ => 4,
-    };
-    if offset_size > 0 && is_access && mode != 0 && base + 8 * high == RSP {
-        // The last byte has the sign.
-        if *code.get(at + offset_size - 1)? >= 0x80 {
-            return None;
-        }
-    }
-    Some(at + offset_size + constant)
 }

@@ -40,14 +40,14 @@ pub fn workers(
     pool: &Pool,
 ) -> Result<Vec<Worker>, String> {
     if config.optimizes_library() {
-        return workers_for_library(pool);
+        return workers_for_library(arguments.is_windows, pool);
     }
     let Generator::Optimizing = config.generator() else {
         return Ok(Vec::new());
     };
 
     let count = pool.threads();
-    let mut workers = Worker::several(count);
+    let mut workers = Worker::several_for(count, arguments.is_windows);
     if workers.is_empty() {
         return Err(String::from(
             "error: O3 needs 9 GiB of address space for its tables, of which it touches little; \
@@ -73,8 +73,8 @@ pub fn workers(
 /// The build can do without them.
 #[never_panics]
 #[unconfined]
-fn workers_for_library(pool: &Pool) -> Result<Vec<Worker>, String> {
-    let workers = Worker::several(pool.threads().min(MAX_LIBRARY_WORKERS));
+fn workers_for_library(is_windows: bool, pool: &Pool) -> Result<Vec<Worker>, String> {
+    let workers = Worker::several_for(pool.threads().min(MAX_LIBRARY_WORKERS), is_windows);
     if workers.is_empty() {
         disk::note(
             "the address space has no room for O3's tables, so the library isn't optimized, and the \

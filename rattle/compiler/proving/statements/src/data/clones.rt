@@ -35,11 +35,10 @@ pub fn clones_by_copy(ty: DataRef<'_>) -> bool {
             return false;
         }
     }
-    ty.item()
-        .items()
-        .get()
-        .find_child(ty.id(), "impl-Copy")
-        .is_some()
+    // Match elaboration, including the separate `impl-Clone-by-fields` in the Rust dialect.
+    let items = ty.item().items().get();
+    items.find_child(ty.id(), "impl-Clone").is_some()
+        && items.find_child(ty.id(), "impl-Copy").is_some()
 }
 
 /// A model may hide its fields, and a recursive type's `is_clone` can't cite itself.

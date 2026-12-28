@@ -27,6 +27,9 @@ pub enum Routine {
 }
 
 /// The most that one takes of the stack, with those that it calls and their return addresses.
+/// Quick can call Fused, which calls MulAdd. Their frames take 184 + 120 bytes, plus three return addresses.
+/// There is also room for a 16-byte spill and the saved flags. These are private calls with no foreign shadow
+/// space. Each routine takes its frame before storing to it, as required on Windows.
 pub const STACK_BYTES: u32 = 512;
 
 impl Routine {

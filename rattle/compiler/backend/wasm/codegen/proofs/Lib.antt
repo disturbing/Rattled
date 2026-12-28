@@ -10,7 +10,11 @@ pub mod Growing
 pub mod Closing
 pub mod Flat
 pub mod Joining
+pub mod Emitting
+pub mod Walking
+pub mod Copies
 pub mod Same
+pub mod Selects
 pub mod Listing
 pub mod Digits
 pub mod Modules
@@ -19,6 +23,7 @@ pub mod Grouping
 pub mod Example
 pub mod Gives
 pub mod Shared
+pub mod Standing
 pub mod Answers
 pub from Flat use nested
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

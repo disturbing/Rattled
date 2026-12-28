@@ -68,5 +68,9 @@ pub(crate) fn push_needs(item: &Item, ids: &mut Vec<ItemId>) {
         && it.implements().is_none()
     {
         ids.retain(|id| !it.members().contains(id));
+        // An impl for `str` or `[T]` is checked against its trait, but has no bound for it in the table.
+        if !item.is_impl_for_dyn() {
+            ids.extend(it.unsized_trait());
+        }
     }
 }

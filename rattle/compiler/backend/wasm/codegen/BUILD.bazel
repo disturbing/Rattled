@@ -13,7 +13,9 @@ rattle_library(
     threads = 8,
     deps = [
         "//compiler/backend/abi/layout",
+        "//compiler/backend/codegen/baseline/refinement:x64_refinement",
         "//compiler/backend/wasm/theory:wasm_theory",
+        "//compiler/backend/x86/assembler",
         "//compiler/base",
         "//compiler/lemmas/goals:goal_lemmas",
         "//compiler/limits",

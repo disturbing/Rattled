@@ -1,7 +1,7 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-use fields::{HEADER, IMPORT_NAME, WORD, fit};
+use fields::{HEADER, IMPORT_NAME, WORD, branch, fit};
 
 /// Nobody builds a file of 4 GiB in a test, so these are only its numbers.
 #[test]
@@ -29,4 +29,35 @@ fn the_error_says_what_is_too_large()
             "arm64: the program is too large for its file format: the start of the signature would be 4294967296, and the most is 4294967295",
         )),
     );
+}
+
+#[test]
+fn branches_count_signed_words_from_the_instruction()
+    panics_only_if { ⊤ }
+{
+    assert_eq!(branch(134_217_728, 0, false), Some(0x1600_0000));
+    assert_eq!(branch(4, 4, false), Some(0x1400_0000));
+    assert_eq!(branch(0, 134_217_724, false), Some(0x15FF_FFFF));
+
+    assert_eq!(branch(134_217_728, 0, true), Some(0x9600_0000));
+    assert_eq!(branch(4, 4, true), Some(0x9400_0000));
+    assert_eq!(branch(0, 134_217_724, true), Some(0x95FF_FFFF));
+}
+
+#[test]
+fn branches_refuse_unaligned_or_unreachable_offsets()
+    panics_only_if { ⊤ }
+{
+    let links: &[bool] = &[false, true];
+    for &link in links {
+        assert_eq!(branch(134_217_732, 0, link), None);
+        assert_eq!(branch(0, 134_217_728, link), None);
+        assert_eq!(branch(1, 4, link), None);
+        assert_eq!(branch(4, 2, link), None);
+        // The distance alone is a whole word.
+        assert_eq!(branch(3, 7, link), None);
+        // These would be a single step if the distance could wrap around zero.
+        assert_eq!(branch(0, 0xFFFF_FFFF_FFFF_FFFC, link), None);
+        assert_eq!(branch(0xFFFF_FFFF_FFFF_FFFC, 0, link), None);
+    }
 }

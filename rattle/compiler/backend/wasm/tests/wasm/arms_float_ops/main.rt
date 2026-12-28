@@ -1,0 +1,58 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! `if`s with short arms that set floats: with a constant and a move, which can become `select`s, and with a constant
+//! that an operation brings with it (`round` and a cast that saturates), which can't.
+
+#![dialect(Rust)]
+
+use std::hint::black_box as b;
+
+fn constants(n: u32) -> f64 {
+    let (mut kept, mut last, mut sum) = (0.0f64, 1.0f64, 0.0f64);
+    for i in 0..n {
+        let x = i as f64 * 0.75 - 9.0;
+        if i % 3 == 1 {
+            kept = 2.5;
+            last = x;
+        } else {
+            kept = last;
+        }
+        sum += kept;
+    }
+    sum + last
+}
+
+fn rounded(n: u32) -> f64 {
+    let (mut kept, mut last, mut sum) = (0.0f64, 1.0f64, 0.0f64);
+    for i in 0..n {
+        let x = i as f64 * 0.75 - 9.0;
+        if i % 3 == 1 {
+            kept = x.round();
+            last = x;
+        } else {
+            kept = last;
+        }
+        sum += kept;
+    }
+    sum + last
+}
+
+fn cast(n: u32) -> i64 {
+    let (mut kept, mut last, mut sum) = (0i8, 1.0f64, 0i64);
+    for i in 0..n {
+        let x = i as f64 * 7.5 - 300.0;
+        if i % 3 == 1 {
+            kept = x as i8;
+            last = x;
+        } else {
+            last = 0.5;
+        }
+        sum += kept as i64 + last as i64;
+    }
+    sum
+}
+
+fn main() {
+    println!("{} {} {}", constants(b(100)), rounded(b(100)), cast(b(100)));
+}

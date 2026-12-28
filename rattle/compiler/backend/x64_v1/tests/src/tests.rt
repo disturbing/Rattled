@@ -1,0 +1,112 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+use adapters::{LOAD_VECTOR, STORE_VECTOR, vector_move};
+use base::{ItemId, Name};
+use object::{Code, Contents, Declaration, Definition, Object, Runtime, Symbol};
+use pool::Pool;
+use x64_v1::decode::{Flow, Instruction, first, first_windows};
+use x64_v1::replace::replace;
+use x64_v1::writer::{EVERYTHING, NOTHING, RAX, RSP, float, word};
+
+fn windows_only(bytes: &[u8]) -> Instruction {
+    assert!(first(bytes).is_none());
+    for end in 0..bytes.len() {
+        assert!(first_windows(&bytes[..end]).is_none());
+    }
+    let one = first_windows(bytes).unwrap();
+    assert_eq!(one.len, bytes.len());
+    assert_eq!(one.flow, Flow::Next);
+    assert_eq!(one.distance, None);
+    assert!(!one.is_below_stack && !one.moves_stack);
+    one
+}
+
+#[test]
+fn the_prologue_nop_and_stack_limit_load_stay_in_place() {
+    let nop = windows_only(&[0x66, 0x0F, 0x1F, 0x44, 0, 0]);
+    assert!(nop.newer.is_none());
+    assert_eq!((nop.reads, nop.writes), (NOTHING, NOTHING));
+    let limit = windows_only(&[0x65, 0x48, 0x8B, 0x04, 0x25, 0x10, 0, 0, 0]);
+    assert!(limit.newer.is_none());
+    assert_eq!((limit.reads, limit.writes), (NOTHING, word(RAX)));
+}
+
+#[test]
+fn every_nonvolatile_xmm_register_gets_a_movups_in_the_same_slot() {
+    // The shim starts at rsp. The thread entry leaves 32 bytes for the next callee.
+    for start in [0, 32] {
+        for index in 6..16u8 {
+            for opcode in [LOAD_VECTOR, STORE_VECTOR] {
+                let code = vector_move(opcode, index, start + 16 * (index as i32 - 6)).unwrap();
+                let one = windows_only(code.bytes());
+                if opcode == LOAD_VECTOR {
+                    assert_eq!((one.reads, one.writes), (word(RSP), float(index)));
+                } else {
+                    assert_eq!((one.reads, one.writes), (word(RSP) | float(index), NOTHING));
+                }
+                let piece = replace(one.newer.unwrap(), EVERYTHING, 0).unwrap();
+                assert!(!piece.uses_stack && piece.calls.is_empty());
+                let mut expected = if index < 8 { vec![0x0F, opcode] } else { vec![0x44, 0x0F, opcode] };
+                expected.extend_from_slice(&code.bytes()[3..]);
+                assert_eq!(piece.bytes, expected);
+            }
+        }
+    }
+}
+
+#[test]
+fn nearby_encodings_do_not_get_the_same_treatment() {
+    for bytes in [
+        [0x65, 0x48, 0x8B, 0x04, 0x25, 8, 0, 0, 0], // not the stack limit
+        [0xC5, 0xFC, 0x11, 0xB4, 0x24, 0, 0, 0, 0], // ymm6
+        [0xC5, 0xF0, 0x11, 0xB4, 0x24, 0, 0, 0, 0], // reserved VEX bits
+        [0xC5, 0xF8, 0x11, 0xB4, 0x20, 0, 0, 0, 0], // wrong base
+        [0xC5, 0xF8, 0x11, 0x84, 0x24, 0, 0, 0, 0], // xmm0
+        [0xC5, 0xF8, 0x11, 0xB4, 0x24, 0, 0, 0, 0xFF], // below rsp
+    ] {
+        assert!(first_windows(&bytes).is_none());
+    }
+}
+
+fn lowered(bytes: &[u8], declaration: Declaration, is_windows: bool) -> Vec<u8> {
+    let code = Contents::Code(Code::new(bytes.to_vec(), Vec::new()));
+    let objects = [Object::new(vec![Definition::new(declaration, code)], Vec::new())];
+    let pool = Pool::new(1);
+    let out = if is_windows {
+        x64_v1::lower::lower_windows(&objects, &pool).unwrap()
+    } else {
+        x64_v1::lower::lower(&objects, &pool).unwrap()
+    };
+    let Contents::Code(code) = out[0].batches()[0].definitions()[0].contents() else {
+        panic!("expected code");
+    };
+    code.bytes().to_vec()
+}
+
+fn spawn() -> Declaration {
+    Declaration::new(Symbol::Runtime(Runtime::Spawn), Name::new("spawn"), Vec::new())
+}
+
+#[test]
+fn the_thread_entry_address_moves_when_a_save_shrinks() {
+    // lea r8, [rip + 9] points past the vmovups to the ret.
+    let before = [0x4C, 0x8D, 0x05, 9, 0, 0, 0, 0xC5, 0xF8, 0x11, 0xB4, 0x24, 32, 0, 0, 0, 0xC3];
+    let after = [0x4C, 0x8D, 0x05, 8, 0, 0, 0, 0x0F, 0x11, 0xB4, 0x24, 32, 0, 0, 0, 0xC3];
+    assert_eq!(lowered(&before, spawn(), true).as_slice(), after);
+}
+
+#[test]
+fn xmm14_and_xmm15_are_live_when_returning_to_windows() {
+    // vaddss xmm0, xmm1, xmm0 needs a scratch register. In a Win64 entry it must save one.
+    let add = [0xC5, 0xF2, 0x58, 0xC0, 0xC3];
+    let entry = lowered(&add, Declaration::foreign("entry"), true);
+    assert_eq!(lowered(&add, spawn(), true), entry);
+    // Reserve the spill slot before the store and release it just before ret.
+    assert_eq!(&entry[..8], [0x48, 0x8D, 0xA4, 0x24, 0xF0, 0xFF, 0xFF, 0xFF]);
+    assert_eq!(&entry[entry.len() - 9..], [0x48, 0x8D, 0xA4, 0x24, 16, 0, 0, 0, 0xC3]);
+    let internal = Declaration::new(Symbol::Function(ItemId::root("local")), Name::new("local"), Vec::new());
+    let local = lowered(&add, internal, true);
+    assert_eq!(local, lowered(&add, Declaration::foreign("entry"), false));
+    assert!(local.len() < entry.len());
+}

@@ -40,6 +40,8 @@ pub enum Error {
     Callback(Name),
     /// The code of this function may keep something below `rsp`, where Windows may change it (`stack::above_rsp`).
     BelowStackPointer(Name),
+    /// An instruction could not be rewritten for older processors.
+    Lower(x64_v1::Error),
     /// This static or thread local has a larger alignment, the number, than Windows gives the program's address.
     Alignment(Name, u64),
     /// `--stack-size` is not what the executable's header asks for.
@@ -84,7 +86,19 @@ impl Error {
                 name.as_str()
             )),
             Error::BelowStackPointer(name) => Some(format!(
-                "the code of `{}` may keep something below `rsp`, which Windows may change, or has an instruction that this link doesn't know: compile it with `--baseline`",
+                "the code of `{}` may keep something below `rsp`, which Windows may change, or has an instruction, a jump or data that this link doesn't know: compile it with `--baseline`",
+                name.as_str()
+            )),
+            Error::Lower(x64_v1::Error::Unknown(name, at)) => Some(format!(
+                "the instruction at byte {at} of `{}` is unknown to the Windows link for `--cpu x86-64`. Compile with `--baseline`",
+                name.as_str()
+            )),
+            Error::Lower(x64_v1::Error::NoRoom(name, at)) => Some(format!(
+                "the instruction at byte {at} of `{}` cannot be replaced for `--cpu x86-64`",
+                name.as_str()
+            )),
+            Error::Lower(x64_v1::Error::Astray(name, at)) => Some(format!(
+                "a jump or distance at byte {at} of `{}` leads to no instruction",
                 name.as_str()
             )),
             Error::Alignment(name, align) => Some(format!(
@@ -141,6 +155,21 @@ pub fn link_imports(
     foreign_stack: u64,
     pool: &Pool,
 ) -> Result<Rope, Error> {
+    link_imports_for(objects, main_crate, limits, config, image, foreign_stack, false, pool)
+}
+
+/// Like `link_imports`, with a choice of processor. For `is_v1`, the link rewrites the program's code and the
+/// runtime for older processors. A DLL supplied as `image` still needs to have been built for that processor.
+pub fn link_imports_for(
+    objects: Vec<Object>,
+    main_crate: &str,
+    limits: CompilationConfig,
+    config: RuntimeConfig,
+    image: Option<&Image>,
+    foreign_stack: u64,
+    is_v1: bool,
+    pool: &Pool,
+) -> Result<Rope, Error> {
     if image.is_none() && foreign_stack != limits::DEFAULT_FOREIGN_STACK_BYTES {
         return Err(Error::ForeignStackUnused);
     }
@@ -153,8 +182,8 @@ pub fn link_imports(
     let main = ItemId::root(main_crate).child("main");
     let needed = link_prune::prune(&objects, vec![main], pool);
     let mut needed = link_prune::without_pointees(&needed, pool);
-    // The whole objects are not used again, and freeing them is slow.
-    std::mem::forget(objects);
+    // A session links again after each edit, so they can't be left to the process's exit.
+    parallel::leave(pool, objects);
 
     if let Some(name) = imports::callback(&needed) {
         return Err(Error::Callback(name));
@@ -190,7 +219,7 @@ pub fn link_imports(
     }
     stripped.push(imports::routines(&lists, &used));
     let foreign_stack = if image.is_some() { foreign_stack } else { 0 };
-    link_with(stripped, main_crate, limits, config, &lists, foreign_stack, pool)
+    link_with(stripped, main_crate, limits, config, &lists, foreign_stack, is_v1, pool)
 }
 
 /// Like `codegen::link_program`, for Windows: the runtime is written over `kernel32.dll`, and the file is a PE
@@ -206,7 +235,7 @@ pub fn link_windows(
     pool: &Pool,
 ) -> Result<Rope, Error> {
     let lists: Lists = routines::lists();
-    link_with(objects, main_crate, limits, config, &lists, 0, pool)
+    link_with(objects, main_crate, limits, config, &lists, 0, false, pool)
 }
 
 fn link_with(
@@ -216,6 +245,7 @@ fn link_with(
     config: RuntimeConfig,
     lists: &Lists,
     foreign_stack: u64,
+    is_v1: bool,
     pool: &Pool,
 ) -> Result<Rope, Error> {
     if config.stack_size() != STACK_BYTES as u64 {
@@ -229,8 +259,12 @@ fn link_with(
     }
     fills::check_short(&fills).map_err(|error| Error::Build(error))?;
     let calls = system_calls::in_objects(&objects, pool);
-    // The tables' routines go a frame lower than in a Linux program.
-    let reserve = reserve + table_runtime::FRAME_BYTES as u32;
+    // The tables' routines go a frame lower than in a Linux program. A replacement for an instruction may call
+    // a helper there too. Leave room for both before promising any stack to the DLL.
+    let extra = if is_v1 { x64_v1::routines::STACK_BYTES } else { 0 };
+    let Some(reserve) = (reserve + table_runtime::FRAME_BYTES as u32).checked_add(extra) else {
+        return Err(Error::Build(BuildError::OtherReserve));
+    };
     let Some(most) = routines::most_foreign_stack(reserve) else {
         return Err(Error::Build(BuildError::OtherReserve));
     };
@@ -238,13 +272,21 @@ fn link_with(
         return Err(Error::ForeignStack(most));
     }
     // It is less than `STACK_BYTES`.
-    objects.push(routines::object(main, &calls, &fills, config, reserve, foreign_stack as u32));
+    objects.push(routines::object(main, &calls, &fills, config, reserve, foreign_stack as u32, is_v1));
     objects.push(table_runtime::object(limits));
     objects.push(byte_routines());
     if let Some((name, align)) = too_aligned(&objects) {
         return Err(Error::Alignment(name, align));
     }
-    let objects = stack::above_rsp(objects).map_err(|name| Error::BelowStackPointer(name))?;
+    // The stack check must see the generator's own frame sequences. Only then may instruction lengths change.
+    let objects = stack::above_rsp(objects, is_v1).map_err(|name| Error::BelowStackPointer(name))?;
+    let objects = if is_v1 {
+        let lowered = x64_v1::lower::lower_windows(&objects, pool).map_err(|error| Error::Lower(error))?;
+        parallel::leave(pool, objects);
+        lowered
+    } else {
+        objects
+    };
 
     let mut names: Vec<Vec<&str>> = Vec::new();
     for (_, functions) in lists {
@@ -257,7 +299,7 @@ fn link_with(
             functions: &names[at],
         });
     }
-    let linked = link_pe(&objects, &dlls, pool);
+    let linked = link_pe(&objects, &dlls, is_v1, pool);
     let mut batches = Vec::new();
     for object in objects {
         batches.append(&mut object.into_batches());

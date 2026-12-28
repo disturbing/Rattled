@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
-"""check_shim.py EXE: a program that starts threads keeps `rbx`, `rbp`, `rdi`, `rsi`, `r12` to `r15` and `xmm6` to
+"""check_shim.py [--older] EXE: a program that starts threads keeps `rbx`, `rbp`, `rdi`, `rsi`, `r12` to `r15` and `xmm6` to
 `xmm15` for Windows in its thread start shim.
 
 Microsoft's convention has a thread's start routine keep these registers (and Rattle's code changes them), but no test
@@ -10,6 +10,7 @@ can call (it is inside `spawn`, and Rattle has neither inline assembly nor, amon
 import, one that makes memory executable). So this reads the bytes. The shim stores the ten vector registers one after the other, as `vmovups [rsp + n], xmmN`
 (VEX, 32-bit offset), and loads them back the same way, and the eight others as `mov [rsp + 192 + 8 * n], register`
 and its load. All must be in the file, once each, in a frame of 264 bytes that it takes and gives back.
+With --older the link must replace every vmovups in the shim with movups, keeping the same stack slots.
 
 It also reads how much stack `spawn` has Windows commit for a size, and computes it for sizes around each MiB: Windows must have two
 pages left to reserve below the commit, for its guards (see `backend/windows/src/routines.rt`).
@@ -19,12 +20,15 @@ import re
 import sys
 
 
-def moves(opcode):
+def moves(opcode, older):
     out = b""
     for index in range(6, 16):
-        prefix = 0xF8 if index < 8 else 0x78
+        if older:
+            prefix = b"\x0f" if index < 8 else b"\x44\x0f"
+        else:
+            prefix = b"\xc5\xf8" if index < 8 else b"\xc5\x78"
         operand = 0x80 | ((index & 7) << 3) | 0x04
-        out += bytes([0xC5, prefix, opcode, operand, 0x24]) + (32 + 16 * (index - 6)).to_bytes(4, "little")
+        out += prefix + bytes([opcode, operand, 0x24]) + (32 + 16 * (index - 6)).to_bytes(4, "little")
     return out
 
 
@@ -71,6 +75,7 @@ def reserved(size):
     return HEADER_RESERVE if size < HEADER_RESERVE else -(-size // MIB) * MIB
 
 
+older = sys.argv[1] == "--older"
 data = open(sys.argv[-1], "rb").read()
 numbers = one(SIZE, data, "the size of a thread's stack")
 if sys.argv[1] == "--stack":
@@ -84,24 +89,26 @@ for size in sorted(asked):
     given = commit(size, numbers)
     pages = -(-given // PAGE) * PAGE
     if given < size or given > size + MIB + 2 * PAGE and size > numbers[0] or reserved(given) - pages < 2 * PAGE:
-        raise SystemExit(f"FAIL {sys.argv[1]}: for a stack of {size} bytes, {given} are committed and {reserved(given)} reserved")
+        raise SystemExit(f"FAIL {sys.argv[-1]}: for a stack of {size} bytes, {given} are committed and {reserved(given)} reserved")
 for size in (1 << 47, (1 << 64) - 1):
     if commit(size, numbers) < 1 << 47:
-        raise SystemExit(f"FAIL {sys.argv[1]}: a stack of {size} bytes is not refused")
-print(f"OK   {sys.argv[1]}: each size of a thread's stack leaves Windows two pages for its guards")
+        raise SystemExit(f"FAIL {sys.argv[-1]}: a stack of {size} bytes is not refused")
+print(f"OK   {sys.argv[-1]}: each size of a thread's stack leaves Windows two pages for its guards")
 for name, opcode in (("store", 0x11), ("load", 0x10)):
-    found = data.count(moves(opcode))
+    found = data.count(moves(opcode, older))
     if found != 1:
-        print(f"FAIL {sys.argv[1]}: the thread shim has {found} runs of ten {name}s of xmm6 to xmm15 (expected 1)")
+        print(f"FAIL {sys.argv[-1]}: the thread shim has {found} runs of ten {name}s of xmm6 to xmm15 (expected 1)")
         sys.exit(1)
+    if older and moves(opcode, False) in data:
+        sys.exit(f"FAIL {sys.argv[-1]}: the older thread shim kept a run of vmovups {name}s")
 for index, (name, register) in enumerate(KEPT):
     for what, opcode in (("stores", 0x89), ("loads", 0x8B)):
         found = data.count(general(opcode, register, index))
         if found != 1:
-            print(f"FAIL {sys.argv[1]}: the thread shim {what} {name} {found} times (expected 1)")
+            print(f"FAIL {sys.argv[-1]}: the thread shim {what} {name} {found} times (expected 1)")
             sys.exit(1)
 for what, prefix in (("takes", b"\x48\x81\xec"), ("gives back", b"\x48\x81\xc4")):
     if data.count(prefix + FRAME) != 1:
-        print(f"FAIL {sys.argv[1]}: the thread shim does not have one frame of 264 bytes that it {what}")
+        print(f"FAIL {sys.argv[-1]}: the thread shim does not have one frame of 264 bytes that it {what}")
         sys.exit(1)
-print(f"OK   {sys.argv[1]}: the thread shim stores and loads xmm6 to xmm15, rbx, rbp, rdi, rsi and r12 to r15")
+print(f"OK   {sys.argv[-1]}: the thread shim stores and loads xmm6 to xmm15, rbx, rbp, rdi, rsi and r12 to r15")

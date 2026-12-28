@@ -1,6 +1,6 @@
-# d-rattle AI reviewer rubric
+# Rattled AI reviewer rubric
 
-Use this file to classify every pull request against d-rattle (`disturbing/rattle`). A verdict alone merges nothing. The train or a human maintainer lands Core Language work. Policy text: [`CURATION.md`](../CURATION.md).
+Use this file to classify every pull request against Rattled (`disturbing/Rattled`). A verdict alone merges nothing. The train or a human maintainer lands Core Language work. Policy text: [`CURATION.md`](../CURATION.md).
 
 Post **exactly one primary verdict** from the list below. If several apply, use **precedence** (highest wins). You may list secondary matches under the primary.
 

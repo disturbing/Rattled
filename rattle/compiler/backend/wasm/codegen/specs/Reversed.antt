@@ -1,0 +1,10 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A vector whose top is last, as a list whose top is first.
+
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev pub reversed : {A : Type 0} → List A → List A
+reversed [] = []
+reversed (a ∷ rest) = reversed rest ++ [ a ]

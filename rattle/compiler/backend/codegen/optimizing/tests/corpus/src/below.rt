@@ -1,0 +1,49 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Reads O3's code for accesses below `rsp`. Windows may change what lies there at any time.
+//!
+//! The reader is that of the link for Windows (`windows::stack`), which first rewrites the two sequences in which the
+//! baseline generator uses the place below `rsp`. O3's code has them too: the wrapper that finds the sizes for a
+//! generic function's body has the baseline generator's frame. Nothing else may be there.
+//!
+//! The theorem about the code doesn't say which system it is for, so this test reads what a worker for Windows makes.
+
+use crate::each;
+use crate::program::Program;
+use o3::{Options, Tables};
+use windows::stack;
+
+/// Over the functions that O3 compiled with one size of the red zone.
+#[derive(Clone, Copy)]
+pub struct Found {
+    pub functions: u64,
+    /// Those that the link would have to rewrite.
+    pub rewritten: u64,
+    /// The bytes of their jump tables and constants.
+    pub data: u64,
+    /// Those that the link would refuse.
+    pub refused: u64,
+}
+
+impl Found {
+    pub fn none() -> Found {
+        Found { functions: 0, rewritten: 0, data: 0, refused: 0 }
+    }
+}
+
+pub fn read(program: &Program, red_zone: u32, tables: &mut Tables, found: &mut Found) {
+    let options = Options { red_zone, ..Options::usual() };
+    each(program, |id, function, layouts, signatures| {
+        if let Ok(compiled) = o3::compile(id, function, layouts, signatures, options, tables) {
+            found.functions += 1;
+            match stack::raise(&compiled.code) {
+                Some(raised) => {
+                    found.rewritten += (raised.bytes.as_slice() != compiled.code.bytes()) as u64;
+                    found.data += raised.data as u64;
+                }
+                None => found.refused += 1,
+            }
+        }
+    });
+}
