@@ -1109,8 +1109,18 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                     }
                     _ => {
                         self.load_word(*a, X0);
-                        self.load_word(*b_op, X1);
-                        emit_binary_scalar(&mut self.b, *op, st);
+                        let by_constant = match *b_op {
+                            Operand::Constant(_, count) => shift_by_constant(*op, st, count),
+                            Operand::WideConstant(_, count) => shift_by_constant(*op, st, low_half(count)),
+                            Operand::Copy(_) => None,
+                        };
+                        match by_constant {
+                            Some(insn) => self.b.emit(insn),
+                            None => {
+                                self.load_word(*b_op, X1);
+                                emit_binary_scalar(&mut self.b, *op, st);
+                            }
+                        }
                         self.store_word(to, X0);
                     }
                 }
