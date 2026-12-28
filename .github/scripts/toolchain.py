@@ -31,6 +31,8 @@ ROOT = Path(__file__).resolve().parents[2]
 FORMAT = 1
 PREFIX = "compiler-"
 WORKFLOW = ".github/workflows/full.yml"
+# How the repository's name was written until 28 December 2026. It is disturbing/rattled since.
+SPELLED = "disturbing/Rattled"
 
 # What bootstrap.sh reads when it is given a compiler. bazel/ and logic/ are here for the hashes that it computes.
 COMPILER = [
@@ -239,8 +241,20 @@ def verify_manifest(repository, tag, path, run, pins=Path(__file__).with_name("p
             bundle.write_text(signed, encoding="utf-8")
             signer = "disturbing/rattle"
             extra = ["--bundle", str(bundle)]
-    run("attestation", "verify", str(path), "--repo", signer, "--signer-workflow", f"{signer}/{WORKFLOW}",
-        "--source-ref", "refs/heads/main", "--deny-self-hosted-runners", *extra)
+    # A certificate keeps the spelling that the name had when it was signed, and the check minds the case. On GitHub both are
+    # this repository, so nobody else can have signed under the other.
+    signers = [signer]
+    if signer.lower() == SPELLED.lower() and signer != SPELLED:
+        signers.append(SPELLED)
+    refused = []
+    for signer in signers:
+        try:
+            run("attestation", "verify", str(path), "--repo", signer, "--signer-workflow", f"{signer}/{WORKFLOW}",
+                "--source-ref", "refs/heads/main", "--deny-self-hosted-runners", *extra)
+            return
+        except Wrong as error:
+            refused.append(f"as {signer}: {error}")
+    raise Wrong("; ".join(refused))
 
 
 def find(repository, folder, wanted, run=gh):

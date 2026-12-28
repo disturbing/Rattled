@@ -329,6 +329,31 @@ class Finding(unittest.TestCase):
             _, verify = self.calls
             self.assertEqual(verify[verify.index("--repo") + 1], "disturbing/rattle")
 
+    def test_a_manifest_may_be_signed_under_either_spelling_of_the_repository(self):
+        path = self.folder / "manifest.json"
+        path.write_bytes(b"manifest")
+        pins = self.folder / "pins.json"
+        pins.write_text("{}")
+
+        def signed_by(name):
+            def gh(*words):
+                self.calls.append(words)
+                if words[words.index("--signer-workflow") + 1] != f"{name}/.github/workflows/full.yml":
+                    raise toolchain.Wrong("another signer")
+                return ""
+            return gh
+
+        old, new = "disturbing/Rattled", "disturbing/rattled"
+        for repository, signer, tried in [(new, new, [new]), (new, old, [new, old]), (old, old, [old])]:
+            self.calls.clear()
+            toolchain.verify_manifest(repository, "compiler-0", path, signed_by(signer), pins)
+            self.assertEqual([it[it.index("--repo") + 1] for it in self.calls], tried)
+            for call in self.calls:
+                self.assertEqual(call[-3:], ("--source-ref", "refs/heads/main", "--deny-self-hosted-runners"))
+        for repository, signer in [(new, "disturbing/other"), ("o/r", old), ("other/rattled", old)]:
+            with self.assertRaisesRegex(toolchain.Wrong, f"as {repository}: another signer"):
+                toolchain.verify_manifest(repository, "compiler-0", path, signed_by(signer), pins)
+
 
 class Affected(Tree):
     def test_it_names_the_packages_of_changed_files(self):
