@@ -7,8 +7,6 @@ A stand-in for `uname` first in the PATH gives each system's name, so every syst
 Stand-ins for docker, git, gcc and xcrun fail the test if the installer runs them.
 """
 from pathlib import Path
-import os
-import platform
 import subprocess
 import sys
 import tempfile
@@ -17,9 +15,10 @@ import package
 
 VERSION = "012345678"
 SUPPORTED = {"arm64-macos": ("Darwin", "arm64"), "x86_64-linux": ("Linux", "x86_64")}
+INTEL = ("Darwin", "x86_64")
 FEATURES = ["avx2", "bmi1", "bmi2", "fma", "popcnt", "sse4_2"]
-UNSUPPORTED = {
-    "x86_64-macos": ("Darwin", "x86_64"),
+MISSING = {
+    "x86_64-macos": INTEL,
     "arm64-linux": ("Linux", "aarch64"),
     "x86_64-windows": ("MINGW64_NT-10.0", "x86_64"),
     "FreeBSD-amd64": ("FreeBSD", "amd64"),
@@ -39,9 +38,12 @@ class World:
         for system in systems:
             root = temp / "made" / f"rattle-{VERSION}-{system}"
             program(root / "bin/rattle", f'echo "{system} $*"')
-            for target in package.TARGETS:
+            for file in package.SYSTEMS[system][1:]:
+                (root / "bin" / file).write_text(system)
+            for target in package.targets_of(system):
                 (root / "lib" / target).mkdir(parents=True)
-                (root / "lib" / target / "core.rti").touch()
+                for crate in package.CRATES:
+                    (root / "lib" / target / f"{crate}.rti").touch()
             (root / "logic.hashes").write_text("std 01 Lib.antt\nnative 02 Lib.antt\n")
             package.write_archive(root, self.dist / f"{root.name}.tar.xz")
         root = temp / "proofs" / f"rattle-{VERSION}-arm64-macos"
@@ -67,7 +69,12 @@ class World:
         self.tries += 1
         home = home or self.temp / f"home{self.tries}"
         program(self.tools / "uname", f'case $1 in -s) echo "{system[0]}" ;; -m) echo "{system[1]}" ;; esac')
-        program(self.tools / "sysctl", f'[ "$2" = sysctl.proc_translated ] && echo {int(translated)}')
+        translation = "exit 1" if translated is None else f"echo {int(translated)}"
+        program(self.tools / "sysctl", f'''case $2 in
+  sysctl.proc_translated) {translation} ;;
+  hw.optional.avx2_0) echo {int("avx2" in features)} ;;
+  *) exit 1 ;;
+esac''')
         environment = {"PATH": f"{self.tools}:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(self.temp / "nobody"),
                        "RATTLE_HOME": str(home / "rattle"), "RATTLE_BIN": str(home / "bin"),
                        "RATTLE_DOWNLOADS": self.dist.as_uri(), "MACOS_VERSION": macos, "RATTLE_PROOFS": str(proofs)}
@@ -91,7 +98,7 @@ def main():
         (temp / "all").mkdir()
         (temp / "usual").mkdir()
         world = World(temp / "usual", SUPPORTED)
-        everything = World(temp / "all", [*SUPPORTED, "x86_64-linux-baseline", "arm64-linux"])
+        everything = World(temp / "all", [*SUPPORTED, "x86_64-linux-baseline", "arm64-linux", "x86_64-macos"])
         for name, system in SUPPORTED.items():
             done, home = world.install(system)
             command = home / "bin/rattle"
@@ -125,8 +132,42 @@ def main():
         expect(done.returncode == 1 and "no recorded proofs for x86_64-linux" in done.stderr and not has_installed(home),
                "says when a system has no proofs", done)
 
-        done, home = world.install(("Darwin", "x86_64"), translated=True)
-        expect(done.returncode == 0 and "arm64-macos" in done.stdout, "installs the native one under Rosetta", done)
+        # A native Intel Mac may have no sysctl.proc_translated key.
+        done, home = everything.install(INTEL, translated=None)
+        intel = f"rattle-{VERSION}-x86_64-macos"
+        folder = home / "rattle" / intel
+        expect(done.returncode == 0 and "--target x86_64-macos " in done.stdout
+               and (folder / "bin/libantt_facade.dylib").read_text() == "x86_64-macos",
+               "installs the Intel compiler and its dylib on an Intel Mac", done)
+        ran = subprocess.run([home / "bin/rattle", "test"], capture_output=True, text=True)
+        expect(ran.returncode == 0 and ran.stdout == "x86_64-macos test\n", "runs the Intel compiler", ran)
+        lib = folder / "lib/x86_64-macos"
+        words = ["--library-crates", ",".join(package.CRATES), *(f"{name}={lib}/{name}.rti" for name in package.CRATES)]
+        expect((lib / "std.crates").read_text().split() == words, "uses the Intel library", done)
+        done, home = everything.install(INTEL, translated=True, features=[], proofs=1)
+        expect(done.returncode == 0 and "--target arm64-macos " in done.stdout and has_proofs(home)
+               and not (home / "rattle" / intel).exists(), "chooses Apple silicon under Rosetta with both builds", done)
+        done, home = everything.install(INTEL, proofs=1)
+        expect(done.returncode == 1 and "no recorded proofs for x86_64-macos" in done.stderr and not has_installed(home),
+               "refuses to install Intel Mac proofs", done)
+        wrong = everything.dist / f"{intel}-proofs.tar.xz"
+        wrong.touch()
+        done = subprocess.run([sys.executable, "-B", package.__file__, "finish", everything.dist],
+                              capture_output=True, text=True)
+        expect(done.returncode == 1 and "x86_64-macos has no recorded proofs" in done.stderr,
+               "refuses to add an Intel Mac proof archive to the installer", done)
+        wrong.unlink()
+        done, home = everything.install(INTEL, features=[])
+        expect(done.returncode == 1 and "AVX2" in done.stderr and "Downloading" not in done.stdout and not home.exists(),
+               "refuses an Intel Mac without AVX2 before downloading", done)
+        done, home = everything.install(INTEL, macos="14.7.1")
+        expect(done.returncode == 1 and "macOS 15" in done.stderr and not has_installed(home),
+               "refuses macOS 14 on an Intel Mac", done)
+        archive = everything.dist / f"{intel}.tar.xz"
+        archive.write_bytes(archive.read_bytes() + b"x")
+        done, home = everything.install(INTEL)
+        expect(done.returncode == 1 and "wrong checksum" in done.stderr and not has_installed(home),
+               "installs nothing with a damaged Intel Mac archive", done)
         done, home = world.install(("Darwin", "arm64"), macos="14.7.1")
         expect(done.returncode == 1 and "macOS 15" in done.stderr and not has_installed(home), "refuses macOS 14", done)
 
@@ -153,7 +194,7 @@ def main():
         expect(done.returncode == 0 and folder.exists() and "--target aarch64-linux " in done.stdout
                and f"{folder}/lib/aarch64-linux/std.crates" in done.stdout, "installs on arm64-linux once it has an archive", done)
 
-        for name, system in UNSUPPORTED.items():
+        for name, system in MISSING.items():
             done, home = world.install(system)
             expect(done.returncode == 1 and f"for {name}." in done.stderr and "docker" not in done.stderr.lower()
                    and not has_installed(home), f"refuses {name} clearly", done)
