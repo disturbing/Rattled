@@ -1,0 +1,237 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `sinking.rt` keeps, as the AnTT backend's `Sinking` sees it. There a body is sunk by recursion, and here by a
+-- stack of the bodies that wait, each of which says what comes of it once the body inside it has ended.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌≤◌
+from Rattle.mir.specs.Bodies use append, arms_with, body_of
+from Rattle.mir.specs.Meaning use operand_of, ty_of
+from Rattle.mir.specs.Types.Body use Body as Packed
+from Rattle.mir.specs.Types.BodyArm use Arm
+from Rattle.mir.types use rvalue-Operand as Operand, rvalue-Projection as Projection
+from Rattle.wasm32.specs.Checking use among, arms_onto
+from Rattle.wasm32.specs.Reversed use reversed
+from Rattle.wasm32.types use
+    sinking-After as After, sinking-Around as Around, sinking-Built as Built, sinking-Dead as Dead,
+    sinking-Next as Next, sinking-Sunk as Sunk, sinking-Window as Window
+use Rattle.wasm_theory.specs.Backend.Sinking as S
+from RattleLanguage.Options use bind, is_some
+use RattleLanguage.Syntax
+from RattleLanguage.Syntax use
+    Arms, Body, Statement, abort, arm, assign, block, bulk, call, construct, exit, label, loop, otherwise,
+    read_constant, return, skip, store, switch, unreachable, vector, with_storage, with_witness, ◌⨾◌
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, map as option_map, none, some
+from std.Path use ◌≡◌
+
+abbrev pub dead_of : Dead → S.Dead
+dead_of it = among it.locals
+
+-- The statement that builds the value.
+abbrev pub built_by_it : Built → Statement
+built_by_it it = assign it.local (construct (ty_of it.ty) it.variant (map operand_of it.fields))
+
+-- What a statement asks itself, without the bodies in it.
+abbrev pub head_ok : S.Dead → Statement → Bool
+head_ok dead (assign _ e) = S.rvalue_ok dead e
+head_ok dead (store p a) = S.place_ok dead p && S.operand_ok dead a
+head_ok _ (vector _ _) = false
+head_ok dead (bulk _ _ sources) = S.operands_ok dead sources
+head_ok dead (call _ f arguments) = S.callee_ok dead f && S.operands_ok dead arguments
+head_ok dead (read_constant _ witness _ _) = S.argument_ok dead witness
+head_ok _ (with_storage _ _ _) = true
+head_ok _ (with_witness _ _ _ _ _) = false
+head_ok dead (Statement.cond a _ _) = S.operand_ok dead a
+head_ok dead (switch a _) = S.operand_ok dead a
+head_ok _ (block _) = true
+head_ok _ (loop _) = true
+head_ok _ (exit _) = true
+head_ok dead (return a) = S.operand_ok dead a
+head_ok _ (label _) = true
+head_ok _ (abort _) = true
+head_ok _ unreachable = true
+
+abbrev pub steps_ok : S.Dead → List Projection → Bool
+steps_ok _ [] = true
+steps_ok dead (Projection.Element a ∷ rest) = S.operand_ok dead (operand_of a) && steps_ok dead rest
+steps_ok dead (Projection.Further a ∷ rest) = S.operand_ok dead (operand_of a) && steps_ok dead rest
+steps_ok dead (Projection.Field _ _ ∷ rest) = steps_ok dead rest
+steps_ok dead (Projection.Unaligned ∷ rest) = steps_ok dead rest
+
+-- ---- Which locals sink
+
+-- What is left to go through builds this local.
+abbrev pub built_left : List (Statement × Unit {0}) → ℕ → Bool
+built_left [] _ = false
+built_left (first ∷ rest) z = S.is_among (S.built_by first.0) z || built_left rest z
+
+-- It sinks on its own.
+abbrev pub sinks_alone : Body → ℕ → Bool
+sinks_alone body z = is_some (S.sink_body (λ y. eqb y z) body)
+
+-- ---- What comes of a body
+
+-- More statements behind these.
+abbrev pub onto : (out : Body) → Option Body → Option Body
+onto out more = bind more λ rest. some (append out rest)
+
+mod _ (dead : S.Dead) (out rest : Body) where
+  -- What is done, and then the rest of its body.
+  abbrev pub onward : Option Body
+  onward = onto out (S.sink_body dead rest)
+
+  -- A statement that is no window, and then the rest.
+  abbrev pub stepped_to : Option Statement → Option Body
+  stepped_to first = bind first λ first'. onto (append out (first' ⨾ skip)) (S.sink_body dead rest)
+
+  abbrev pub stepped : Statement → Option Body
+  stepped first = stepped_to (S.sink_statement dead first)
+
+  -- A `Switch` with some arms left.
+  abbrev pub armed : Operand → (sunk : List Arm) (arms : List Arm) (last : Packed) → Option Body
+  armed on sunk arms last =
+      stepped_to (bind (S.sink_arms dead (arms_with body_of arms last)) λ more.
+        some (switch (operand_of on) (arms_onto sunk more)))
+
+  -- A window whose sides came to these.
+  abbrev pub closed : Window → (first second : Option Body) → Option Body
+  closed it (some first) (some second) =
+      onto (append (append out (body_of it.own)) (Statement.cond (operand_of it.test) first second ⨾ skip))
+        (S.sink_body dead (body_of it.after))
+  closed it (some _) none = stepped (built_by_it it.built)
+  closed it none _ = stepped (built_by_it it.built)
+
+abbrev pub built_before : Built → Option Body → Option Body
+built_before it moved = bind moved λ body. some (built_by_it it ⨾ body)
+
+-- A side, if it comes to `plain` as it is.
+abbrev pub sided : S.Dead → Built → (side : Body) → (plain : Option Body) → Option Body
+sided dead it side plain = S.first_of plain (built_before it (S.sink_body (S.minus dead it.local) side))
+
+-- The side that is being done, once it has ended so.
+abbrev pub side_from : S.Dead → Window → Option Body → Option Body
+side_from dead it inner =
+    cond it.is_prefixed (built_before it.built inner) (sided dead it.built (body_of it.side) inner)
+
+abbrev pub body_or_none : Option Packed → Body
+body_or_none none = skip
+body_or_none (some it) = body_of it
+
+abbrev pub both_sides : S.Dead → (out rest : Body) → Window → Option Packed → Option Body → Option Body
+both_sides dead out rest it (some on_false) side =
+    closed dead out rest it side (sided dead it.built (body_of on_false) (S.sink_body dead (body_of on_false)))
+both_sides dead out rest it none side = closed dead out rest it (some (body_or_none it.first)) side
+
+-- A window, once its side has ended so.
+abbrev pub windowed : S.Dead → (out rest : Body) → Window → Option Body → Option Body
+windowed dead out rest it inner = both_sides dead out rest it it.on_false (side_from dead it inner)
+
+-- The locals that sink in the window's side.
+abbrev pub inside_of : S.Dead → Window → S.Dead
+inside_of dead it = cond it.is_prefixed (S.minus dead it.built.local) dead
+
+abbrev pub begun : S.Dead → (out rest : Body) → Window → Option Body
+begun dead out rest it = windowed dead out rest it (S.sink_body (inside_of dead it) (body_of it.side))
+
+-- ---- The bodies that wait
+
+-- The body around one that has ended so.
+abbrev pub resumed : S.Dead → (out rest : Body) → After → Option Body → Option Body
+resumed dead out rest (After.Window it) inner = windowed dead out rest it inner
+resumed dead out rest (After.Storage x ty) inner =
+    stepped_to dead out rest (bind inner λ body. some (with_storage x (ty_of ty) body))
+resumed dead out rest (After.First test on_false) inner =
+    stepped_to dead out rest (bind inner λ on_true.
+      bind (S.sink_body dead (body_of on_false)) λ on_false'.
+        some (Statement.cond (operand_of test) on_true on_false'))
+resumed dead out rest (After.Second test first) inner =
+    stepped_to dead out rest (bind inner λ on_false. some (Statement.cond (operand_of test) (body_of first) on_false))
+resumed dead out rest (After.Arms on keys arms last sunk) inner =
+    stepped_to dead out rest (bind inner λ body.
+      bind (S.sink_arms dead (arms_with body_of arms last)) λ more.
+        some (switch (operand_of on) (arms_onto sunk (arm keys body more))))
+resumed dead out rest (After.Otherwise on sunk) inner =
+    stepped_to dead out rest (bind inner λ body. some (switch (operand_of on) (arms_onto sunk (otherwise body))))
+resumed dead out rest After.Block inner = stepped_to dead out rest (bind inner λ body. some (block body))
+resumed dead out rest After.Loop inner = stepped_to dead out rest (bind inner λ body. some (loop body))
+
+abbrev pub around_it : Around → Option Body → Option Body
+around_it it inner = resumed (dead_of it.dead) (body_of it.out) (body_of it.rest) it.after inner
+
+-- All the bodies around one, the innermost first.
+abbrev pub around_all : List Around → Option Body → Option Body
+around_all [] inner = inner
+around_all (first ∷ rest) inner = around_all rest (around_it first inner)
+
+abbrev pub outcome : Next → Option Body
+outcome (Next.Nested now) = onward (dead_of now.dead) (body_of now.out) (body_of now.rest)
+outcome (Next.Ended done) = option_map body_of done
+
+-- With what waits now, `next` leads to what `goal` led to before.
+abbrev pub LeadsTo : (old new : List Around) → Next → Option Body → Type 0
+LeadsTo old new next goal = around_all (reversed new) (outcome next) ≡ around_all (reversed old) goal
+
+-- The same of one statement, after which its body may go on with nothing more to wait for.
+abbrev pub sunk_outcome : (old new : List Around) → Sunk → Option Body → Type 0
+sunk_outcome old new (Sunk.On dead rest out) goal =
+    (new ≡ old) × (onward (dead_of dead) (body_of out) (body_of rest) ≡ goal)
+sunk_outcome old new (Sunk.Next next) goal = LeadsTo old new next goal
+
+-- ---- How much is left. A side may be done twice, and what follows a window once more without it.
+
+abbrev mutual
+  pub work_in : Body → ℕ
+  work_in skip = 0
+  work_in (first ⨾ rest) = work_of first + 3 * work_in rest
+
+  pub work_of : Statement → ℕ
+  work_of (with_storage _ _ body) = work_in body + 3
+  work_of (Statement.cond _ on_true on_false) = work_in on_true + work_in on_false + 5
+  work_of (switch _ arms) = work_in_arms arms
+  work_of (block body) = work_in body + 3
+  work_of (loop body) = work_in body + 3
+  work_of _ = 1
+
+  pub work_in_arms : Arms → ℕ
+  work_in_arms (arm _ body rest) = work_in body + 2 + work_in_arms rest
+  work_in_arms (otherwise body) = work_in body + 3
+
+abbrev pub work_later : Option Packed → ℕ
+work_later none = 0
+work_later (some on_false) = 2 * work_in (body_of on_false) + 4
+
+abbrev pub work_window : Window → ℕ
+work_window it =
+    cond it.is_prefixed 0 (work_in (body_of it.side) + 2) + work_later it.on_false + work_in (body_of it.after) + 2
+
+abbrev pub work_after : After → ℕ
+work_after (After.First _ on_false) = work_in (body_of on_false) + 4
+work_after (After.Arms _ _ arms last _) = work_in_arms (arms_with body_of arms last) + 1
+work_after (After.Window it) = work_window it
+work_after _ = 2
+
+abbrev pub work_around : List Around → ℕ
+work_around [] = 0
+work_around (first ∷ rest) = work_in (body_of first.rest) + work_after first.after + work_around rest
+
+abbrev pub work_next : Next → ℕ
+work_next (Next.Nested now) = work_in (body_of now.rest) + 1
+work_next (Next.Ended _) = 0
+
+abbrev pub work_sunk : Sunk → ℕ
+work_sunk (Sunk.On _ rest _) = work_in (body_of rest) + 1
+work_sunk (Sunk.Next next) = work_next next
+
+-- ---- A window
+
+-- The window that starts in this body gives what the AnTT backend's gives, or what comes without it if that gives none.
+pub record Starts (dead : S.Dead) (built : Built) (rest : Body) (it : Window) : Type 0 where
+  pub leads : (out : Body)
+      → S.first_of
+          (onto out (S.window dead built.local (ty_of built.ty) built.variant (map operand_of built.fields) rest))
+          (stepped dead out rest (built_by_it built))
+        ≡ begun dead out rest it
+  pub less : work_window it + work_in (body_of it.side) ≤ 2 * work_in rest

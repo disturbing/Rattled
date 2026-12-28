@@ -27,6 +27,7 @@ pub mod Gives
 pub mod Shared
 pub mod Standing
 pub mod Checking
+pub mod Sinking
 pub mod Answers
 pub from Flat use nested
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

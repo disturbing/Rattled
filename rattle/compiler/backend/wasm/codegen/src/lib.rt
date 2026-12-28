@@ -36,6 +36,7 @@ pub use library::{About, Export, Exported, Library, Parameter, Step};
 pub use names::name_section;
 pub use program::Error;
 pub use resume::resumed;
+pub use sinking::sink_function;
 pub use syntax::{FloatTy, Ty, ValueTy};
 
 use base::ItemId;

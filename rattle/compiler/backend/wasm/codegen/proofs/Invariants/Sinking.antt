@@ -1,0 +1,107 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Sinking ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.mir.specs.Bodies use body_of
+from Rattle.mir.specs.Left use tagged_left
+from Rattle.mir.specs.Meaning use generic_arg_of, operand_of, ty_of
+from Rattle.mir.specs.Walks use tagged_size
+from Rattle.wasm32.crate.given use
+    sinking-built_in-given, sinking-impl-Dead-arguments_ok-given, sinking-impl-Dead-operands_ok-given,
+    sinking-impl-Dead-place_ok-given, sinking-leaves_alone-given, sinking-sink_body-given,
+    sinking-sink_function-given, sinking-sink_to_nested-given, sinking-window_at-given
+from Rattle.wasm32.specs.Checking use among
+from Rattle.wasm32.specs.Reversed use reversed
+from Rattle.wasm32.specs.Sinking use
+    around_all, built_left, dead_of, onto, onward, outcome, sinks_alone, steps_ok, work_around, work_in, work_next
+use Rattle.wasm_theory.specs.Backend.Sinking as S
+from native.Bool use eqb
+from native.List use length
+from std.Bool use ◌&&◌, ◌||◌
+from std.List use map
+from std.Option use none
+from std.Path use ◌≡◌
+
+abbrev pub sinking-impl-Dead-operands_ok {𝓁} : sinking-impl-Dead-operands_ok-given {𝓁, 0}
+sinking-impl-Dead-operands_ok = record {
+  loop-a = λ at.
+      S.operands_ok (dead_of at.args.self.now) (map operand_of at.a-iterator)
+      ≡ S.operands_ok (dead_of at.args.self.now) (map operand_of at.args.all.now);
+  loop-a-measure = λ at. length at.a-iterator;
+}
+
+abbrev pub sinking-impl-Dead-arguments_ok {𝓁} : sinking-impl-Dead-arguments_ok-given {𝓁, 0}
+sinking-impl-Dead-arguments_ok = record {
+  loop-a = λ at.
+      S.arguments_ok (dead_of at.args.self.now) (map generic_arg_of at.a-iterator)
+      ≡ S.arguments_ok (dead_of at.args.self.now) (map generic_arg_of at.args.all.now);
+  loop-a-measure = λ at. length at.a-iterator;
+}
+
+abbrev pub sinking-impl-Dead-place_ok {𝓁} : sinking-impl-Dead-place_ok-given {𝓁, 0}
+sinking-impl-Dead-place_ok = record {
+  loop-it = λ at.
+      steps_ok (dead_of at.args.self.now) at.it-iterator
+      ≡ steps_ok (dead_of at.args.self.now) at.args.p.now.projections;
+  loop-it-measure = λ at. length at.it-iterator;
+}
+
+abbrev pub sinking-leaves_alone {𝓁} : sinking-leaves_alone-given {𝓁, 0}
+sinking-leaves_alone = record {
+  loop-a = λ at.
+      S.operands_ok (λ z. eqb z at.args.y) (map operand_of at.a-iterator)
+      ≡ S.operands_ok (λ z. eqb z at.args.y) (map operand_of at.args.fields.now);
+  loop-a-measure = λ at. length at.a-iterator;
+}
+
+-- What is left gives what the whole gives, but for the assignments so far.
+abbrev pub sinking-window_at {𝓁} : sinking-window_at-given {𝓁, 0}
+sinking-window_at = record {
+  rest = λ at.
+      let dead = dead_of at.args.dead.now in
+      let built = at.args.built in
+      let window = S.window dead built.local (ty_of built.ty) built.variant (map operand_of built.fields) in
+      (at.built ≡ built)
+      × (window (body_of at.args.rest) ≡ onto (body_of at.own) (window (body_of at.rest)))
+      × (S.sink_body dead (body_of at.rest) ≡ none → S.sink_body dead (body_of at.args.rest) ≡ none)
+      × (work_in (body_of at.rest) ≤ work_in (body_of at.args.rest));
+  rest-measure = λ at. work_in (body_of at.rest);
+}
+
+abbrev pub sinking-sink_body {𝓁} : sinking-sink_body-given {𝓁, 0}
+sinking-sink_body = record {
+  next = λ at.
+      around_all (reversed at.around) (outcome at.next)
+      ≡ S.sink_body (dead_of at.args.dead.now) (body_of at.args.body.now);
+  next-measure = λ at. work_around at.around + work_next at.next;
+}
+
+abbrev pub sinking-sink_to_nested {𝓁} : sinking-sink_to_nested-given {𝓁, 0}
+sinking-sink_to_nested = record {
+  loop-rest = λ at.
+      let now = at.args.now in
+      (at.around.old ≡ at.args.around.old)
+      × (work_in (body_of at.rest) ≤ work_in (body_of now.rest))
+      × (onward (dead_of at.dead) (body_of at.out) (body_of at.rest)
+        ≡ onward (dead_of now.dead) (body_of now.out) (body_of now.rest));
+  loop-rest-measure = λ at. work_in (body_of at.rest);
+}
+
+abbrev pub sinking-built_in {𝓁} : sinking-built_in-given {𝓁, 0}
+sinking-built_in = record {
+  loop-walk = λ at. (z : ℕ)
+      → (among at.found.old z || built_left (tagged_left at.walk) z)
+        ≡ (among at.args.found.old z || S.is_among (S.built_in (body_of at.args.body.now)) z);
+  loop-walk-measure = λ at. tagged_size (tagged_left at.walk);
+}
+
+-- Those that are left may still be found to sink alone.
+abbrev pub sinking-sink_function {𝓁} : sinking-sink_function-given {𝓁, 0}
+sinking-sink_function = record {
+  loop-x = λ at. (z : ℕ)
+      → let alone = sinks_alone (body_of at.args.packed.now.body) z in
+        (among at.alone z || (S.is_among at.x-iterator z && alone)) ≡ (among at.built z && alone);
+  loop-x-measure = λ at. length at.x-iterator;
+}
