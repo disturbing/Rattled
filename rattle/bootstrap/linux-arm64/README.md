@@ -1,6 +1,23 @@
 # Native ARM64 Linux (`aarch64-linux`) Bootstrap & Self-Host
 
-One-command driver for building and self-hosting the full 210-crate `rattle` compiler + embedded `libantt_facade.so` prover natively on ARM64 Linux (Raspberry Pi 4/5, AWS Graviton, Arch Linux ARM, Debian/Ubuntu, or `linux/arm64` Docker).
+Build the compiler on ARM64 Linux, then use it to build itself again. The driver
+compares the linked program and the AnTT shims from both stages. It reports the
+crate count as it compiles each stage. You can also run these checks in a
+`linux/arm64` Docker container.
+
+## What the release check keeps
+
+The [ARM64 Linux workflow](../../../.github/workflows/arm64-linux-release.yml)
+checks the compiler archive and records proofs for all seven library crates
+through `std`, respecting each crate’s declared exclusions. It installs the
+compiler and proofs in a fresh home with `RATTLE_PROOFS=1`, then proves and
+runs hello with the installed library. The verdict covers the program’s MIR.
+ARM64 machine code remains unproved.
+
+The `rattle-arm64-linux` CI artifact contains the compiler archive, the matching
+proof archive and `SHA256SUMS`. A maintainer combines the archives for one
+tested commit with [`package.py finish`](../release/package.py) to generate
+the installer and release checksums. Publication is a separate step.
 
 ## Quickstart
 
@@ -26,7 +43,7 @@ python3 rattle/bootstrap/linux-arm64/build_rattle_linux.py self-host \
 ### 2. One static file for any distribution (`--static`)
 
 ```bash
-rustup target add aarch64-unknown-linux-musl   # for the toolchain in antt/rust-toolchain.toml
+(cd antt && rustup target add aarch64-unknown-linux-musl)
 python3 rattle/bootstrap/linux-arm64/build_rattle_linux.py self-host \
   --compiler build/rattle --static -j 8
 ```

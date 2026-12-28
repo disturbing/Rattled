@@ -4,6 +4,15 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//bazel:proofs.bzl", "rattle_logic")
 
+# `rattle build`'s rebuilds against its fresh builds, for //tests/wasm32_sessions.
+exports_files(
+    [
+        "backend/wasm/tests/incremental.py",
+        "backend/wasm/tests/serve.py",
+    ],
+    visibility = ["//tests/wasm32_sessions:__pkg__"],
+)
+
 rattle_logic(
     name = "front_logic",
     tags = ["manual"],

@@ -5,7 +5,7 @@ toolchain.py key                      the name of this commit's compiler
 toolchain.py antt-key                 the name of its AnTT
 toolchain.py image-key SHIMS IMPORTS  the name of the image that `rattle link --image` joins the compiler to
 toolchain.py pack COMMIT FOLDER       makes the files of a release from rattle/build, as build-rattle.sh leaves it
-toolchain.py find REPOSITORY FOLDER [--may-be-missing]
+toolchain.py find REPOSITORY FOLDER [--may-be-missing | --key KEY]
                                       writes the release's manifest into FOLDER, and prints step outputs
 toolchain.py fetch REPOSITORY TAG MANIFEST_SHA256 FOLDER
                                       downloads that release's files into FOLDER, and checks each sum
@@ -221,6 +221,28 @@ def gh(*arguments):
     return done.stdout
 
 
+def verify_manifest(repository, tag, path, run, pins=Path(__file__).with_name("pre-rename-manifests.json")):
+    # A rename moves release assets, but it cannot change an existing certificate's repository and signer.
+    # Only the manifests pinned at the move use the old identity. Get their bundles from the current repository.
+    signer = repository
+    extra = []
+    if repository.lower() == "disturbing/rattled":  # GitHub ignores case in names and reports the current spelling.
+        digest = json.loads(pins.read_text(encoding="utf-8")).get(tag)
+        if digest is not None:
+            if sum_of(path) != digest:
+                raise Wrong(f"the manifest of {tag} differs from the one published before the rename")
+            bundle = path.with_suffix(".jsonl")
+            signed = run("api", f"repos/{repository}/attestations/sha256:{digest}",
+                         "--jq", ".attestations[].bundle | @json")
+            if not signed.strip():
+                raise Wrong(f"no attestation for the manifest of {tag}")
+            bundle.write_text(signed, encoding="utf-8")
+            signer = "disturbing/rattle"
+            extra = ["--bundle", str(bundle)]
+    run("attestation", "verify", str(path), "--repo", signer, "--signer-workflow", f"{signer}/{WORKFLOW}",
+        "--source-ref", "refs/heads/main", "--deny-self-hosted-runners", *extra)
+
+
 def find(repository, folder, wanted, run=gh):
     """The tag of the release for this key, or else of the newest one. None if there is no release at all."""
     listed = run("api", "--paginate", f"repos/{repository}/releases?per_page=100",
@@ -233,8 +255,7 @@ def find(repository, folder, wanted, run=gh):
 
     folder.mkdir(parents=True, exist_ok=True)
     run("release", "download", tag, "--repo", repository, "--pattern", "manifest.json", "--dir", str(folder))
-    run("attestation", "verify", str(folder / "manifest.json"), "--repo", repository,
-        "--signer-workflow", f"{repository}/{WORKFLOW}", "--source-ref", "refs/heads/main", "--deny-self-hosted-runners")
+    verify_manifest(repository, tag, folder / "manifest.json", run)
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     if manifest["format"] != FORMAT or tag != tag_of(manifest["compiler_key"]):
         raise Wrong(f"the manifest of release {tag} is for another compiler")
@@ -277,10 +298,17 @@ def main(words):
             print(image_key(shims, imports))
         case ["pack", commit, folder]:
             pack(commit, Path(folder))
-        case ["find", repository, folder, *options] if options in ([], ["--may-be-missing"]):
-            wanted = compiler_key()
+        case ["find", repository, folder, *options]:
+            match options:
+                case [] | ["--may-be-missing"]:
+                    wanted = compiler_key()
+                case ["--key", wanted] if re.fullmatch("[0-9a-f]{64}", wanted):
+                    # The release can predate the verifier. Its checkout still determines the compiler key.
+                    pass
+                case _:
+                    raise Wrong(__doc__)
             tag = find(repository, Path(folder), wanted)
-            if not tag and not options:
+            if not tag and options != ["--may-be-missing"]:
                 raise Wrong("no compiler is published yet. Start the workflow `full` on main by hand. "
                             "It builds the first one from the pinned seed, and publishes it before it runs the tests")
             print(f"key={wanted}")

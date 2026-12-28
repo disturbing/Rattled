@@ -203,8 +203,10 @@ python3 rattle/bootstrap/macos/build_rattle.py self-host build/stage1/bootstrap 
 `install.sh` installs an archive that [`package.py`](../release/package.py) made. It needs macOS 15 or later on Apple silicon, and only tools that macOS has: no Docker, Xcode, Git or Python. It checks each archive's SHA-256 before it unpacks it. `RATTLE_PROOFS=1` adds the recorded proofs of the library, for programs whose proofs use it.
 
 ```sh
-curl -fsSL https://github.com/disturbing/rattle/releases/latest/download/install.sh | sh
-R=~/.rattle/rattle-VERSION-arm64-macos
+curl -fsSLo install.sh https://github.com/disturbing/rattle/releases/download/toolchain-c2ea4fecc/install.sh
+sh install.sh
+export PATH="$HOME/.local/bin:$PATH"
+R=~/.rattle/rattle-c2ea4fecc-arm64-macos
 
 # Build with the compiled standard library
 rattle build --unproved --target arm64-macos --crate-name hello --output hello $(cat $R/lib/arm64-macos/std.crates) hello=hello.rt,core,std
@@ -234,7 +236,7 @@ python3 $P pack-proofs --system arm64-macos --proofs build/library-proofs --chec
 python3 $P finish dist
 ```
 
-`finish` writes `install.sh` and `SHA256SUMS` for all archives in the folder, so those of other systems go there first. For x86-64 Linux, start the workflow `release-linux` with the commit: it packs the compiler that passed every test there, makes the proofs and, if asked, the archive for processors without AVX2. `arm64-linux-release` does the same for ARM64 Linux. `test_install.py` tests the installer without a release, and `test_release.sh` a release on Linux.
+`finish` writes `install.sh` and `SHA256SUMS` for all archives in the folder, so put the other systems’ archives there first. For x86-64 Linux, start `release-linux` with the tested commit. It packs the compiler, makes the proofs and optionally builds an archive for processors without AVX2. [The ARM64 Linux workflow](../../../.github/workflows/arm64-linux-release.yml) checks all seven library crates, installs the compiler with their proofs and runs hello. It keeps both archives and their checksums as a workflow artifact. A maintainer still needs to publish a release. The verdict covers MIR only. `test_install.py` tests the installer without a release, and `test_release.sh` tests a release on Linux.
 
 ## Architecture Highlights
 
