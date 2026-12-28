@@ -9,7 +9,6 @@ rattle_library(
     logic = "//compiler:front_logic",
     unproved = [
         "linkers",
-        "model",
     ],
     deps = [
         "//compiler/backend/arm64/fields",
