@@ -21,7 +21,7 @@ Add `test_script_that_writes_specs`: a change of `share.sh` needs an acknowledge
 Paused: the guard judges every pull request, including the agents' own, so the owner decides whether agents may change it.
 
 ## G-003: Four tests of the build steps run in CI
-- status: open
+- status: done
 - check: `cd rattle && m=$(bazel query 'attr(tags, manual, kind(logic_test, //tests/unproved:all))') && [ -z "$m" ] && bazel test //tests/unproved:racing_test //tests/unproved:damaged_test //tests/unproved:dependency_order_test //tests/unproved:swapped_test`
 - scope: rattle/tests/unproved/**
 - why: `racing_test`, `damaged_test`, `dependency_order_test` and `swapped_test` are tagged `manual`, and no workflow or suite names them. So nothing checks that a damaged file is refused, or that builds that race leave a whole program.
@@ -29,7 +29,7 @@ Paused: the guard judges every pull request, including the agents' own, so the o
 Nobody has recorded whether they pass today. If one fails because the compiler is wrong, don't weaken the test and don't change the compiler here: stop, and report what it shows.
 
 ## G-004: CI compares WebAssembly builds after edits with fresh ones
-- status: open
+- status: done
 - check: `cd rattle && bazel test //tests/wasm32_sessions:incremental_test //tests/wasm32_sessions:serve_test`
 - scope: rattle/tests/wasm32_sessions/**, rattle/compiler/backend/wasm/tests/**, rattle/compiler/BUILD.bazel
 - why: `incremental.py` and `serve.py` in `rattle/compiler/backend/wasm/tests` compare rebuilt modules with fresh builds. No workflow runs the first, and only releases run the second, so a wrong rebuild can land unseen.
@@ -55,7 +55,7 @@ Paused: this changes the CI that judges the agents' own work, and a person merge
 Write a benchmark of `rattle build --unproved --incremental`, with one small and one larger program and three edits: a constant, a function's body and a new function. It prints medians, and can save and compare results as `tests/codegen_bench/bench.py` does. The test runs it with the real compiler for a few rounds, and compares each program's behavior with a fresh build's. It has no limit on time, since machines differ. Put measured numbers and the machine into its README. Don't change the compiler.
 
 ## G-007: ARM64 shifts and rotates by a constant take one instruction
-- status: open
+- status: done
 - check: `(cd rattle && bazel query //tests/unproved:arm64_shifts_test) && install rattle/build/seed/rattle rattle/build/rattle && (cd rattle && bazel test //compiler/backend/arm64:arm64_macos_test) && .github/scripts/build-from-published.sh && cd rattle && bazel test //tests/unproved:arm64_shifts_test //tests/unproved:arm64_linker_test`
 - scope: rattle/compiler/backend/arm64/**, rattle/tests/unproved/**
 - why: `ops.rt` loads the count into a register and masks it, even if it is a constant. Hashes and codecs are full of such shifts.
@@ -63,7 +63,7 @@ Write a benchmark of `rattle build --unproved --incremental`, with one small and
 Do it for integers of 32 and 64 bits, and keep the result right for narrower ones, signed ones and counts of 0. The new test builds a small program for `aarch64-linux`, as `arm64_linker.sh` does, and reads its instructions. It needs no ARM64 machine, so say in the pull request that the program wasn't run, or how it was. The crate's proof has to pass with no contract weakened. No byte for x86-64 may change. Give instruction counts before and after.
 
 ## G-008: The formatter takes a file that starts with a byte order mark
-- status: open
+- status: done
 - check: `cd rattle && bazel test //tools/format/cli:byte_order_mark_test //tools/format/tests:format_tests_run`
 - scope: rattle/tools/format/cli/**, rattle/tools/format/README.md
 - why: Some Windows editors write this mark first. The compiler skips it, but the formatter refuses the file.
