@@ -19,5 +19,5 @@ pub fn resumed(function: &PackedFunction) -> Option<PackedFunction>
           (λ it. (it.entry ≡ Entry.Start) × (function_of it ≡ function_of function.now))
     }
 {
-    todo!("resume")
+    wasm32::resumed(function)
 }
