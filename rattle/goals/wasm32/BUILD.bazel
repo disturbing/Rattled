@@ -10,7 +10,6 @@ rattle_library(
     logic = "//compiler:wasm_logic",
     unproved = [
         "bodies",
-        "claim",
         "commands",
         "data",
         "file",

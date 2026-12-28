@@ -1,0 +1,95 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- by77er's theorem, for a file that `IsModuleOf` describes: with any host that keeps `HostContract`, each run of the file's
+-- module keeps the claim that is verified of the crates, or runs out of fuel.
+
+from Prim.Native.Nat use ℕ
+from Rattle.wasm32.types use Rewrites, Source
+from Rattle.wasm32_goal.specs.Module use IsModuleFor, IsModuleOf, Lists, rewritten
+from Rattle.wasm_theory.specs.Backend.Loading use no_inputs
+from Rattle.wasm_theory.specs.Backend.Proof.Host use HostContract
+from Rattle.wasm_theory.specs.Backend.Proof.PlatformClaim use WasmKeeps, module_meets_claim
+from Rattle.wasm_theory.specs.Backend.Proof.PlatformOptimized use
+    ArePassed, WasmKeepsSoFar, module_meets_claim_checked, module_meets_claim_sunk
+use Rattle.wasm_theory.specs.Backend.Proof.PlatformSafety as S
+from Rattle.wasm_theory.specs.Mini.Index use source_of
+use Rattle.wasm_theory.specs.Mini.Source as Mini
+from RattleGuarantees.Crates use CrateCode, link
+from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Verified use IsVerified
+from RattleLanguage.Target use x86_64
+from RattleLinux.SystemCalls use linux_calls
+from RattleLinuxInputs.Inputs use Inputs, linux_loader
+from Wasm.Interpreter use Host
+from std.List use List
+from std.Path use refl
+
+-- What by77er's backend compiled, if it made the file.
+abbrev pub compiled : {source : Source} {rewrites : Rewrites} {crates : List CrateCode} {file : List ℕ}
+    → IsModuleFor source rewrites crates file → Mini.Source
+compiled {source = source} {rewrites = rewrites} is =
+    source_of source.limits (rewritten rewrites is.indices) source.main
+
+-- The file is a module of these crates that keeps the claim, for no inputs, as `module_meets_claim` says it.
+pub record Keeps {κ μ} (source : Source) (crates : List CrateCode) (file : List ℕ) (claim : Inputs → Claim {κ, μ})
+    : Type (κ ⊔ μ) where
+  pub is : IsModuleFor source Rewrites.None crates file
+  pub keeps : (h : Host)
+      → HostContract h (S.setting (compiled is) is.layout is.made is.is_module h refl)
+      → (fuel : ℕ)
+      → WasmKeeps (compiled is) is.layout is.made is.is_module h refl (claim no_inputs)
+          (S.runs (compiled is) is.layout is.made is.is_module h refl fuel)
+
+-- The same with passes in between, as `module_meets_claim_checked` says it: `crates` are what the passes gave. If a run runs
+-- out of fuel, then what it did so far keeps the claim.
+pub record KeepsSoFar {κ μ} (source : Source) (rewrites : Rewrites) (crates : List CrateCode) (file : List ℕ)
+    (claim : Inputs → Claim {κ, μ}) : Type (κ ⊔ μ) where
+  pub is : IsModuleFor source rewrites crates file
+  pub keeps : (h : Host)
+      → HostContract h (S.setting (compiled is) is.layout is.made is.is_module h refl)
+      → (fuel : ℕ)
+      → WasmKeepsSoFar (compiled is) is.layout is.made is.is_module h refl (claim no_inputs)
+          (S.runs (compiled is) is.layout is.made is.is_module h refl fuel)
+
+pub module_of_keeps {κ μ} : {source : Source} {crates : List CrateCode} {file : List ℕ} {claim : Inputs → Claim {κ, μ}}
+    → IsVerified x86_64 source.limits linux_calls linux_loader crates source.main claim
+    → Lists source crates
+    → IsModuleOf source Rewrites.None file
+    → Keeps source crates file claim
+module_of_keeps {crates = crates} verified lists made =
+    let is = made crates lists in
+    record {
+      is = is;
+      keeps = module_meets_claim verified is.layout is.made is.is_module is.are_indices;
+    }
+
+-- `-O3`: the claim is verified of `old`, and Rattle's passes made the crates that the source lists of them.
+pub checked_module_of_keeps {κ μ} : {source : Source} {old crates : List CrateCode} {file : List ℕ}
+    {claim : Inputs → Claim {κ, μ}}
+    → IsVerified x86_64 source.limits linux_calls linux_loader old source.main claim
+    → ArePassed source.main (link x86_64 source.limits linux_calls old) (link x86_64 source.limits linux_calls crates)
+    → Lists source crates
+    → IsModuleOf source Rewrites.SinkingAndChecks file
+    → KeepsSoFar source Rewrites.SinkingAndChecks crates file claim
+checked_module_of_keeps {crates = crates} verified by_passes lists made =
+    let is = made crates lists in
+    record {
+      is = is;
+      keeps = module_meets_claim_checked verified by_passes is.layout is.made is.is_module is.are_indices;
+    }
+
+-- The same without the checks.
+pub sunk_module_of_keeps {κ μ} : {source : Source} {old crates : List CrateCode} {file : List ℕ}
+    {claim : Inputs → Claim {κ, μ}}
+    → IsVerified x86_64 source.limits linux_calls linux_loader old source.main claim
+    → ArePassed source.main (link x86_64 source.limits linux_calls old) (link x86_64 source.limits linux_calls crates)
+    → Lists source crates
+    → IsModuleOf source Rewrites.Sinking file
+    → KeepsSoFar source Rewrites.Sinking crates file claim
+sunk_module_of_keeps {crates = crates} verified by_passes lists made =
+    let is = made crates lists in
+    record {
+      is = is;
+      keeps = module_meets_claim_sunk verified by_passes is.layout is.made is.is_module is.are_indices;
+    }

@@ -50,8 +50,6 @@ pub mod bodies; // a person
 
 pub mod data; // a person
 
-pub mod claim; // a person
-
 pub mod input; // a person
 
 pub mod file; // needs resume, checks, sinking, commands, bodies, data
