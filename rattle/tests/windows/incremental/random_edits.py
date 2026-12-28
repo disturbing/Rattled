@@ -187,6 +187,7 @@ def write(files, old):
                 except PermissionError:  # On Windows, while the compiler reads it.
                     if time.monotonic() >= deadline:
                         raise
+                    time.sleep(0.01)
     return files
 
 
@@ -356,5 +357,6 @@ def main():
 
 
 os.makedirs(options.folder, exist_ok=True)
-with tempfile.TemporaryDirectory(dir=os.path.abspath(options.folder)) as folder:
+# Windows may hold a program's file for a moment after it has ended. That it stays then says nothing about the builds.
+with tempfile.TemporaryDirectory(dir=os.path.abspath(options.folder), ignore_cleanup_errors=True) as folder:
     sys.exit(main())

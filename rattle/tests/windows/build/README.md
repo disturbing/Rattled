@@ -13,7 +13,7 @@ It prints one line for each of six steps: the eight programs built, run and comp
 
 A single `build` reuses the prebuilt standard library but compiles the program's sources again. Starting with [#166](https://github.com/disturbing/rattle/pull/166), Windows builds can keep state between edits with `--baseline --incremental` or `--baseline --watch`. The first rebuilds when you send a line on standard input. The second watches the sources for changes. Both require `--unproved`.
 
-With Python 3 and the installed `rattle.exe` on your PATH, run these commands in PowerShell from the repository root. The installer writes `std.crates` with paths to that installation's own library.
+With Python 3.10 or later and the installed `rattle.exe` on your PATH, run these commands in PowerShell from the repository root. The installer writes `std.crates` with paths to that installation's own library.
 
 ```powershell
 $compiler = (Get-Command rattle.exe).Source
