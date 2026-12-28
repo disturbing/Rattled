@@ -1,0 +1,33 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Answers {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.wasm32_input.crate.needs {𝓁} as goal
+from Rattle.wasm32_input.specs.Lemmas.Passes use and_then, hollow_passes, prune_passes, vacate_passes
+from Rattle.wasm_theory.specs.Backend.Proof.PlatformOptimized use as_written, passed
+
+pub without_methods-returns-else-hollow : goal.without_methods-returns-else-hollow-goal
+without_methods-returns-else-hollow known = as_written _
+
+pub without_statics-returns-else-vacate : goal.without_statics-returns-else-vacate-goal
+without_statics-returns-else-vacate known = as_written _
+
+pub without_methods-returns : goal.without_methods-returns-goal
+without_methods-returns known =
+    let emptied = rw (known.in-Some.is, known.deref.ensures.value) at known.hollow-hollowed.ensures.value in
+    let kept = rw (known.in_ok-left.is, known.deref-2.ensures.value) at known.kept-left.ensures.value in
+    passed (hollow_passes _ _ emptied) (passed (prune_passes _ _ kept) (as_written _))
+
+pub without_statics-returns : goal.without_statics-returns-goal
+without_statics-returns known =
+    let emptied = rw (known.in-Some.is, known.deref.ensures.value) at known.vacate-vacated.ensures.value in
+    let kept = rw (known.in_ok-left.is, known.deref-2.ensures.value) at known.kept-left.ensures.value in
+    passed (vacate_passes _ _ emptied) (passed (prune_passes _ _ kept) (as_written _))
+
+pub pruned-returns : goal.pruned-returns-goal
+pruned-returns known =
+    let kept = rw known.in_ok-units.is at known.kept-units.ensures.value in
+    let hollowed = rw known.in_ok-hollowed.is at known.without_methods-hollowed.ensures.value in
+    let vacated = rw known.in_ok-vacated.is at known.without_statics-vacated.ensures.value in
+    passed (prune_passes _ _ kept) (and_then hollowed vacated)

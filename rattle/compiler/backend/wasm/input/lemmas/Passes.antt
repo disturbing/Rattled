@@ -1,0 +1,101 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Each pass over the crates, by what it ensures, is one that by77er's theorem allows between the crates that are verified
+-- and those that are compiled.
+
+from Prim.Native.Nat use ℕ
+from Rattle.codegen.specs.Crate use Crate
+from Rattle.codegen.specs.Internal.Index use Every
+from Rattle.codegen.specs.Program use code_of, program_of
+from Rattle.folded.specs.Folded use AreFolded
+use Rattle.folded.specs.Lemmas.Crates as Folds
+from Rattle.pruned.specs.Hollowed use Hollows
+from Rattle.pruned.specs.Lemmas.Closed use KeepsRoots, from_main, has_same_rest, keeps_main
+from Rattle.pruned.specs.Lemmas.Crates use are_pruned
+use Rattle.pruned.specs.Lemmas.Hollowed as Hollow
+use Rattle.pruned.specs.Lemmas.Vacated as Vacate
+from Rattle.pruned.specs.Pruned use Prunes
+from Rattle.pruned.specs.Vacated use Vacates
+from Rattle.pruning.specs.Lemmas.Roots use keeps_roots
+from Rattle.pruning.specs.Roots use PrunesFrom
+from Rattle.recurred.specs.Lemmas.Outcomes use outcomes_suffice
+from Rattle.recurred.specs.Recurred use IsPassedOver
+from Rattle.rewrite.specs.Internal.Applied use Applies
+from Rattle.rewrite.specs.Internal.Rewrite use IsRewrite
+from Rattle.rewrite.specs.Rewrite use Rewrite
+use Rattle.rewrite_theory.specs.Lemmas.Joining as Joining
+from Rattle.wasm_theory.specs.Backend.Proof.PlatformOptimized use
+    ArePassed, IsPass, as_written, folds, hollows, passed, prunes, recurs, rewrites, vacates
+from RattleDenotation.Program use Program, no_foreign_code
+from RattleInstances.Program use no_instances
+from RattleLanguage.Limits use CompilationConfig
+from RattleMirOptimizer.Foreign use no_code_is_tame
+from RattleMirOptimizer.Operands use EachBy
+from RattlePruning.Pruned use items_of
+from std.List use List, map
+from std.Option use none-ne-some
+
+pub and_then : {main : ℕ} {old middle new : Program}
+    → ArePassed main old middle → ArePassed main middle new → ArePassed main old new
+and_then (as_written _) later = later
+and_then (passed first rest) later = passed first (and_then rest later)
+
+mod _ (limits : CompilationConfig) (main : ℕ) where
+  abbrev pub Passes : (old new : List Crate) → Type 0
+  Passes old new = ArePassed main (program_of limits (map code_of old)) (program_of limits (map code_of new))
+
+  abbrev pub OnePass : (old new : List Crate) → Type 0
+  OnePass old new = IsPass main (program_of limits (map code_of old)) (program_of limits (map code_of new))
+
+  by_roots : {old new : List Crate} → KeepsRoots limits (map code_of old) (map code_of new) main → OnePass old new
+  by_roots {old} {new} it = prunes (record {
+    kept = items_of (program_of limits (map code_of new));
+    same_rest = has_same_rest limits (map code_of old) (map code_of new) main it;
+    pruned = keeps_main limits (map code_of old) (map code_of new) main it;
+  })
+
+  pub prune_passes : {old new : List Crate} → Prunes old main new → OnePass old new
+  prune_passes {old} {new} it =
+      by_roots (from_main limits (map code_of old) (map code_of new) main (are_pruned limits old new main it))
+
+  pub prune_from_passes : {old new : List Crate} {others : List ℕ} → PrunesFrom old main others new → OnePass old new
+  prune_from_passes it = by_roots (keeps_roots limits it)
+
+  pub hollow_passes : {old new : List Crate} {others : List ℕ} → Hollows old main others new → OnePass old new
+  hollow_passes it = hollows (record {
+    same_rest = Hollow.same_rest no_foreign_code limits it;
+    hollowed =
+        Hollow.is_hollowed no_foreign_code limits it no_instances (λ _ id never. absurd (none-ne-some id never.1))
+          no_code_is_tame;
+  })
+
+  pub vacate_passes : {old new : List Crate} {others : List ℕ}
+      → Vacates limits old main others new
+      → OnePass old new
+  vacate_passes it = vacates (record {
+    same_rest = Vacate.same_rest no_foreign_code limits it;
+    vacated =
+        Vacate.is_vacated no_foreign_code limits it no_instances (λ _ id never. absurd (none-ne-some id never.1))
+          no_code_is_tame;
+  })
+
+  pub fold_passes : {old new : List Crate} → AreFolded old new → OnePass old new
+  fold_passes {old} {new} it = folds (record {
+    same_rest = Folds.same_rest no_foreign_code limits old new it;
+    folded = Folds.is_folded no_foreign_code limits old new it no_code_is_tame;
+  })
+
+  pub recur_passes : {old new : List Crate} → EachBy IsPassedOver old new → OnePass old new
+  recur_passes {old} {new} it =
+      let recurred = outcomes_suffice limits old new it in
+      recurs (record { same_rest = recurred.same_rest; recurred = recurred.loops })
+
+  pub rewrite_passes : {old new : List Crate} {runs : List Rewrite}
+      → Every IsRewrite runs
+      → Applies limits old runs new
+      → OnePass old new
+  rewrite_passes are_rewrites applies = rewrites (record {
+    same_rest = Joining.same_rest Joining.nothing are_rewrites applies;
+    passes = Joining.passes Joining.nothing are_rewrites applies;
+  })
