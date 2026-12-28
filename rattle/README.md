@@ -10,6 +10,8 @@ This folder contains the Rattle compiler, program logic, standard library and ex
 - **A verified backend** carries proofs from MIR, the compiler's intermediate representation, to the executable on x86-64-v3 Linux. [The backend's theorem](compiler/backend/refinement/README.md) covers verified programs without foreign code. We trust the front end to translate source and contracts correctly.
 - **Self-hosting**: The compiler is written in Rattle and [bootstraps from AnTT](#bootstrapping).
 
+The [external assumptions checker](tools/assumptions/README.md) tracks observations about third-party behavior separately from source proofs.
+
 ## Bootstrapping
 
 The Rattle compiler is written in Rattle, so something else has to compile it first. We use AnTT for this, which means that you can [build the whole toolchain from source](#building-from-source) without a prebuilt Rattle binary.
