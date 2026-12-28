@@ -18,6 +18,7 @@ rattle_library(
         "//compiler/backend/object",
         "//compiler/backend/pe",
         "//compiler/backend/runtime",
+        "//compiler/backend/x64_v1",
         "//compiler/backend/x86/assembler",
         "//compiler/base",
         "//compiler/limits",

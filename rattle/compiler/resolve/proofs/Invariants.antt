@@ -484,7 +484,8 @@ pub from Rattle.resolve.crate.invariants.Steps.Derive {𝓁} use
     steps-derive-projects, steps-derive-push_open_parts, steps-derive-push_projections,
     steps-derive-type_parameters, steps-derive-unwritten_impl_at, steps-derive-unwritten_methods
 pub from Rattle.resolve.crate.invariants.Steps.Derived {𝓁} use
-    steps-derived-derived_methods, steps-derived-derives, steps-derived-push_written
+    steps-derived-derived_methods, steps-derived-derives, steps-derived-derives_later,
+    steps-derived-push_written
 pub from Rattle.resolve.crate.invariants.Terms {𝓁} use
     terms-add_items, terms-extend_from, terms-has_plain_arguments, terms-impl-Arguments-apply_at,
     terms-impl-Arguments-apply_to_head, terms-impl-Arguments-apply_to_trait, terms-intern,

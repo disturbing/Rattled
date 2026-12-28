@@ -7,7 +7,7 @@ from Prim.Native.Nat use ◌-◌, ◌≤◌
 use Rattle.goal_lemmas.specs.Loops as loops
 from Rattle.resolve.crate.given {𝓁} use
     steps-derived-derived_methods-given, steps-derived-derives-given,
-    steps-derived-push_written-given
+    steps-derived-derives_later-given, steps-derived-push_written-given
 from Rattle.resolve.specs.Presence use AreMade, Replaces
 from RattleLemmas.Quantifiers use All
 
@@ -26,6 +26,17 @@ steps-derived-derives = record {
   loop-index = λ now.
       loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
         now.index λ index-at. AreMade now.definitions.now.items now.batch.made;
+}
+
+abbrev pub steps-derived-derives_later : steps-derived-derives_later-given {0}
+steps-derived-derives_later = record {
+  loop-index = λ now.
+      loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
+        now.index λ index-at. Unit;
+  loop-argument = λ now.
+      loops.Ranged now.argument-initial
+        (λ at. now.argument-initial ≤ now.argument-end → at ≤ now.argument-end) now.argument
+        λ argument-at. Unit;
 }
 
 abbrev pub steps-derived-push_written : steps-derived-push_written-given {0}

@@ -52,9 +52,12 @@ find_system() {
 # Ends with an error if this machine can't run the archive for its system.
 check_machine() {
   case $1 in
-    arm64-macos)
+    arm64-macos | x86_64-macos)
       release=$(sw_vers -productVersion)
-      [ "${release%%.*}" -ge 15 ] || die "Rattle needs macOS 15 or later, and this is macOS $release" ;;
+      [ "${release%%.*}" -ge 15 ] || die "Rattle needs macOS 15 or later, and this is macOS $release"
+      if [ "$1" = x86_64-macos ]; then
+        [ "$(sysctl -n hw.optional.avx2_0 2>/dev/null)" = 1 ] || die "Rattle on Intel Macs needs AVX2"
+      fi ;;
   esac
 }
 
@@ -176,12 +179,13 @@ main() {
 # Writes the words that give a build the compiled standard library, and those that give a proof its logic. $1 is where
 # the files are now, and $2 where they will be. A crate comes after its dependencies.
 write_words() {
-  for target in $(ls "$1/lib"); do
+  for directory in "$1"/lib/*; do
+    target=${directory##*/}
     words='--library-crates core,os,access,global,alloc,heap,std'
     for crate in core os access global alloc heap std; do
       words="$words $crate=$2/lib/$target/$crate.rti"
     done
-    echo "$words" > "$1/lib/$target/std.crates"
+    echo "$words" > "$directory/std.crates"
   done
 
   words="--logic-hashes $2/logic.hashes"

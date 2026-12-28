@@ -259,6 +259,76 @@ class Finding(unittest.TestCase):
         with self.assertRaisesRegex(toolchain.Wrong, "another compiler"):
             self.find(self.OLD, self.LISTED, manifest_key=self.NEW)
 
+    def test_release_lookup_uses_the_key_of_the_tested_commit(self):
+        args = ["find", "o/r", str(self.folder), "--key"]
+        tag = toolchain.tag_of(self.OLD)
+        (self.folder / "manifest.json").write_text("{}")
+        with unittest.mock.patch.object(toolchain, "find", return_value=tag) as lookup:
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                toolchain.main([*args, self.OLD])
+            lookup.assert_called_once_with("o/r", self.folder, self.OLD)
+            self.assertIn("same=true", output.getvalue().splitlines())
+            lookup.return_value = None
+            with self.assertRaisesRegex(toolchain.Wrong, "no compiler"):
+                toolchain.main([*args, self.OLD])
+            for invalid in ["", self.OLD[:16], "z" * 64, self.OLD + "\n"]:
+                with self.assertRaises(toolchain.Wrong):
+                    toolchain.main([*args, invalid])
+            self.assertEqual(lookup.call_count, 2)
+
+    def test_only_the_pinned_manifests_use_the_pre_rename_identity(self):
+        repository = "disturbing/Rattled"
+        path = self.folder / "manifest.json"
+        path.write_bytes(b"original manifest")
+        digest = toolchain.sum_of(path)
+        pins = self.folder / "pins.json"
+        tag = toolchain.tag_of(self.OLD)
+        pins.write_text(json.dumps({tag: digest}))
+
+        def gh(*words):
+            self.calls.append(words)
+            return "signed bundle" if words[0] == "api" else ""
+
+        toolchain.verify_manifest(repository, tag, path, gh, pins)
+        download, verify = self.calls
+        self.assertEqual(download[:2], ("api", f"repos/{repository}/attestations/sha256:{digest}"))
+        bundle = Path(verify[verify.index("--bundle") + 1])
+        self.assertEqual(bundle.read_text(), "signed bundle")
+        self.assertEqual(verify, ("attestation", "verify", str(path), "--repo", "disturbing/rattle",
+                                  "--signer-workflow", "disturbing/rattle/.github/workflows/full.yml",
+                                  "--source-ref", "refs/heads/main", "--deny-self-hosted-runners", "--bundle", str(bundle)))
+
+        for repo, name in [(repository, toolchain.tag_of(self.NEW)), ("o/r", tag)]:
+            self.calls.clear()
+            toolchain.verify_manifest(repo, name, path, gh, pins)
+            verify, = self.calls
+            self.assertEqual(verify[verify.index("--repo") + 1], repo)
+            self.assertEqual(verify[verify.index("--signer-workflow") + 1], f"{repo}/.github/workflows/full.yml")
+            self.assertNotIn("--bundle", verify)
+
+        with self.assertRaisesRegex(toolchain.Wrong, "no attestation"):
+            toolchain.verify_manifest(repository, tag, path, lambda *args: "", pins)
+        path.write_bytes(b"changed manifest")
+        with self.assertRaisesRegex(toolchain.Wrong, "differs"):
+            toolchain.verify_manifest(repository, tag, path, lambda *args: self.fail("unexpected lookup"), pins)
+
+    def test_the_pinned_manifests_need_no_exact_spelling_of_the_repository(self):
+        path = self.folder / "manifest.json"
+        path.write_bytes(b"original manifest")
+        tag = toolchain.tag_of(self.OLD)
+        pins = self.folder / "pins.json"
+        pins.write_text(json.dumps({tag: toolchain.sum_of(path)}))
+
+        def gh(*words):
+            self.calls.append(words)
+            return "signed bundle" if words[0] == "api" else ""
+
+        for repository in ["disturbing/rattled", "disturbing/Rattled"]:
+            self.calls.clear()
+            toolchain.verify_manifest(repository, tag, path, gh, pins)
+            _, verify = self.calls
+            self.assertEqual(verify[verify.index("--repo") + 1], "disturbing/rattle")
+
 
 class Affected(Tree):
     def test_it_names_the_packages_of_changed_files(self):
@@ -347,6 +417,22 @@ class Affected(Tree):
                 self.assertEqual(texts, ["set()", "everything"])
             else:
                 self.assertTrue(texts[1].startswith(suite) and own in texts[1], path)
+
+    def test_a_landing_gets_both_parts_and_never_everything(self):
+        base = self.commit({
+            ".github/scripts/affected.py": (HERE / "affected.py").read_text(encoding="utf-8"), "rattle/BUILD.bazel": "",
+            "rattle/compiler/a/BUILD.bazel": "", "rattle/bazel/BUILD.bazel": "", "rattle/tests/unproved/BUILD.bazel": "",
+        })
+        suite = affected.queries([])[1]
+        for files, wanted in [
+            ({"rattle/compiler/a/a.rt": "", "rattle/tests/unproved/a.sh": ""}, " union ".join(affected.queries(["compiler/a", "tests/unproved"]))),
+            ({"rattle/bazel/rules.bzl": "", "rattle/compiler/a/a.rt": ""}, suite), ({"AGENTS.md": ""}, suite),
+        ]:
+            self.git("checkout", "--quiet", "--detach", base)
+            self.commit(files)
+            words = [sys.executable, "-I", ".github/scripts/affected.py", "--main", ".git/query", base]
+            subprocess.run(words, check=True, capture_output=True, cwd=self.root)
+            self.assertEqual((self.root / ".git/query").read_text(), wanted + "\n")
 
     def test_everything_is_listed_as_patterns(self):
         (self.root / "query").write_text("everything\n")
@@ -553,7 +639,7 @@ class Rules(unittest.TestCase):
         found = {name: [it["with"]["ref"] for it in job["steps"] if it.get("uses", "").startswith("actions/checkout@")]
                  for name, job in jobs.items()}
         tested = ["${{ needs.board.outputs.main }}"]
-        self.assertEqual(found, {"board": ["main"], "ride": tested, "next": [], "land": tested})
+        self.assertEqual(found, {"board": ["main"], "tell": tested, "ride": tested, "next": [], "land": tested})
         self.assertEqual(jobs["board"]["outputs"]["main"], "${{ steps.board.outputs.main }}")
 
     def test_the_workflows_keep_them(self):
@@ -578,13 +664,23 @@ class Rules(unittest.TestCase):
             with self.subTest(message):
                 self.assertIn(message, self.broken("ci.yml", change))
 
-    def test_only_the_trains_last_job_may_write(self):
+    def test_only_the_trains_jobs_that_run_nothing_of_it_may_write(self):
         for message, change in [
             ("job ride must not have a right", lambda _, jobs: jobs["ride"].update(permissions={"contents": "write"})),
             ("job ride must not take a secret", lambda _, jobs: jobs["ride"].update(environment="main-cache")),
             ("job land must need vars.TRAIN_LANDS", lambda _, jobs: jobs["land"].update({"if": rules.ON_MAIN})),
             ("job land must need vars.TRAIN_LANDS", lambda _, jobs: jobs["land"].update({"runs-on": "battleship-16core"})),
             ("must run nothing of the pull requests", lambda _, jobs: jobs["land"]["steps"].append({"run": "train.py ride"})),
+            *(("job tell must not have a right", lambda _, jobs, name=name: jobs["tell"]["permissions"].update({name: "write"}))
+              for name in ("contents", "issues", "actions", "id-token")),
+            ("job tell must not have a right", lambda _, jobs: jobs["tell"].update(permissions="write-all")),
+            ("job board must not have a right", lambda _, jobs: jobs["board"]["permissions"].update({"pull-requests": "write"})),
+            ("job ride must not have a right", lambda _, jobs: jobs["ride"].update(permissions={"pull-requests": "write"})),
+            ("job land must not have a right", lambda _, jobs: jobs["land"]["permissions"].update({"issues": "write"})),
+            ("job tell must need vars.TRAIN_LANDS", lambda _, jobs: jobs["tell"].update({"if": rules.ON_MAIN})),
+            ("job tell must need vars.TRAIN_LANDS", lambda _, jobs: jobs["tell"].update({"runs-on": "battleship-16core"})),
+            ("job tell must run nothing", lambda _, jobs: jobs["tell"]["steps"].append({"run": "train.py ride"})),
+            ("job tell must run nothing", lambda _, jobs: jobs["tell"]["steps"].append({"run": ".github/scripts/build-from-published.sh"})),
             ("only by its schedule", lambda it, _: it["on"].update(pull_request=None)),
             ("after no workflow but ci", lambda it, _: it["on"]["workflow_run"].update(workflows=["ci", "antt"])),
             ("must not read its event", lambda _, jobs: jobs["ride"]["steps"].append({"run": "echo ${{ github.event.workflow_run.head_branch }}"})),
@@ -624,10 +720,89 @@ class Rules(unittest.TestCase):
             ("job build must not take a secret", lambda _, jobs: jobs["build"].update(environment="main-cache")),
             ("job publish must not take a secret", lambda _, jobs: jobs["publish"].update(environment="main-cache")),
             ("must run on ubuntu-latest", lambda _, jobs: jobs["publish"].update({"runs-on": "battleship-16core"})),
+            ("job light must need", lambda _, jobs: jobs["light"].update({"if": "always()"})),
+            ("job light must not have a right", lambda _, jobs: jobs["light"].update(permissions={"contents": "write"})),
+            ("job light must not take a secret", lambda _, jobs: jobs["light"].update(environment="other")),
+            ("job light must check out nothing but", lambda _, jobs: jobs["light"]["steps"][1]["with"].update(ref="x")),
+            ("job check must check out nothing but", lambda _, jobs: jobs["check"]["steps"][1]["with"].update(repository="o/fork")),
             ("unpinned", lambda _, jobs: jobs["check"]["steps"].append({"uses": "actions/checkout@v4"})),
         ]:
             with self.subTest(message):
                 self.assertIn(message, self.broken("full.yml", change))
+
+
+    def test_a_release_waits_for_every_test(self):
+        releases = [it.name for it in self.WORKFLOWS.glob("*.yml") if "release" in it.name and it.name != rules.CHECK]
+        self.assertEqual(sorted(releases), ["arm64-linux-release.yml", "release-linux.yml", "release-windows.yml"])
+        for name in releases:
+            first = next(it for it, job in rules.load(self.WORKFLOWS / name)["jobs"].items() if job.get("needs") == "tested")
+            for message, change in [
+                ("must have a job tested", lambda _, jobs: jobs.pop("tested") and [it.pop("needs", None) for it in jobs.values()]),
+                ("must have a job tested", lambda _, jobs: jobs["tested"].update({"if": "false"})),
+                ("must have a job tested", lambda _, jobs: jobs["tested"].update({"with": {"commit": "main"}})),
+                ("must have a job tested", lambda _, jobs: jobs["tested"].update(uses="./.github/workflows/ci.yml")),
+                (f"job {first} must need job tested", lambda _, jobs: jobs[first].pop("needs")),
+                (f"job {first} must not run after a failure", lambda _, jobs: jobs[first].update({"if": "always()"})),
+                (f"job {first} must not run after a failure", lambda _, jobs: jobs[first].update({"if": "!cancelled()"})),
+                ("must not have the right to publish", lambda _, jobs: jobs[first].update(permissions={"contents": "write"})),
+            ]:
+                with self.subTest(message, name=name):
+                    self.assertIn(message, self.broken(name, change))
+        self.assertIn("job prepare must not go around job tested", self.broken("release-windows.yml", lambda _, jobs: jobs["prepare"].update(
+            steps=[it for it in jobs["prepare"]["steps"] if "may-be-published" not in it.get("run", "")])))
+
+
+class Deciding(Tree):
+    """What a run of full.yml does, by who started it and what this commit and those before it have behind them."""
+
+    def setUp(self):
+        super().setUp()
+        self.jobs = rules.load(HERE.parent / "workflows/full.yml")["jobs"]
+        self.commits = [self.commit({"a": str(it)}) for it in range(3)]
+        (self.root / ".git/bin").mkdir()
+        gh = self.root / ".git/bin/gh"
+        # It gives what a test has written for the commit in the address, as --jq would.
+        gh.write_text('#!/bin/bash\nat=${3#*/commits/}\ncat "$RUNNER_TEMP/${at%%/*}" 2> /dev/null || true\n')
+        gh.chmod(0o755)
+
+    def step(self, name, event="push", everything="", **checks):
+        script = next(it["run"] for it in self.jobs["decide"]["steps"] if it.get("id") == name)
+        folder = self.root / ".git"
+        for commit in self.commits:
+            (folder / commit).write_text("")
+        for it, ends in checks.items():
+            (folder / self.commits[int(it[1:])]).write_text("".join(f"{end}\n" for end in ends))
+        (folder / "out").write_text("")
+        own = {"PATH": f"{folder}/bin:{os.environ['PATH']}", "RUNNER_TEMP": str(folder), "GITHUB_OUTPUT": str(folder / "out"),
+               "GITHUB_STEP_SUMMARY": os.devnull, "GITHUB_SHA": self.commits[-1], "GITHUB_REPOSITORY": "o/r",
+               "GITHUB_EVENT_NAME": event, "EVERYTHING": everything}
+        done = subprocess.run(["bash", "-c", script], cwd=self.root, env=own, capture_output=True, text=True, check=False)
+        return done.returncode, dict(it.split("=") for it in (folder / "out").read_text().splitlines())
+
+    def test_only_a_start_by_hand_runs_everything(self):
+        for event, everything, full in [("push", "false", "false"), ("schedule", "false", "false"), ("push", "true", "false"),
+                                        ("workflow_dispatch", "true", "true"), ("workflow_dispatch", "false", "false")]:
+            self.assertEqual(self.step("decide", event, everything), (0, {"run": "true", "full": full}), (event, everything))
+        given = rules.load(HERE.parent / "workflows/full.yml")["on"]["workflow_dispatch"]["inputs"]["everything"]
+        self.assertEqual((given["type"], given["default"]), ("boolean", "true"))
+        for name, wanted in [("light", "!= 'true'"), ("check", "== 'true'"), ("wasm", "== 'true'"), ("report", "== 'true'")]:
+            self.assertIn(f"needs.decide.outputs.full {wanted} &&", self.jobs[name]["if"])
+        self.assertEqual(self.jobs["good"]["needs"], ["check", "wasm"])
+
+    def test_a_commit_is_checked_until_it_passed_once_or_failed_twice(self):
+        for ends, run in [([], "true"), (["light-check success"], "false"), (["full-good success"], "false"), (["light-check null"], "false"),
+                          (["light-check failure"], "true"), (["light-check failure", "build-compiler timed_out"], "false"),
+                          # Red by hand, and green after the landing, or not run yet.
+                          (["full-check failure", "wasm-check failure"], "true"), (["full-good skipped"], "true")]:
+            self.assertEqual(self.step("decide", c2=ends)[1]["run"], run, ends)
+            self.assertEqual(self.step("decide", "workflow_dispatch", c2=ends)[1]["run"], "true", ends)
+
+    def test_it_checks_what_landed_since_the_last_good_check(self):
+        good = ["light-check success"]
+        self.assertEqual(self.step("since", c0=good, c1=good), (0, {"since": self.commits[1]}))
+        self.assertEqual(self.step("since", c0=["full-good success"], c1=["light-check cancelled", "full-check success"], c2=good),
+                         (0, {"since": self.commits[0]}))
+        self.assertEqual(self.step("since", c2=good), (1, {}))
 
 
 class Judging(unittest.TestCase):
@@ -938,9 +1113,20 @@ class Riding(unittest.TestCase):
 
         jobs |= {"7/attempts/2/jobs": "", "6/attempts/1/jobs": '"board"\n"next: up to 6"\n'}
         self.assertEqual(train.last_window("o/r", run), 6)
-        for newest, older, good in [("", '"failure"\n', False), ('"success"\n', '"failure"\n', True), ('"skipped"\n', "", True)]:
-            jobs |= {"7/attempts/2/jobs": newest, "6/attempts/1/jobs": older}
-            self.assertEqual(train.is_main_good("o/r", run), good)
+        full, light = "full-good", "What landed, and the small suite"
+        for newest, older, good in [
+            ([], [[full, "failure"]], False), ([[full, "success"]], [[full, "failure"]], True), ([[full, "skipped"]], [], True),
+            ([[light, "failure"]], [[full, "success"]], False), ([[light, "success"]], [[full, "failure"]], True),
+            ([[full, "skipped"], [light, "success"]], [[light, "failure"]], True),
+            # The job itself also fails if it never got to its tests.
+            ([["light-check", "failure"], [light, "skipped"]], [[light, "success"]], True), ([["full-good", None]], [[light, "failure"]], False),
+        ]:
+            jobs |= {"7/attempts/2/jobs": "\n".join(map(json.dumps, newest)), "6/attempts/1/jobs": "\n".join(map(json.dumps, older))}
+            self.assertEqual(train.is_main_good("o/r", run), good, (newest, older))
+
+    def test_it_reads_names_that_full_yml_has(self):
+        jobs = rules.load(HERE.parent / "workflows/full.yml")["jobs"]
+        self.assertEqual(train.VERDICTS, (jobs["good"]["name"], next(it["name"] for it in jobs["light"]["steps"] if "run-light.sh" in it.get("run", ""))))
 
     def pull(self, number, **other):
         return {"number": number, "title": "", "head": "c0ffee", "draft": False, "base": "main", "from": "o/r", "labels": [],
@@ -1025,6 +1211,8 @@ class Riding(unittest.TestCase):
 
 
 class Landing(Tree):
+    LIGHT = {"ref": "main", "inputs": {"everything": "false"}}
+
     def setUp(self):
         super().setUp()
         self.git("branch", "-M", "main")
@@ -1079,7 +1267,7 @@ class Landing(Tree):
         left = {"number": 3, "failures": {"//t:t (test)": ["bad @someone"]}, "after": [1, 2]}
         self.assertEqual(self.land([1, 2], [left]), [1, 2])
         self.assertEqual(self.merges(), ["t1 (#1)", "t2 (#2)"])
-        self.assertEqual(self.full_runs(), [{"ref": "main"}])
+        self.assertEqual(self.full_runs(), [self.LIGHT])
         text = next(body["body"] for words, body in self.calls if words[-1].endswith("/issues/3/comments"))
         self.assertIn("together with #1, #2", text)
         self.assertIn("```\nbad @someone\n```", text)
@@ -1106,11 +1294,80 @@ class Landing(Tree):
         self.riders[1]["now"] = "pushed since"
         with self.assertRaisesRegex(train.Stop, r"#2 changed.*Landed before that: \[1\]"):
             self.land([1, 2])
-        self.assertEqual((self.merges(), self.full_runs()), (["t1 (#1)"], [{"ref": "main"}]), "what did land is tested")
+        self.assertEqual((self.merges(), self.full_runs()), (["t1 (#1)"], [self.LIGHT]), "what did land is tested")
         del self.riders[1]["now"]
         self.at = self.main
         self.riders[1]["labels"] = [{"name": train.REVIEWED}]
         self.assertEqual(self.land([2]), [2])
+
+
+class Telling(Tree):
+    """What a pull request is told that conflicts with main."""
+
+    PLAN = {"main": "a" * 40, "conflicts": [{"number": 1, "head": "h1", "files": ["x", "y\n```\n@z"]}, {"number": 2, "head": "h2"}]}
+
+    def setUp(self):
+        super().setUp()
+        self.pulls = {1: {"state": "open", "draft": False, "base": {"ref": "main"}, "head": {"sha": "h1"}}}
+        self.said, self.posted = [], []
+
+    def gh(self, *words, body=None):
+        if body is not None:
+            self.posted.append((words[-1], body["body"]))
+            return ""
+        if words[0] == "--paginate":
+            self.assertIn('select(.user.login == "github-actions[bot]")', words[-1])
+            return "\n".join(map(json.dumps, self.said))
+        return json.dumps(self.pulls[int(words[-1].rpartition("/")[2])])
+
+    def test_the_files_in_conflict_are_named_as_they_are(self):
+        self.git("branch", "-M", "main")
+        name = "f\u00fcr x"
+        first = self.commit({name: "1\n", "b": "1\n"})
+        main = self.commit({name: "2\n"})
+        self.git("checkout", "--quiet", "-b", "p", first)
+        self.assertEqual(train.files_in_conflict(main, self.commit({name: "3\n"}), self.root), [name])
+        self.git("checkout", "--quiet", "-B", "p", first)
+        self.assertIsNone(train.files_in_conflict(main, self.commit({"b": "2\n"}), self.root))
+
+    def test_only_who_conflicts_with_main_is_told_once_for_each_commit(self):
+        self.assertEqual(train.tell("o/r", self.PLAN, self.gh), [1])
+        [(address, text)] = self.posted
+        self.assertEqual(address, "repos/o/r/issues/1/comments")
+        self.assertIn(f"main {'a' * 9} ", text)
+        self.assertIn("````\nx\ny\\n```\\n@z\n````", text)
+        self.assertNotIn(train.mark("h1"), text, "it has to ride again once it doesn't conflict")
+        self.said = [text]
+        self.assertEqual(train.tell("o/r", self.PLAN, self.gh), [])
+        self.said = [text.replace("h1", "h0")]
+        self.assertEqual(train.tell("o/r", self.PLAN, self.gh), [1])
+
+    def test_what_changed_since_the_plan_is_not_told(self):
+        for since in [{"state": "closed"}, {"draft": True}, {"base": {"ref": "other"}}, {"head": {"sha": "new"}}]:
+            before = dict(self.pulls[1])
+            self.pulls[1] |= since
+            self.assertEqual(train.tell("o/r", self.PLAN, self.gh), [], since)
+            self.pulls[1] = before
+        self.assertEqual(self.posted, [])
+
+    def test_one_that_cannot_be_told_does_not_stop_the_others(self):
+        self.pulls[2] = self.pulls[1] | {"head": {"sha": "h2"}}
+        plan = self.PLAN | {"conflicts": [{"number": it, "head": f"h{it}", "files": ["x"]} for it in (1, 2)]}
+
+        def gh(*words, body=None):
+            if body is not None and words[-1].endswith("/1/comments"):
+                raise train.Stop("locked")
+            return self.gh(*words, body=body)
+
+        with self.assertRaisesRegex(train.Stop, "#1: locked"):
+            train.tell("o/r", plan, gh)
+        self.assertEqual([address for address, _ in self.posted], ["repos/o/r/issues/2/comments"])
+
+    def test_a_long_list_is_cut_and_says_so(self):
+        for files, more in [([f"f{it}" for it in range(500)], 400), (["x" * 30_000] * 3, 2), (["`" * 4000] * 100, 91)]:
+            text = "\n\n".join(train.notice(files, "h", "m"))
+            self.assertIn(f"And {more} more.", text)
+            self.assertLess(len(text), 65536)
 
 
 class Trial(Tree):
@@ -1240,11 +1497,12 @@ class Releasing(unittest.TestCase):
         script = rules.load(HERE.parent / "workflows/release-check.yml")["jobs"]["answer"]["steps"][0]["run"]
         for found, passed, check, published, wanted in [
             ("success", "true", "skipped", "success", 0), ("success", "false", "success", "skipped", 0),
-            ("success", "true", "skipped", "failure", 1), ("success", "false", "failure", "skipped", 1),
+            ("success", "true", "skipped", "failure", 1), ("success", "false", "failure", "skipped", 1), ("success", "false", "no wasm", "skipped", 1),
             ("success", "false", "skipped", "skipped", 1), ("success", "", "skipped", "skipped", 1),
             ("failure", "", "skipped", "skipped", 1), ("failure", "true", "success", "success", 1),
         ]:
-            own = {"PATH": os.environ["PATH"], "COMMIT": "c", "FOUND": found, "PASSED": passed, "CHECK": check, "PUBLISHED": published,
+            own = {"PATH": os.environ["PATH"], "COMMIT": "c", "FOUND": found, "PASSED": passed, "PUBLISHED": published,
+                   "CHECK": "success" if check == "no wasm" else check, "WASM": "failure" if check == "no wasm" else check,
                    "GITHUB_STEP_SUMMARY": os.devnull}
             done = subprocess.run(["bash", "-c", script], env=own, capture_output=True, check=False)
             self.assertEqual(done.returncode, wanted, (found, passed, check))
@@ -1505,9 +1763,33 @@ class Sharing(unittest.TestCase):
         runs += [{**run, "id": 8, "event": "schedule"}, {**run, "id": 9}]
         kept = {it: [{"name": "release", "expired": False}, {"name": "failures-full", "expired": False}] for it in range(1, 8)}
         kept |= {8: [], 9: [{"name": "failures-full", "expired": True}]}
-        self.assertEqual(public.newest(runs, "o/r", kept.get)["id"], 1)
-        with self.assertRaisesRegex(SystemExit, "failures-full"):
-            public.newest(runs[1:], "o/r", kept.get)
+        self.assertEqual(public.newest(runs, "o/r", kept.get, "failures-full")["id"], 1)
+        self.assertIsNone(public.newest(runs, "o/r", kept.get, "failures-light"))
+        kept[1] = [{"name": "failures-light", "expired": False}]
+        self.assertEqual(public.newest(runs, "o/r", kept.get, "failures-light")["id"], 1)
+        self.assertIsNone(public.newest(runs, "o/r", kept.get, "failures-full"), "a landing's run has not tested everything")
+
+    def test_it_finds_a_full_and_a_light_run(self):
+        def said(full, light):
+            kept = {it: [{"name": f"failures-{kind}", "expired": False}] for kind, it in [("full", full), ("light", light)] if it}
+            runs = [{"id": it, "conclusion": "success", "head_branch": "main", "head_repository": {"full_name": "o/r"}, "event": "push",
+                     "head_sha": f"c{it}"} for it in kept]
+            asked = lambda url, **_: json.dumps({"artifacts": kept[int(url.split("/")[-2])]} if "artifacts" in url else {"workflow_runs": runs})
+            with unittest.mock.patch.object(public, "ask", asked), unittest.mock.patch.dict(os.environ, GH_TOKEN="t"), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                public.main("find", "o/r")
+            return out.getvalue().split()
+
+        self.assertEqual(said(1, 2), ["full=1", "light=2", "newest=light", "commit=c2"])
+        self.assertEqual(said(3, 2), ["full=3", "light=2", "newest=full", "commit=c3"])
+        self.assertEqual(said(None, 2), ["full=", "light=2", "newest=light", "commit=c2"])
+        self.assertEqual(said(None, None), ["full=", "light=", "newest=", "commit="])
+
+    def test_the_names_of_its_artifacts_are_those_of_full_yml(self):
+        jobs = rules.load(HERE.parent / "workflows/full.yml")["jobs"]
+        kept = {it: [step["with"]["name"] for step in jobs[it]["steps"] if step.get("uses", "").startswith("actions/upload-artifact@")]
+                for it in rules.FILL}
+        self.assertEqual(kept, {"light": [public.ARTIFACTS["light"]], "check": [public.ARTIFACTS["full"]]})
 
 
 class Result(unittest.TestCase):

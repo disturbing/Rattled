@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use assembler::Instruction::{Alu, Lea, LoadWide, Mov, MovAbs, Ret, Store, StoreWide};
-use assembler::Register::{R12, Rax, Rbp, Rcx, Rdi, Rsp};
+use assembler::Register::{R12, R15, Rax, Rbp, Rbx, Rcx, Rdi, Rsp};
 use assembler::Source::{Imm, Mem, Reg};
 use assembler::{Address, AluOp, Assembler, Instruction, Width};
 use limits::CompilationConfig;
@@ -124,7 +124,7 @@ fn only_the_new_table_runtime_stays_above_rsp() {
         }
     }
     assert!(refused > 100, "{refused}");
-    assert!(stack::above_rsp(vec![table_runtime::object(config)]).is_ok());
+    assert!(stack::above_rsp(vec![table_runtime::object(config)], false).is_ok());
 }
 
 #[test]
@@ -496,30 +496,66 @@ fn the_baseline_generators_match_is_known() {
 }
 
 /// A program with no library, whose `main` has this code.
-fn link(code: Vec<u8>) -> Result<(), windows::Error> {
+fn link(code: Vec<u8>, is_v1: bool) -> Result<Vec<u8>, windows::Error> {
     let main = Definition::new(declare_main("app"), Contents::Code(Code::new(code, Vec::new())));
     let object = Object::new(vec![main], Vec::new());
     let (limits, config) = (CompilationConfig::default(), codegen::runtime_config());
     let foreign_stack = limits::DEFAULT_FOREIGN_STACK_BYTES;
-    match windows::link_imports(vec![object], "app", limits, config, None, foreign_stack, &Pool::new(1)) {
-        Ok(program) => {
-            std::mem::forget(program);
-            Ok(())
-        }
-        Err(error) => Err(error),
-    }
+    let program = windows::link_imports_for(vec![object], "app", limits, config, None, foreign_stack, is_v1, &Pool::new(1))?;
+    Ok(program.to_vec())
 }
 
 #[test]
 fn the_link_refuses_a_planted_access_below_rsp() {
     let it = Laid::new();
-    assert!(link(it.bytes()).is_ok());
+    assert!(link(it.bytes(), false).is_ok());
     // `mov [rsp - 8], rax`, and a jump to the same bytes among the constants.
     for planted in [vec![0x48, 0x89, 0x44, 0x24, 0xF8], vec![0xE9, (POOL - 0x1D) as u8, 0, 0, 0]] {
-        match link(it.with(0x18, &planted).bytes()) {
+        match link(it.with(0x18, &planted).bytes(), false) {
             Err(windows::Error::BelowStackPointer(name)) => assert_eq!(name.as_str(), "app::main"),
             Err(_) => panic!("refused for another reason"),
-            Ok(()) => panic!("linked {planted:?}"),
+            Ok(_) => panic!("linked {planted:?}"),
         }
+    }
+}
+
+#[test]
+fn the_link_for_older_processors_checks_the_stack_before_rewriting() {
+    // A store below rsp, and an optimizing generator's data, whose distances the rewrite can't adjust.
+    for code in [vec![0x48, 0x89, 0x44, 0x24, 0xF8, 0xC3], Laid::new().bytes()] {
+        match link(code, true) {
+            Err(windows::Error::BelowStackPointer(name)) => assert_eq!(name.as_str(), "app::main"),
+            _ => panic!("expected the stack check to refuse the code"),
+        }
+    }
+    // The stack check knows cpuid, but the rewrite doesn't.
+    let code = vec![0x0F, 0xA2, 0xC3];
+    assert!(link(code.clone(), false).is_ok());
+    match link(code, true) {
+        Err(windows::Error::Lower(x64_v1::Error::Unknown(name, 0))) => assert_eq!(name.as_str(), "app::main"),
+        _ => panic!("expected the rewrite to refuse cpuid"),
+    }
+}
+
+#[test]
+fn only_the_link_for_older_processors_replaces_lzcnt_and_leaves_out_the_processor_check() {
+    let mut code = bytes(&OPEN);
+    code.extend(bytes(&[Lea(Rsp, at(Rbp, -80)), Mov(Rax, Imm(8))]));
+    let lzcnt = [0xF3, 0x48, 0x0F, 0xBD, 0xC0]; // lzcnt rax, rax
+    code.extend_from_slice(&lzcnt);
+    code.extend(bytes(&CLOSE));
+    for is_v1 in [false, true] {
+        let program = link(code.clone(), is_v1).unwrap();
+        let has = |part: &[u8]| program.windows(part.len()).any(|it| it == part);
+        assert_eq!(&program[..2], b"MZ");
+        assert!(has(&[0x55, 0x48, 0x89, 0xE5, 0x66, 0x0F, 0x1F, 0x44, 0x00, 0x00]));
+        assert_eq!(has(&lzcnt), !is_v1);
+        assert_eq!(has(b"This build needs x86-64-v3"), !is_v1);
+
+        // Both the first and a spawned thread leave the replacement routines their stack.
+        let extra = if is_v1 { x64_v1::routines::STACK_BYTES } else { 0 };
+        let room = 64 * 1024 + table_runtime::FRAME_BYTES + (tables::stack_reserve() + extra) as i32;
+        assert!(has(&bytes(&[Lea(R15, at(Rbx, room))])));
+        assert!(has(&bytes(&[Lea(R15, at(Rax, room))])));
     }
 }

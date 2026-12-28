@@ -1,13 +1,26 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//bazel:logic.bzl", "logic_test")
+
+sh_test(
+    name = "edit_latency_test",
+    size = "small",
+    srcs = ["edit_latency_test.sh"],
+    data = [
+        "by_item.sh",
+        "edit_latency.py",
+        "test_edit_latency.py",
+    ],
+)
 
 filegroup(
     name = "core",
     srcs = ["//library/core"],
     output_group = "code",
     tags = ["manual"],
+    visibility = ["//tests/unproved:__subpackages__"],
 )
 
 [
@@ -70,7 +83,6 @@ logic_test(
     compiler = "//bazel:rattle",
     data = [":core"],
     program = "racing.sh",
-    tags = ["manual"],
 )
 
 logic_test(
@@ -90,7 +102,6 @@ logic_test(
     compiler = "//bazel:rattle",
     data = [":core"],
     program = "damaged.sh",
-    tags = ["manual"],
 )
 
 logic_test(
@@ -121,7 +132,6 @@ logic_test(
     compiler = "//bazel:rattle",
     data = [":core"],
     program = "dependency_order.sh",
-    tags = ["manual"],
 )
 
 logic_test(
@@ -130,7 +140,6 @@ logic_test(
     compiler = "//bazel:rattle",
     data = [":core"],
     program = "swapped.sh",
-    tags = ["manual"],
 )
 
 logic_test(
@@ -341,4 +350,20 @@ logic_test(
         "//library/core:core_files",
     ],
     program = "arm64_linker.sh",
+)
+
+logic_test(
+    name = "arm64_large_frame_test",
+    size = "small",
+    compiler = "//bazel:rattle",
+    data = ["//library/core:core_files"],
+    program = "arm64_large_frame.sh",
+)
+
+logic_test(
+    name = "arm64_shifts_test",
+    size = "small",
+    compiler = "//bazel:rattle",
+    data = ["//library/core:core_files"],
+    program = "arm64_shifts.sh",
 )

@@ -29,6 +29,36 @@ python3 -B rattle/bootstrap/macos/check_programs.py tests/language/...    # or s
 
 `rebuild_local.py` starts from the `rattle` and `libantt_facade.dylib` in `build/`, and needs `antt` (`cd antt && cargo build --release --locked`). `prepare_std.py` caches the compiled standard library crates in `build/arm64-library/`, keyed by the compiler and the library sources.
 
+## Intel Mac host check
+
+The Intel port builds x86-64 Mach-O programs with `--unproved`. It needs a native Intel Mac with AVX2 and macOS 15 or later. The [macOS 26 run](https://github.com/disturbing/Rattled/actions/runs/52153549167/job/161281655684) built two identical compilers and passed the native suite, including `loose_collections_interpreter_test`.
+
+The [baseline run](https://github.com/disturbing/Rattled/actions/runs/52122201818/job/161191261333) timed out on that interpreter test. To reproduce the passing build, use `--optimize-interpreter` in the self-host step below. Both stages use the compiler's checked-in profile for the interpreter at `-O3`. The build generates its dependencies from their bodies with zero optimization fuel so their hashes match what the linker expects. Without the flag, both stages use baseline code throughout. The cross-built seed is the same either way.
+
+Start in the repository root on x86-64 Linux or Apple silicon. Use a compiler and AnTT built from this revision. The first command cross-compiles the Intel seed and writes the Rust shims for its library.
+
+```sh
+builder=rattle/bootstrap/macos/build_rattle_intel.py
+python3 -B "$builder" cross --compiler rattle/build/rattle --antt rattle/build/cargo/release/antt seed
+```
+
+On Apple silicon, use the local paths of the two tools instead. Transfer `seed/rattle` and `seed/antt.shims` to a private `seed` directory in a fresh checkout of the same revision on the Intel Mac. Verify both files against the checksums from the build machine and restore the executable bit on `seed/rattle`. Run these commands from that checkout.
+
+```sh
+builder=rattle/bootstrap/macos/build_rattle_intel.py
+scratch=$(mktemp -d)
+export ANTT_CACHE_DIR="$scratch/antt" XDG_CACHE_HOME="$scratch/xdg"
+(cd antt && cargo build --release --locked)
+python3 -B "$builder" facade --shims seed/antt.shims seed
+python3 -B "$builder" self-host --compiler seed/rattle --dylib seed/libantt_facade.dylib \
+    --antt antt/target/release/antt --jobs 3 --optimize-interpreter out
+python3 -B "$builder" check --jobs 1 out
+```
+
+`check` compares both stages with `out/rattle`, checks the architecture of the compiler and its library, runs the ABI and runtime tests, and builds and runs hello with the default target. It runs `check_programs.py --target x86_64-macos` on `library/...` and `tests/programs/...` with a private cache. It requires a passing `loose_collections_interpreter_test` in `out/programs.json`. Checks run one at a time by default so the report can distinguish interpreter CPU time from elapsed time. The 300-second interpreter limit still applies. Discard the scratch directory afterwards.
+
+On Apple silicon with Rosetta, `RATTLE=/path/to/rattle LINK_MACOS=/path/to/link_macos rattle/tests/unproved/x86_64_macos/run.sh "$(mktemp -d)"` exercises only the program smoke tests. The native check refuses translated processes.
+
 ## Self-Hosted Fixed-Point Check
 
 Each stage compiles the next compiler binary natively on Apple Silicon. Stage 1 (`bootstrap`, 76 crates) and Stage 2 (first full 210-crate `rattle`, built by Stage 1's AnTT-compiled code) naturally have distinct hashes; the self-hosting fixed point is reached when `rattle` compiles itself twice (**Stage 3 == Stage 4**) and produces bit-for-bit identical Mach-O binaries:
@@ -173,8 +203,10 @@ python3 rattle/bootstrap/macos/build_rattle.py self-host build/stage1/bootstrap 
 `install.sh` installs an archive that [`package.py`](../release/package.py) made. It needs macOS 15 or later on Apple silicon, and only tools that macOS has: no Docker, Xcode, Git or Python. It checks each archive's SHA-256 before it unpacks it. `RATTLE_PROOFS=1` adds the recorded proofs of the library, for programs whose proofs use it.
 
 ```sh
-curl -fsSL https://github.com/disturbing/rattle/releases/latest/download/install.sh | sh
-R=~/.rattle/rattle-VERSION-arm64-macos
+curl -fsSLo install.sh https://github.com/disturbing/rattle/releases/download/toolchain-c2ea4fecc/install.sh
+sh install.sh
+export PATH="$HOME/.local/bin:$PATH"
+R=~/.rattle/rattle-c2ea4fecc-arm64-macos
 
 # Build with the compiled standard library
 rattle build --unproved --target arm64-macos --crate-name hello --output hello $(cat $R/lib/arm64-macos/std.crates) hello=hello.rt,core,std
@@ -204,7 +236,7 @@ python3 $P pack-proofs --system arm64-macos --proofs build/library-proofs --chec
 python3 $P finish dist
 ```
 
-`finish` writes `install.sh` and `SHA256SUMS` for all archives in the folder, so those of other systems go there first. For x86-64 Linux, start the workflow `release-linux` with the commit: it packs the compiler that passed every test there, makes the proofs and, if asked, the archive for processors without AVX2. `arm64-linux-release` does the same for ARM64 Linux. `test_install.py` tests the installer without a release, and `test_release.sh` a release on Linux.
+`finish` writes `install.sh` and `SHA256SUMS` for all archives in the folder, so put the other systems’ archives there first. For x86-64 Linux, start `release-linux` with the tested commit. It packs the compiler, makes the proofs and optionally builds an archive for processors without AVX2. [The ARM64 Linux workflow](../../../.github/workflows/arm64-linux-release.yml) checks all seven library crates, installs the compiler with their proofs and runs hello. It keeps both archives and their checksums as a workflow artifact. A maintainer still needs to publish a release. The verdict covers MIR only. `test_install.py` tests the installer without a release, and `test_release.sh` tests a release on Linux.
 
 ## Architecture Highlights
 

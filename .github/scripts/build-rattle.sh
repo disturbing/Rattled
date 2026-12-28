@@ -17,7 +17,10 @@
 
 set -euo pipefail
 
-url=https://github.com/disturbing/rattle/releases/download/toolchain-8c3fdec31/rattle-linux-x86_64.gz
+# Keep builds working on both sides of the repository rename.
+project=disturbing/Rattled
+if [[ ${GITHUB_REPOSITORY:-} == disturbing/rattle ]]; then project=disturbing/rattle; fi
+url=https://github.com/$project/releases/download/toolchain-8c3fdec31/rattle-linux-x86_64.gz
 archive_sha=98fb7e2d0660a87b41e20a80217280fb77890daf875fe6e3953145eba343e896
 compiler_sha=45fbe3b2300b4805bba5278e4d0151f908ee4dec3cc8eeff8ff275e65e191838
 

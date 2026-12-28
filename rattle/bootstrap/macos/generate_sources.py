@@ -9,6 +9,8 @@ Generates the three computed Rattle compiler crates without GNU coreutils or Bas
   3. build/compiler/cli/source-hash/src/lib.rt
 """
 
+from __future__ import annotations
+
 import hashlib
 import os
 import re
@@ -23,7 +25,7 @@ REPO_DIR = RATTLE_DIR.parent
 DEFAULT_ANTT = REPO_DIR / "antt" / "target" / "release" / "antt"
 
 
-def deps_of(crate: str) -> list[str]:
+def deps_of(crate: str, target: str | None = None) -> list[str]:
     """A crate in a folder `refused` stands for the one in the folder above, in the programs that get a verdict.
 
     The compiler that is built here gets none, so it has the crate itself, as in ../steps.sh.
@@ -36,16 +38,21 @@ def deps_of(crate: str) -> list[str]:
         m = re.match(r'^ *(?:deps = \[)?"//([^"]*)', line)
         if m:
             out.append(m.group(1).replace("/refused:", ":"))
+    # A TARGET.deps file lists crates used only by the source files for that target.
+    if target:
+        more = bazel.parent / f"{target}.deps"
+        if more.is_file():
+            out += more.read_text(encoding="utf-8").split()
     return out
 
 
-def all_crates(root: str) -> list[str]:
+def all_crates(root: str, target: str | None = None) -> list[str]:
     seen: set[str] = set()
     order: list[str] = []
 
     def visit(c: str) -> None:
         seen.add(c)
-        for d in deps_of(c):
+        for d in deps_of(c, target):
             if d not in seen:
                 visit(d)
         order.append(c)

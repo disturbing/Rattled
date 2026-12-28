@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Runs the repository's own tests with a compiler that runs on macOS, as Bazel does on Linux.
 
-    check_programs.py [--compiler FILE] [--jobs N] [--report FILE] [PACKAGE | PACKAGE:TEST | PACKAGE/...]...
+    check_programs.py [--compiler FILE] [--target TARGET] [--jobs N] [--report FILE] [PACKAGE | PACKAGE:TEST | PACKAGE/...]...
 
 It reads the BUILD.bazel files, so a new test is run here with no other change. Each program_test is built for
-arm64-macos at the levels that Bazel builds it at, run, and compared with its expected status and output. Its MIR is
-also interpreted, each errors_test is compiled, and each rattle_test runs every #[test] function in a process of its own.
+arm64-macos at the levels that Bazel builds it at, or for `--target x86_64-macos` with a compiler for that, run, and
+compared with its expected status and output. Its MIR is also interpreted, each errors_test is compiled, and each
+rattle_test runs every #[test] function in a process of its own.
 
 What a program's verdict checks is not run here: every program is built with --unproved. A test that can't run on macOS
 is in exceptions.json with the reason. One that is there and passes is an error, so the list can't go stale.
@@ -34,6 +35,7 @@ REPO = RATTLE.parent
 DEFAULT_PACKAGES = ["compiler/...", "examples/...", "library/...", "tests/...", "tools/..."]
 SECONDS = 60
 BUILD_SECONDS = 600
+INTERPRETER_SECONDS = 300
 # One step may not take more than this, since macOS enforces no such limit for us.
 MEGABYTES = 12000
 
@@ -253,10 +255,14 @@ class Built:
 
 
 class Builder:
-    def __init__(self, compiler, cache, threads, seconds=BUILD_SECONDS):
+    def __init__(self, compiler, cache, threads, seconds=BUILD_SECONDS, target="arm64-macos", serial=False):
+        self.target = target
+        self.serial = serial
         self.compiler, self.cache, self.threads, self.seconds = compiler, cache, threads, seconds
         self.graph = Graph()
-        self.identity = hashlib.sha256(compiler.read_bytes()).hexdigest()
+        identity = hashlib.sha256(compiler.read_bytes())
+        identity.update(target.encode())
+        self.identity = identity.hexdigest()
         self.lock, self.done = threading.Lock(), {}
 
     def once(self, key, make):
@@ -341,8 +347,24 @@ class Builder:
         self.source_step(built, "interface", ".rti")
         # `build` can't list the tests of a crate's dependencies, so it is given the harness as these steps leave it.
         if not crate.is_binary or is_tested or lists_tests:
-            self.source_step(built, "bodies", ".rtb")
+            if self.target == "x86_64-macos":
+                self.objects(built)
+            else:
+                self.source_step(built, "bodies", ".rtb")
         return built
+
+    def objects(self, built):
+        """`build` for x86-64 links the .rts beside a crate's interface, or with `--baseline` the .rto."""
+        bodies = self.source_step(built, "bodies", ".rtb", ["--export-output", f"{built.stem}.rtg"])
+        self.source_step(built, "object", ".rto", ["--baseline"])
+        output = Path(f"{built.stem}.rts")
+
+        def make():
+            if not output.exists():
+                self.step(["object", "--crate-name", built.crate.name, "--threads", self.threads, bodies,
+                           *(f"{it.stem}.rtg" for it in built.all if it is not built)], output)
+
+        self.once((str(built.stem), "rts"), make)
 
     def source_step(self, built, step, extension, options=()):
         output = Path(f"{built.stem}{extension}")
@@ -351,10 +373,10 @@ class Builder:
             if output.exists():
                 return
             library = [built.crate.name] if is_library(built.crate) else []
-            words = [step, "--target", "arm64-macos", "--crate-name", built.crate.name, "--threads", self.threads, *crate_words(built.crate, library, built.is_tested), *options]
+            words = [step, "--target", self.target, "--crate-name", built.crate.name, "--threads", self.threads, *crate_words(built.crate, library, built.is_tested), *options]
             for dep in built.direct:
                 words += ["--interface", f"{dep.stem}.rti"]
-                if step in ("interface", "bodies", "test-list") or built.crate.attributes.get("const_eval"):
+                if step in ("interface", "bodies", "object", "test-list") or built.crate.attributes.get("const_eval"):
                     words += ["--codegen-interface", f"{dep.stem}.rtc"]
             if step == "interface":
                 words += ["--codegen-output", f"{built.stem}.rtc"]
@@ -373,7 +395,7 @@ class Builder:
                 return
             given = built.crate.attributes
             library = [it.crate.name for it in built.all if is_library(it.crate)]
-            words = ["build", "--unproved", "--target", "arm64-macos", *level, "--crate-name", built.crate.name,
+            words = ["build", "--unproved", "--target", self.target, *level, "--crate-name", built.crate.name,
                      "--threads", self.threads, *crate_words(built.crate, library, built.is_tested)]
             for option in ("foreign_stack", "stack_size", "table_space"):
                 if given.get(option):
@@ -444,11 +466,21 @@ wait $!"""
 def check_interpreter(builder, built, test, scratch):
     given = test.attributes
     files = [builder.source_step(it, "mir", ".rtm") for it in built.all]
+    # The OS totals all children. Only a serial run can attribute CPU use to this interpreter alone.
+    before = os.times() if builder.serial else None
+
+    def cpu_time():
+        if before is None:
+            return ""
+        after = os.times()
+        used = after.children_user + after.children_system - before.children_user - before.children_system
+        return f" ({used:.2f}s CPU)"
+
     try:
         run = run_limited([str(builder.compiler), "interpret", "--crate-name", built.crate.name, "--output", str(scratch / "outcome"),
-                           *map(str, files)], 300, cwd=RATTLE)
+                           *map(str, files)], INTERPRETER_SECONDS, cwd=RATTLE)
     except subprocess.TimeoutExpired:
-        raise Failure("the interpreter ran for 300 seconds")
+        raise Failure(f"the interpreter ran for {INTERPRETER_SECONDS} seconds{cpu_time()}")
     if run.returncode:
         raise Failure(f"the interpreter ended with {run.returncode}: {shown(run.stderr)}")
     outcome, status = (scratch / "outcome").read_text().partition("\n")[0], given.get("status", 0)
@@ -457,6 +489,7 @@ def check_interpreter(builder, built, test, scratch):
     expected = path_of(absolute(given["output"], built.crate.package)).read_bytes() if given.get("output") else b""
     if run.stdout != expected:
         raise Failure(f"interpreted, it wrote {shown(run.stdout, 600)!r}, not {shown(expected, 600)!r}")
+    return outcome + cpu_time()
 
 
 def check_errors(builder, test):
@@ -465,6 +498,8 @@ def check_errors(builder, test):
     source, const_eval = path_of(absolute(given["src"], package)), given.get("const_eval", True)
     deps = [builder.crate(absolute(it, package)) for it in given.get("deps", [])]
     words = [*(["object", "--baseline"] if const_eval else ["interface"]), "--crate-name", "app", "--output", "/dev/null"]
+    if builder.target == "x86_64-macos":
+        words += ["--target", builder.target]
     words += [] if deps else ["--library-crates", "app"]
     for dep in deps:
         words += ["--interface", f"{dep.stem}.rti"]
@@ -571,6 +606,7 @@ def reason_against(name):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--compiler", type=Path, default=REPO / "build/rattle")
+    parser.add_argument("--target", choices=("arm64-macos", "x86_64-macos"), default="arm64-macos")
     parser.add_argument("--cache", type=Path, default=REPO / "build/programs")
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--threads", type=int, default=1, help="for each step of the compiler")
@@ -582,7 +618,7 @@ def main():
     parser.add_argument("tests", nargs="*", default=DEFAULT_PACKAGES)
     args = parser.parse_args()
 
-    builder = Builder(args.compiler.resolve(), args.cache.resolve(), args.threads, args.seconds)
+    builder = Builder(args.compiler.resolve(), args.cache.resolve(), args.threads, args.seconds, args.target, args.jobs == 1)
     tests = []
     for pattern in args.tests:
         package, _, name = pattern.removeprefix("//").partition(":")

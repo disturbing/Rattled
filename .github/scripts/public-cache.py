@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Copies what a full run on main took from the shared Bazel cache or put there into the public one, for anyone to use.
+"""Copies what a run of full.yml on main took from the shared Bazel cache or put there into the public one, for anyone.
 
-public-cache.py find REPOSITORY         prints the number and the commit of the newest full run on main that was good and
-                                        tested something, as step outputs
+public-cache.py find REPOSITORY         prints the numbers of the newest good runs on main as step outputs: `full` tested
+                                        everything, and `light` what had landed. Either may be empty. `newest` says
+                                        which of the two is newer, and `commit` is that one's
 public-cache.py actions LOG.. FILE      writes the names of the actions in Bazel's compact execution logs into FILE
 public-cache.py publish FILE HOST COMMIT
                                         sends those actions' results, and all of their outputs, that the public cache
-                                        lacks. Then its `bazelrc` says how to use them: HOST is the file that run-full.sh
-                                        wrote, with what CI's machine is called in each result's name
+                                        lacks. Then its `bazelrc` says how to use them: HOST is the file that the run
+                                        kept, with what CI's machine is called in each result's name
 
 The public cache is a Worker of Battleship's (packages/public-bazel-cache there), and Bazel reads it like the shared
 one. It takes writes only from public-cache.yml on main, which GitHub's token for the job proves. So there is no password.
@@ -33,6 +34,7 @@ import urllib.parse
 import urllib.request
 import zlib
 from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 from pathlib import Path
 
 HASH = re.compile(r"[0-9a-f]{64}")
@@ -46,7 +48,7 @@ CHUNK = 1 << 20
 TRIES = 5
 # Cloudflare turns away what calls itself Python-urllib.
 AGENT = "rattle-public-cache"
-ARTIFACT = "failures-full"
+ARTIFACTS = {"full": "failures-full", "light": "failures-light"}
 EMPTY = hashlib.sha256().hexdigest()
 
 
@@ -244,8 +246,8 @@ class Copy:
         )
 
 
-def newest(runs, repository, artifacts):
-    """The newest good run that tested something. `artifacts` gives a run's artifacts.
+def newest(runs, repository, artifacts, name):
+    """The newest good run with the artifact of this name, or None. `artifacts` gives a run's, which GitHub keeps for a week.
 
     An hour without a new commit has a run too, which is good and has none. And a pull request can bring a workflow of
     any name, so its runs don't count."""
@@ -253,10 +255,10 @@ def newest(runs, repository, artifacts):
         if (
             run["conclusion"] == "success" and run["head_branch"] == "main"
             and run["head_repository"]["full_name"] == repository and run["event"] in ("push", "schedule", "workflow_dispatch")
-            and any(it["name"] == ARTIFACT and not it["expired"] for it in artifacts(run["id"]))
+            and any(it["name"] == name and not it["expired"] for it in artifacts(run["id"]))
         ):
             return run
-    raise SystemExit(f"none of the last good full runs on main still has the artifact {ARTIFACT}")
+    return None
 
 
 def options(public, host, commit):
@@ -285,8 +287,13 @@ def main(command, *arguments):
             return json.loads(found)
 
         runs = get("workflows/full.yml/runs?branch=main&status=success&per_page=100")["workflow_runs"]
-        run = newest(runs, arguments[0], lambda number_: get(f"runs/{number_}/artifacts")["artifacts"])
-        print(f"run={run['id']}\ncommit={run['head_sha']}")
+        artifacts = cache(lambda number_: get(f"runs/{number_}/artifacts")["artifacts"])
+        found = {kind: newest(runs, arguments[0], artifacts, name) for kind, name in ARTIFACTS.items()}
+        for kind, run in found.items():
+            print(f"{kind}={run['id'] if run else ''}")
+        last = max((it for it in found if found[it]), key=lambda it: found[it]["id"], default=None)
+        # Without a landing or a release for a week, there is nothing to send: what the last ones had is there.
+        print(f"newest={last or ''}\ncommit={found[last]['head_sha'] if last else ''}")
     elif command == "actions" and len(arguments) >= 2:
         *logs, out = arguments
         found = set()

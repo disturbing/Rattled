@@ -344,6 +344,23 @@ pub fn sbfm64(rd: u32, rn: u32, immr: u32, imms: u32) -> u32 {
     0x9340_0000 | ((immr & 63) << 16) | ((imms & 63) << 10) | rd_rn(rd, rn)
 }
 
+pub fn ubfm32(rd: u32, rn: u32, immr: u32, imms: u32) -> u32 {
+    0x5300_0000 | ((immr & 31) << 16) | ((imms & 31) << 10) | rd_rn(rd, rn)
+}
+
+pub fn sbfm32(rd: u32, rn: u32, immr: u32, imms: u32) -> u32 {
+    0x1300_0000 | ((immr & 31) << 16) | ((imms & 31) << 10) | rd_rn(rd, rn)
+}
+
+/// The 64 bits from bit `lsb` up of `rn:rm`. With `rn` = `rm`, it rotates right by `lsb`.
+pub fn extr64(rd: u32, rn: u32, rm: u32, lsb: u32) -> u32 {
+    0x93C0_0000 | ((lsb & 63) << 10) | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn extr32(rd: u32, rn: u32, rm: u32, lsb: u32) -> u32 {
+    0x1380_0000 | ((lsb & 31) << 10) | rd_rn_rm(rd, rn, rm)
+}
+
 pub fn uxt(w: Width, rd: u32, rn: u32) -> u32 {
     match w {
         Width::B8 => ubfm64(rd, rn, 0, 7),
