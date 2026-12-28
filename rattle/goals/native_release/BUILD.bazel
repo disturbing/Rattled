@@ -7,7 +7,6 @@ load("//tests:defs.bzl", "theorem_test")
 rattle_library(
     name = "native_release_goal",
     unproved = [
-        "apple",
         "intel_archive",
         "intel_host",
     ],
