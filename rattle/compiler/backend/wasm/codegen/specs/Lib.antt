@@ -2,6 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 pub mod Allows
+pub mod Checking
 pub mod Emitted
 pub mod Holes
 pub mod Closing

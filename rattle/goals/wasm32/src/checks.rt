@@ -21,5 +21,5 @@ pub fn check_function(function: &PackedFunction) -> Option<PackedFunction>
             (λ it. (it.entry ≡ Entry.Start) × (function_of it ≡ check_function (function_of function.now)))
     }
 {
-    todo!("checks")
+    wasm32::check_function(function)
 }
