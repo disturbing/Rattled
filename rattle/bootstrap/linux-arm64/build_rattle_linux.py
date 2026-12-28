@@ -4,7 +4,7 @@
 """One-command native ARM64 Linux (`aarch64-linux`) bootstrap and self-host driver for Rattle.
 
 Builds `libantt_facade.so` (via Cargo, offline-capable with `antt/Cargo.lock`) and compiles
-all 210 Rattle compiler crates in topological waves into a dynamic-PIE `aarch64-linux`
+the Rattle compiler crates in topological waves into a dynamic-PIE `aarch64-linux`
 `rattle` binary (`$ORIGIN/libantt_facade.so`, ARMv8.0-A zero-LSE, `NT_GNU_BUILD_ID`).
 
 With `--static`, `rattle` is one file that has AnTT and musl in it, and needs no library of the
@@ -206,7 +206,7 @@ def compile_stage(
     is_static: bool = False,
     is_joined: bool = True,
 ) -> tuple[Path, Path | None, Path]:
-    """Compile all 210 crates, generate `antt.shims`, ensure `libantt_facade.so`, and link `rattle`.
+    """Build the compiler crates, generate `antt.shims`, and link `rattle` with the AnTT facade.
 
     A static `rattle` has the facade in it, so there is no `libantt_facade.so`. Unless it `is_joined`, this gives
     `rattle.dynamic`, the program that would go into it.
@@ -461,7 +461,7 @@ def main() -> None:
     print(f"[fixed-point] stage2 shims : {s2}", flush=True)
     if h1 != h2 or s1 != s2:
         raise RuntimeError("ARM64 Linux self-host fixed-point mismatch between stage1 and stage2!")
-    print("[PASS] 210-crate ARM64 Linux Stage 1 == Stage 2 byte-for-byte fixed point!", flush=True)
+    print(f"[PASS] ARM64 Linux stages 1 and 2 match byte for byte on {own1.name} and {shims1.name}", flush=True)
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     final_bin = args.out_dir / "rattle"
