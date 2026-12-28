@@ -1,0 +1,18 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A function's code: frames, calls, control flow, atomics and system calls. Steps 5 and 7 of `PROOF.md`.
+//!
+//! Goes into `mini/{frames,calls}.rt`, `calls.rt`, `bodies.rt` and `bodies/functions.rt` of `compiler/backend/wasm/codegen`.
+//! Uses `commands`, by its contracts alone.
+//!
+//! `function_code` gives what `function_code` in `WasmBackend.Bodies` gives, for the `Choice` that it reports: the homes
+//! that it keeps in locals, or a stub. Nothing has to be proved of how `bodies/choices.rt` and `bodies/uses.rt` pick
+//! those, as the theorem holds for each choice. A sum in a frame that stops at 2^64 - 1 is far above 2^30, where both
+//! backends refuse the frame.
+//!
+//! If its proof takes more than 10 minutes, propose a split of the crate first.
+#[total]
+pub fn tested() {
+    todo!("//compiler/backend/wasm/codegen:wasm32_test")
+}

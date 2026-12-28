@@ -1,0 +1,25 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Builds the value of a panic only in the branch that reads it. Goes into `sinking.rt` of `compiler/backend/wasm/codegen`. Uses no
+//! other part. Step 9 of `PROOF.md`.
+
+ghost { from Rattle.mir.specs.Items use function_of };
+ghost { from Rattle.mir.types use item-Entry as Entry };
+ghost { from Rattle.wasm_theory.specs.Backend.Sinking use sink_function };
+ghost { from RattleLemmas.Options use MatchOption };
+
+use mir::PackedFunction;
+
+/// `None` if the function stays as it is. A coroutine comes here only as `resumed` gives it.
+#[total]
+pub fn sink_function(function: &PackedFunction) -> Option<PackedFunction>
+    ensures {
+        function.now.entry ≡ Entry.Start
+        → MatchOption result
+            (sink_function (function_of function.now) ≡ function_of function.now)
+            (λ it. (it.entry ≡ Entry.Start) × (function_of it ≡ sink_function (function_of function.now)))
+    }
+{
+    todo!("sinking")
+}

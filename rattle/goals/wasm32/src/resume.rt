@@ -1,0 +1,23 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A coroutine as the ordinary function that it means. Goes into `resume.rt` of `compiler/backend/wasm/codegen`. Uses no
+//! other part. Step 9 of `PROOF.md`.
+
+ghost { from Rattle.mir.specs.Items use function_of };
+ghost { from Rattle.mir.types use item-Entry as Entry };
+ghost { from RattleLemmas.Options use MatchOption };
+
+use mir::PackedFunction;
+
+/// `None` if it is no coroutine.
+#[total]
+pub fn resumed(function: &PackedFunction) -> Option<PackedFunction>
+    ensures {
+        MatchOption result
+          (function.now.entry ≡ Entry.Start)
+          (λ it. (it.entry ≡ Entry.Start) × (function_of it ≡ function_of function.now))
+    }
+{
+    todo!("resume")
+}

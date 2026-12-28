@@ -1,0 +1,48 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! `rattle verdict --target wasm32` writes a program's WebAssembly module, without `--unproved`, only with a proof that
+//! with any host that keeps `HostContract`, each run of the module keeps the claim that was proved of the program, or runs
+//! out of fuel.
+//!
+//! "The claim" is what by77er's `module_meets_claim` says of it, and no more. That a run ends isn't promised. A function may
+//! overflow the stack as it starts, and one without code always does. So a build still refuses a program that reaches such
+//! a function, and only tests cover that refusal.
+//!
+//! The way there is in `compiler/backend/wasm/PROOF.md`: `codegen` gives the bytes that by77er's AnTT backend gives, for
+//! some layout, and by77er's theorem is about that backend. Its steps 1 to 3 and 6 are proved. Each part here is one of
+//! the others.
+//!
+//! **Not in this goal**
+//!
+//! - `--wasm-library`: by77er's theorem is about programs. A module for a host's calls still needs `--unproved`.
+//! - Builds that reuse what earlier ones made (`compile_again`, `--serve`, `--watch`). A verdict compiles afresh.
+//! - Threads, and other hosts than the one that `HostContract` describes.
+//!
+//! **Open, and for a person to decide**
+//!
+//! `layout` gives up on a type of more than 65,536 parts, or one whose `repr`, parameters or items it can't make out. The
+//! AnTT backend goes on there. Where `codegen` then takes 0 for a size (`size_or_zero`), or tries another way, its bytes
+//! may differ, and `file` would be false. If a function whose types `layout` gave up on is refused as a whole, it is a
+//! stub, which `file` allows. That changes what compiles, in theory: in our 42 test builds and 8 library modules `layout`
+//! never gave up. `commands`, `bodies`, `data` and `file` need the answer. Until then they can say "the same, or `layout`
+//! gave up", and `file` can't be finished.
+//!
+//! **Tested parts**
+//!
+//! `commands`, `bodies` and `data` are proofs inside of `codegen`, about functions and types that it keeps to itself. So
+//! no contract here can name them, and this goal can't prove that they say what they should. What each has to say is in its
+//! text, and its test is the theorem of `codegen`. `file` is what they are for, and its contract is checked here.
+
+#![targets("x86_64-linux")]
+
+pub mod bodies;
+pub mod checks;
+pub mod claim;
+pub mod commands;
+pub mod data;
+pub mod file;
+pub mod input;
+pub mod resume;
+pub mod sinking;
+pub mod verdict;

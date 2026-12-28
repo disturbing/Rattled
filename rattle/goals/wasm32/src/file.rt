@@ -1,0 +1,28 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The whole module. Goes into `survey.rt`, `program.rt` and `lib.rt` of `compiler/backend/wasm/codegen`. Uses every other
+//! part but `input`, `claim` and `verdict`. The second half of step 8 of `PROOF.md`, and the first of step 10.
+//!
+//! The finished function is `compile` in `codegen`, with its error dropped.
+//!
+//! **Not true of today's code yet:** `compile` takes a source with two statics of one id, or with a static of the crates that
+//! has the id of one of the loader's (2000 to 2002). It uses only one of them, and then no `AreIndices` holds. This part has
+//! to refuse both. Two items with one id never get there from a build, as `pruning::prune` refuses them first.
+//!
+//! The contract would also hold of a function that always gives `None`. That programs do compile is tested, by the
+//! comparison with the AnTT backend's bytes and by `tests/unproved/wasm32.sh`.
+
+ghost { from Rattle.wasm32_goal.specs.Module use IsModuleOf };
+ghost { from RattleLemmas.Options use IfSome };
+
+use pool::Pool;
+use wasm32::{Rewrites, Source};
+
+/// `None` for every program that `codegen` refuses, for whatever reason: see `IsModuleOf` for what a file is.
+#[total]
+pub fn compile(source: &Source<'_>, rewrites: Rewrites, pool: &Pool) -> Option<Vec<u8>>
+    ensures { IfSome result (IsModuleOf source.now rewrites) }
+{
+    todo!("file")
+}

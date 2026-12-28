@@ -1,0 +1,21 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The commands for simple statements: assignments, stores, places, constants, tags and tables. Step 4 of `PROOF.md`.
+//!
+//! Goes into `mini/{program,operands,objects,scalars,simple}.rt` of `compiler/backend/wasm/codegen`. Uses no other part.
+//!
+//! Each function gives what the function of the same name in `RattleMini.{Operands,Objects,Simple}` and
+//! `RattleMini.Statements.{Scalars,Floats,Vectors}` gives, or `None` where that gives `none`. For `simple`, which is for:
+//! for any meaning `m` of the types' handles and any context that agrees with the environment, `Some(it)` means
+//! `simple context plan places statement ≡ some (command_of m it)`. Each command names only items that the function has
+//! noted (`CommandNoted`), and each `Spread` in it fits (`SpreadsFit`), as `command_code`'s contract asks.
+//!
+//! What `None` means where `layout` gives up is open: see `lib.rt`.
+//!
+//! **Work on it has begun,** by the author of the steps before it: a flag for when `layout` gives up, and the first
+//! specs. The branch is `work/wasm32-mini-proof`. Nothing on it is checked yet.
+#[total]
+pub fn tested() {
+    todo!("//compiler/backend/wasm/codegen:wasm32_test")
+}
