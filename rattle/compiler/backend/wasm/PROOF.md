@@ -61,7 +61,7 @@ AnTT function gives, or `None` where that gives `none`.
 - [ ] 7. `bodies.rt`, `bodies/functions.rt`: the same function, for the homes that `Choice` says, or a stub where it says none.
       `bodies/uses.rt` and `bodies/choices.rt` pick the homes, and need nothing but step 0.
 - [ ] 8. `mini/data.rt`, `loading.rt`, `table.rt`, `survey.rt`, `program.rt`: the same data and the same module.
-- [ ] 9. `resume.rt`, `sinking.rt`, `checks.rt`: the same MIR.
+- [ ] 9. `resume.rt`, `sinking.rt`, `checks.rt`: the same MIR. `resume.rt` and `checks.rt` are proved.
 - [ ] 10. `lib.rt`: the theorem above. Its second half is done: `goals/wasm32/specs/Claim.antt` proves that the claim
       follows from it. What that leaves to trust is under "What the claim says of a file".
 - [ ] 11. `input` and `build/wasm.rt`: that what is pruned and optimized before stands for the program (`ArePassed`).
@@ -262,9 +262,9 @@ needn't give the same.
   - otherwise: `simple_command` (a step of `command`); `word` (`word_uses`); `range` (`range_uses`); `side` (`side_uses`); `command` (`command_uses`); `half` (`half_uses`); `home` (`home_uses`); `is_apart` (`apart` in `number_apart`)
 - [ ] **`calls.rt`**
   - as in `WasmBackend.Bodies`: `call_number`
-- [ ] **`checks.rt`**
-  - as in `WasmBackend.Checks`: `kill`, `keep`, `compare_of`, `by_order`, `is_bounded`, `decide_on`, `less_if`, `learned_on`, `inside`, `known`, `written`, `assigned`, `check_body`, `check_function`
-  - otherwise: `check_to_nested` (`check_body` up to a statement with others in it); `next_arm` (`check_statement` of a `Switch`); `resume_after` (the rest of `check_body`); `unreached` (`check_body` with nothing known); `locals` (what `ignores` looks at); `learn` (`◌∷◌`, without a copy); `changed_in` (`frees`, for all facts at once); `is_plain` (`plain`); `with_body` (`checked_with`, `sunk_with`)
+- [x] **`checks.rt`**
+  - as in `WasmBackend.Checks`: `ignores`, `kill`, `keep`, `compare_of`, `by_order`, `is_bounded`, `decide_on`, `less_if`, `learned_on`, `inside`, `known`, `written`, `assigned`, `check_body`, `check_function`
+  - otherwise: `check_to_nested` (`check_body` up to a statement with others in it); `next_arm` (`check_statement` of a `Switch`); `resume_after` (the rest of `check_body`); `unreached` (`check_body` with nothing known); `is_in` (whether a set has a local); `is_clear_of` (`ignores`, for a set of locals); `has` (`any` of the test for one fact); `is_word` (a case of `decide_on`); `learn` (`◌∷◌`, without a copy); `changed_in` (`frees`, for all facts at once); `is_plain` (`plain`); `with_body` (`checked_with`, `sunk_with`)
 - [x] **`encoder.rt`**
   - as in `Wasm.Encoder`: `ty_code`, `tys`, `function_type`, `unary_code`, `binary_code`, `compare_code`, `base`, `load_code`, `store_code`, `float_unary_code`, `float_binary_code`, `float_compare_code`, `float_base`, `conversion`, `constant`, `type_index`, `runs_of`, `block_type`, `code`, `instr`, `vector`, `section`
   - otherwise: `by_sign` (`is_signed`, added); `add` (`distinct` and `is_among`, a type at a time); `with_number` (cases of `instr`); `of` (`function_body`, before its numbers are known); `type_number` (`code_names`, for one function); `hole` (`instr`, for a number that isn't known yet); `place_of` (the number that `instr` has); `close` (the rest of `function_body`); `closed` (`function_body`, for some functions); `decimal` (a number's digits, in the export section); `name` (as in the import and export sections); `data_entry` (the data section in `encoded_as`); `encoded_as_importing` (`encoded_as true`); `first_section` (the first section of `encoded_as`); `code_and_data` (the last two sections of `encoded_as`); `own_calls` (none: only a library module uses it); `calls_by_table` (none: only a library module uses it); `encoded_library` (none: only a library module uses it)
@@ -347,8 +347,9 @@ needn't give the same.
 - [ ] **`program.rt`**
   - as in `WasmBackend.Program`: `datum_of`, `laid`, `data_bytes`, `main_is_first`, `pieces_of` (whose steps are those of before), `module_of`, `entry`
   - otherwise: `text` (a message); `fmt` (a message); `describe` (a message); `size_of` (`total`); `set_place` (how `numbered` and `laid` add places); `place_of` (`find`); `mode_of` (the stack's end is a constant there)
-- [ ] **`resume.rt`**
-  - otherwise: `from_label` (as in `RattleDenotation.Coroutine`); `what_is_left` (the end of `inside` and `inside_arms` there); `resumed` (as there, with `entries` and `or_abort`)
+- [x] **`resume.rt`**
+  - otherwise: `from_label` (`or_abort` of `from_label` in `RattleDenotation.Coroutine`); `abort` (`or_abort none` there); `entries` (as there, without the last arm); `resumed` (as there); `seek` (the search in `from_label`, with a stack); `enter` (its step in `inside`); `enter_arms` (its step in `inside_arms`); `what_is_left` (what `from_label` gives); `held` (the end of `inside` there); `push_all` (`append` there)
+  - proved: all of it, and that it ends
 - [x] **`selecting.rt`**
   - as in `WasmBackend.Selecting`: `local_type`, `value_in`, `is_divisor`, `never_traps`, `effect`, `effects`, `all_set`, `select_code`, `branch_code`
   - otherwise: `is_worth_it` (`cost`, up to `most_cost`); `type_of` (`Wasm.Step.ty_of`); `on_one` (cases of `effect`); `on_two` (cases of `effect`)

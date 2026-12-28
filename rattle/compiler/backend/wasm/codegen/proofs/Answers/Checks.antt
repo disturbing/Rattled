@@ -1,0 +1,598 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `checks.rt` gives what the AnTT backend's `Checks` gives.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Checks {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim use grind_qf, omega
+from Prim.Native.Nat use ℕ, ◌+◌
+use Rattle.goal_lemmas.specs.Bridge {𝓁} as bridge
+from Rattle.mir.contracts {𝓁} use ty-Ty-impl-PartialEq-members as Ty-eq
+from Rattle.mir.specs.Bodies use append, body_of, statement_of
+from Rattle.mir.specs.Items use written_function_of
+from Rattle.mir.specs.Lemmas.Walks use size_in_body, size_in_statement
+from Rattle.mir.specs.Meaning use operand_of, ty_of
+from Rattle.mir.specs.Walks use in_statement
+from Rattle.mir.types use ty-Ty as Written
+from Rattle.wasm32.contracts {𝓁} use checks-Fact-impl-PartialEq-members as Fact-eq
+from Rattle.wasm32.crate.closures {𝓁} use
+    checks-kill-closure-1-FnMut-call_mut-post as kills, checks-keep-closure-1-FnMut-call_mut-post as keeps
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.crate.proofs.Checking use
+    any_join, any_last, append_skip, arms_last, arms_push, bodies_assoc, checked_both, checked_self, clear_more,
+    clear_none, entered, enters_arm, enters_block, enters_first, enters_last, enters_loop, enters_storage,
+    enters_switch, enters_taken, finds, frees_entered, frees_in_body, got, is_found, is_refused, is_written, is_yes,
+    known_adds, none_yet, one_more, only_alike, only_none, plain_entered, plain_in_body, popped_from, pushed,
+    pushed_work, retains_only, same_around, stayed, steps, went
+from Rattle.wasm32.specs.Checking use
+    Checked, among, around_it, both, clear, fact_of, facts_of, frees_each, frees_head, frees_left, is_it, is_usize,
+    outcome, plain_left, then, work_in
+from Rattle.wasm32.specs.Reversed use reversed
+from Rattle.wasm32.types use checks-Fact as Fact
+use Rattle.wasm_theory.specs.Backend.Checks as B
+from RattleLanguage.Syntax use Statement, skip, ◌⨾◌
+from native.Bool use eqb
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], append-nil, append_assoc, map, map-append, ◌∷◌, ◌++◌
+from std.Logic use inl, inr
+from std.Option use Option, map as option_map, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev Tagged : Type 0
+Tagged = List (Statement × Unit {0})
+
+-- ---- Facts
+
+is_equal : (it x : Fact) → Fact-eq.eq x it ≡ is_it it (fact_of x)
+is_equal (Fact.Small z) (Fact.Small z') = grind_qf
+is_equal (Fact.Small _) (Fact.Ordered _ _) = refl
+is_equal (Fact.Small _) (Fact.Positive _) = refl
+is_equal (Fact.Small _) (Fact.Holds _ _) = refl
+is_equal (Fact.Small _) (Fact.GivenOrdered _ _ _ _) = refl
+is_equal (Fact.Small _) (Fact.GivenPositive _ _ _) = refl
+is_equal (Fact.Ordered _ _) (Fact.Small _) = refl
+is_equal (Fact.Ordered a b) (Fact.Ordered a' b') = grind_qf
+is_equal (Fact.Ordered _ _) (Fact.Positive _) = refl
+is_equal (Fact.Ordered _ _) (Fact.Holds _ _) = refl
+is_equal (Fact.Ordered _ _) (Fact.GivenOrdered _ _ _ _) = refl
+is_equal (Fact.Ordered _ _) (Fact.GivenPositive _ _ _) = refl
+is_equal (Fact.Positive _) (Fact.Small _) = refl
+is_equal (Fact.Positive _) (Fact.Ordered _ _) = refl
+is_equal (Fact.Positive z) (Fact.Positive z') = grind_qf
+is_equal (Fact.Positive _) (Fact.Holds _ _) = refl
+is_equal (Fact.Positive _) (Fact.GivenOrdered _ _ _ _) = refl
+is_equal (Fact.Positive _) (Fact.GivenPositive _ _ _) = refl
+is_equal (Fact.Holds _ _) (Fact.Small _) = refl
+is_equal (Fact.Holds _ _) (Fact.Ordered _ _) = refl
+is_equal (Fact.Holds _ _) (Fact.Positive _) = refl
+is_equal (Fact.Holds c v) (Fact.Holds c' v') = grind_qf
+is_equal (Fact.Holds _ _) (Fact.GivenOrdered _ _ _ _) = refl
+is_equal (Fact.Holds _ _) (Fact.GivenPositive _ _ _) = refl
+is_equal (Fact.GivenOrdered _ _ _ _) (Fact.Small _) = refl
+is_equal (Fact.GivenOrdered _ _ _ _) (Fact.Ordered _ _) = refl
+is_equal (Fact.GivenOrdered _ _ _ _) (Fact.Positive _) = refl
+is_equal (Fact.GivenOrdered _ _ _ _) (Fact.Holds _ _) = refl
+is_equal (Fact.GivenOrdered c v a b) (Fact.GivenOrdered c' v' a' b') = grind_qf
+is_equal (Fact.GivenOrdered _ _ _ _) (Fact.GivenPositive _ _ _) = grind_qf
+is_equal (Fact.GivenPositive _ _ _) (Fact.Small _) = refl
+is_equal (Fact.GivenPositive _ _ _) (Fact.Ordered _ _) = refl
+is_equal (Fact.GivenPositive _ _ _) (Fact.Positive _) = refl
+is_equal (Fact.GivenPositive _ _ _) (Fact.Holds _ _) = refl
+is_equal (Fact.GivenPositive _ _ _) (Fact.GivenOrdered _ _ _ _) = grind_qf
+is_equal (Fact.GivenPositive c v z) (Fact.GivenPositive c' v' z') = grind_qf
+
+if_both : (a b : Bool) → (a ≡ true → b ≡ true) → (b ≡ true → a ≡ true) → a ≡ b
+if_both true b to _ = sym (to refl)
+if_both false true _ from = from refl
+if_both false false _ _ = refl
+
+pub checks-has-returns : goal.checks-has-returns-goal
+checks-has-returns known =
+    let it = known.args.it in
+    let facts = known.args.facts.now in
+    let same : (x : Fact) → Fact-eq.eq x it ≡ is_it it (fact_of x) = is_equal it in
+    let elements = known.deref.ensures.value in
+    let said = rw elements at known.contains.ensures.value in
+    if_both _ _
+      (λ yes. let (i, x, at, is) = said.0 yes in finds (λ x. Fact-eq.eq x it) (is_it it) same facts i x at is)
+      (λ yes. said.1 (is_found (λ x. Fact-eq.eq x it) (is_it it) same facts yes))
+
+pub checks-learn-returns : goal.checks-learn-returns-goal
+checks-learn-returns known = elim known.if-not-has.branch [
+  | inl way ↦ λ p.
+      ap (λ it. B.any p (facts_of it)) way.push.ensures.value ∙ any_last p _ known.args.it
+  | inr way ↦ λ p.
+      ap (λ it. B.any p (facts_of it)) way.end-facts
+      ∙ known_adds known.args.it p _ (sym known.has.ensures.value ∙ way.if-not-has.is)
+]
+
+pub checks-kill-returns : goal.checks-kill-returns-goal
+checks-kill-returns known =
+    retains_only (kills tt) (B.ignores known.args.x) _ _ _ known.retain.ensures.value λ x b next gave.
+        let it = gave.lower in (it.self-returns ∙ it.ignores.ensures, it.end-value)
+
+-- ---- What a body changes
+
+pub checks-changed_in-loop-walk-init : goal.checks-changed_in-loop-walk-init-goal
+checks-changed_in-loop-walk-init known = λ f.
+    let whole = frees_in_body f (body_of known.args.body.now) [] in
+    rw (known.new-walk.ensures.value, known.clone.ensures.value) (grind_qf only whole)
+
+changed_more : (f : B.Fact) (old new : ℕ → Bool) (x : ℕ) {left entered after : Tagged} (it : Statement)
+    → left ≡ (it, tt) ∷ after
+    → entered ≡ in_statement tt it after
+    → frees_head f it ≡ B.ignores x f
+    → ((y : ℕ) → new y ≡ cond (eqb x y) true (old y))
+    → (clear new f && frees_left f entered) ≡ (clear old f && frees_left f left)
+changed_more f old new x {after} it is entered head more =
+    rw (is, entered) (grind_qf only (clear_more old new x more f, frees_entered f it after, head))
+
+changed_none : (f : B.Fact) (old : ℕ → Bool) {left entered after : Tagged} (it : Statement)
+    → left ≡ (it, tt) ∷ after
+    → entered ≡ in_statement tt it after
+    → frees_head f it ≡ true
+    → (clear old f && frees_left f entered) ≡ (clear old f && frees_left f left)
+changed_none f old {after} it is entered head =
+    rw (is, entered) (grind_qf only (frees_entered f it after, head))
+
+pub checks-changed_in-loop-walk-preserved : goal.checks-changed_in-loop-walk-preserved-goal
+checks-changed_in-loop-walk-preserved known = λ f.
+    let it = statement_of known.in-Some.field-0 in
+    let is = rw known.in-Some.is at known.next_untagged.ensures.value in
+    let entered = known.enter.ensures.value in
+    elim known.after-match-it.branch [
+      | inl way ↦
+          let more = one_more (way.insert.ensures.value bridge.default_hasher).1 (λ x y. grind_qf) in
+          let same : frees_head f it ≡ B.ignores way.after-match-it-in-Assign-2.x.now f =
+            elim way.after-match-it-in-Assign-2.branch [
+              | inl one ↦ rw (one.in-Assign-it.is, one.x-is) refl
+              | inr (inl one) ↦ rw (one.in-Vector.is, one.x-is) refl
+              | inr (inr (inl one)) ↦ rw (one.in-Bulk.is, one.x-is) refl
+              | inr (inr (inr (inl one))) ↦ rw (one.in-Call.is, one.x-is) refl
+              | inr (inr (inr (inr (inl one)))) ↦ rw (one.in-ReadConstant.is, one.x-is) refl
+              | inr (inr (inr (inr (inr one)))) ↦ rw (one.in-WithStorage.is, one.x-is) refl
+            ] in
+          rw way.found-is (changed_more f _ _ _ it is entered same more) ∙ known.loop-walk.invariant f
+      | inr way ↦
+          let same : frees_head f it ≡ true = grind_qf way.match-it in
+          rw way.found-is (changed_none f _ it is entered same) ∙ known.loop-walk.invariant f
+    ]
+
+pub checks-changed_in-loop-walk-smaller : goal.checks-changed_in-loop-walk-smaller-goal
+checks-changed_in-loop-walk-smaller known =
+    rw (rw known.in-Some.is at known.next_untagged.ensures.value, known.enter.ensures.value)
+      (omega (size_in_statement tt (statement_of known.in-Some.field-0) _))
+
+pub checks-is_plain-loop-walk-init : goal.checks-is_plain-loop-walk-init-goal
+checks-is_plain-loop-walk-init known =
+    let whole = plain_in_body (body_of known.args.body.now) [] in
+    rw (known.new-walk.ensures.value, known.clone.ensures.value) (grind_qf only whole)
+
+pub checks-is_plain-loop-walk-smaller : goal.checks-is_plain-loop-walk-smaller-goal
+checks-is_plain-loop-walk-smaller known =
+    rw (rw known.in-Some.is at known.next_untagged.ensures.value, known.enter.ensures.value)
+      (omega (size_in_statement tt (statement_of known.in-Some.field-0) _))
+
+pub checks-is_plain-loop-walk-preserved : goal.checks-is_plain-loop-walk-preserved-goal
+checks-is_plain-loop-walk-preserved known =
+    let it = statement_of known.in-Some.field-0 in
+    let is = rw known.in-Some.is at known.next_untagged.ensures.value in
+    let other : is_refused it ≡ false = grind_qf (known.matches!match-it, known.if-matches) in
+    let entered = plain_entered it _ other in
+    rw known.enter.ensures.value entered ∙ ap plain_left (sym is) ∙ known.loop-walk.invariant
+
+-- ---- What bodies leave
+
+pub checks-keep-loop-body-init : goal.checks-keep-loop-body-init-goal
+checks-keep-loop-body-init known = λ f.
+    let start = clear_none (among known.new-changed.result) (none_yet _ known.new-changed.ensures.value) f in
+    rw (start, known.into_iter.ensures.value) refl
+
+pub checks-keep-returns-then-not-changed_in : goal.checks-keep-returns-then-not-changed_in-goal
+checks-keep-returns-then-not-changed_in known =
+    rw known.new-then-not-changed_in.ensures.value
+      (sym (only_none (λ f. frees_each f known.args.bodies.now) (λ f.
+        let first = known.changed_in.ensures.value f in
+        let all = known.loop-body.invariant f in
+        let is = rw known.in-Some.is at known.next.ensures.value in
+        grind_qf only (first, all, is, known.if-not-changed_in.is)) _))
+
+pub checks-keep-returns : goal.checks-keep-returns-goal
+checks-keep-returns known =
+    let test : B.Fact → Bool = clear (among known.loop-body.changed) in
+    retains_only (keeps tt) test _ _ _ known.retain.ensures.value (λ x b next gave.
+      let it = gave.lower in (it.self-returns ∙ it.is_clear_of.ensures, it.end-value))
+    ∙ ap (λ it. B.only test (facts_of it)) (bridge.copied known.clone-kept.ensures.value)
+    ∙ only_alike test (λ f. frees_each f known.args.bodies.now) (λ f.
+        let all = known.loop-body.invariant f in
+        let is = rw known.in-None.is at known.next.ensures.value in
+        grind_qf only (all, is)) _
+
+pub checks-inside-returns : goal.checks-inside-returns-goal
+checks-inside-returns known = λ all. elim known.after-match-a.branch [
+  | inl way ↦ λ p.
+      let start = way.loop-it.invariant p in
+      let done = rw way.in-None.is at way.next.ensures.value in
+      let all = any_join p (B.fired way.in-Copy.field-0 known.args.v (facts_of known.args.facts.now))
+        (B.holds way.in-Copy.field-0 known.args.v ∷ facts_of known.args.facts.now) in
+      let last = way.learn-in-Copy.ensures.value p in
+      rw (way.in-Copy.is, way.found-is) (grind_qf only (last, start, done, all))
+  | inr way ↦ λ p.
+      let same = bridge.copied known.clone-found.ensures.value in
+      elim way.in_default.is [
+        | inl one ↦ rw (way.found-is, same, one.is) refl
+        | inr one ↦ rw (way.found-is, same, one.is) refl
+      ]
+]
+
+pub checks-impl-Checking-written-returns : goal.checks-impl-Checking-written-returns-goal
+checks-impl-Checking-written-returns known = λ all words.
+    let x = known.args.x in
+    let own = known.args.self.now.words in
+    let inside = rw known.deref.ensures.value at known.get.ensures.value in
+    let at : is_yes (option_map (λ it. it.now) known.get.result) ≡ is_yes (get_elem? own x) =
+      got own x known.get.result inside in
+    let is : is_yes (get_elem? (map is_usize all) x) ≡ known.eq.result =
+      ap (λ it. is_yes (get_elem? it x)) (sym words) ∙ sym at
+      ∙ grind_qf only (known.copied.ensures.value, known.eq.ensures.value) in
+    let goal = is_written all x (facts_of known.args.facts.old) _ is in
+    let killed = known.kill.ensures.value in
+    elim known.if-eq.branch [
+      | inl way ↦ λ p.
+          way.learn.ensures.value p
+          ∙ ap (B.any p) (ap (λ it. B.small x ∷ it) killed ∙ sym (rw way.if-eq.is at goal))
+      | inr way ↦ λ p.
+          ap (B.any p) (ap facts_of way.end-facts ∙ killed ∙ sym (rw way.if-eq.is at goal))
+    ]
+
+-- ---- The bodies that wait
+
+pub checks-unreached-loop-it-preserved : goal.checks-unreached-loop-it-preserved-goal
+checks-unreached-loop-it-preserved known =
+    let is = rw known.in-Some.is at known.next.ensures.value.lower in
+    ap (λ it. append it (body_of known.borrow-next.new)) known.push.ensures.value
+    ∙ bodies_assoc (body_of known.loop-it.out) _ _
+    ∙ ap (append (body_of known.loop-it.out)) (sym is)
+    ∙ known.loop-it.invariant
+
+pub checks-unreached-returns-clause-leads : goal.checks-unreached-returns-clause-leads-goal
+checks-unreached-returns-clause-leads known = λ all.
+    let is = rw known.in-None.is at known.next.ensures.value.lower in
+    ap (λ it. (it, none))
+      (sym (append_skip (body_of known.loop-it.out)) ∙ ap (append (body_of known.loop-it.out)) (sym is.0)
+        ∙ known.loop-it.invariant)
+
+pub checks-next_arm-returns-else-next-clause-leads : goal.checks-next_arm-returns-else-next-clause-leads-goal
+checks-next_arm-returns-else-next-clause-leads known = λ all.
+    let is = rw known.in-None.is at known.next-arm.ensures.value.lower in
+    pushed all known.push.ensures.value (checked_self
+      (enters_last all (body_of known.args.out) (body_of known.args.rest) known.args.waiting known.new.ensures.value
+        is.0))
+
+pub checks-next_arm-returns-else-next-clause-less : goal.checks-next_arm-returns-else-next-clause-less-goal
+checks-next_arm-returns-else-next-clause-less known =
+    let is = rw known.in-None.is at known.next-arm.ensures.value.lower in
+    rw is.0 (omega (pushed_work known.push.ensures.value))
+
+pub checks-next_arm-returns-clause-leads : goal.checks-next_arm-returns-clause-leads-goal
+checks-next_arm-returns-clause-leads known = λ all.
+    let is = rw known.in-Some.is at known.next-arm.ensures.value.lower in
+    let same = bridge.copied known.clone.ensures.value in
+    pushed all known.push-2.ensures.value (rw same (checked_self
+      (enters_arm all (body_of known.args.out) (body_of known.args.rest) known.args.waiting known.in-Some.field-0
+        known.borrow-next.new known.keep.result known.new-2.ensures.value is known.keep.ensures.value)))
+
+pub checks-next_arm-returns-clause-less : goal.checks-next_arm-returns-clause-less-goal
+checks-next_arm-returns-clause-less known =
+    let is = rw known.in-Some.is at known.next-arm.ensures.value.lower in
+    rw is (omega (pushed_work known.push-2.ensures.value))
+
+pub checks-resume_after-returns-in-First-clause-leads : goal.checks-resume_after-returns-in-First-clause-leads-goal
+checks-resume_after-returns-in-First-clause-leads known = λ all.
+    pushed all known.push.ensures.value
+      (rw (known.in-First.is, known.clone-body.ensures.value, known.new.ensures.value) (checked_self refl))
+
+pub checks-resume_after-returns-in-First-clause-less : goal.checks-resume_after-returns-in-First-clause-less-goal
+checks-resume_after-returns-in-First-clause-less known =
+    rw (known.in-First.is, known.clone-body.ensures.value) (omega (pushed_work known.push.ensures.value))
+
+pub checks-resume_after-returns-in-Arms-clause-leads : goal.checks-resume_after-returns-in-Arms-clause-leads-goal
+checks-resume_after-returns-in-Arms-clause-leads known = λ all.
+    let way = known.in-Arms in
+    checked_both (known.next_arm.ensures.leads all)
+      (same_around all (reversed known.args.around.old) _ _
+        (rw (way.is, known.push_arm.ensures.value, arms_push way.checked _ _) (checked_self refl)))
+
+pub checks-resume_after-returns-clause-leads : goal.checks-resume_after-returns-clause-leads-goal
+checks-resume_after-returns-clause-leads known = λ all.
+    let after = known.match-after in
+    let rest = body_of known.args.outer.rest in
+    let goes : outcome all known.match-facts.value
+          ≡ then all (body_of after.out) (option_map facts_of after.facts) rest =
+      elim known.match-facts.branch [
+        | inl way ↦ rw (way.value-is, way.in-Some-facts.is) refl
+        | inr way ↦ rw (way.value-is, way.in-None-facts.is) (way.unreached.ensures.leads all)
+      ] in
+    let same : then all (body_of after.out) (option_map facts_of after.facts) rest
+          ≡ around_it all known.args.outer (body_of known.args.inner, option_map facts_of known.args.ended) =
+      elim after.branch [
+        | inl way ↦ rw (way.out-is, way.facts-is, way.in-Nothing.is) refl
+        | inr (inl way) ↦ rw (way.out-is, way.facts-is, way.in-Storage.is, way.push_storage.ensures.value) refl
+        | inr (inr (inl way)) ↦
+            let ended : option_map facts_of way.match.facts
+                  ≡ B.join all (option_map facts_of way.in-Second.ended) (option_map facts_of known.args.ended)
+                      (both all way.in-Second.test way.in-Second.on_true way.in-Second.on_false way.in-Second.facts) =
+              elim way.match.branch [
+                | inl one ↦ rw (one.facts-is, one.in-None.is) refl
+                | inr one ↦ elim one.match-in-Some.branch [
+                  | inl two ↦ rw (one.facts-is, two.facts-is, two.in-None-2.is, one.in-Some.is) refl
+                  | inr two ↦
+                      rw (one.facts-is, two.facts-is, two.in-Some-2.is, one.in-Some.is, two.keep.ensures.value)
+                        (ap some (only_alike _ _ (λ _. grind_qf) (facts_of way.in-Second.facts)))
+                ]
+              ] in
+            rw (way.out-is, way.facts-is, way.in-Second.is, way.push_cond.ensures.value, ended) refl
+        | inr (inr (inr (inl way))) ↦
+            rw (way.out-is, way.facts-is, way.in-Otherwise.is, way.push_switch.ensures.value,
+                arms_last way.in-Otherwise.checked known.args.inner) refl
+        | inr (inr (inr (inr (inl way)))) ↦
+            rw (way.out-is, way.facts-is, way.in-Block.is, way.push_block.ensures.value) refl
+        | inr (inr (inr (inr (inr way)))) ↦
+            rw (way.out-is, way.facts-is, way.in-Loop.is, way.push_loop.ensures.value) refl
+      ] in
+    stayed all known.end-around (checked_self (goes ∙ same))
+
+pub checks-impl-Checking-check_to_nested-returns-in-WithStorage-clause-leads :
+    goal.checks-impl-Checking-check_to_nested-returns-in-WithStorage-clause-leads-goal
+checks-impl-Checking-check_to_nested-returns-in-WithStorage-clause-leads known = λ all words.
+    let it = known.in-WithStorage in
+    let is = rw known.in-Some.is at known.next.ensures.value.lower in
+    entered all known.push-in-WithStorage.ensures.value (rw it.is at is) (known.loop-rest.invariant.2 all words)
+      (checked_self (
+        enters_storage all (body_of known.loop-rest.out) (body_of known.borrow-next.new) it.field-0 it.field-1
+          (body_of it.field-2) (facts_of known.loop-rest.facts) known.new.ensures.value known.kill.ensures.value))
+
+pub checks-impl-Checking-check_to_nested-returns-in-WithStorage-clause-less :
+    goal.checks-impl-Checking-check_to_nested-returns-in-WithStorage-clause-less-goal
+checks-impl-Checking-check_to_nested-returns-in-WithStorage-clause-less known =
+    let is = rw known.in-Some.is at known.next.ensures.value.lower in
+    let work = ap work_in (rw known.in-WithStorage.is at is) in
+    omega (pushed_work known.push-in-WithStorage.ensures.value, work, known.loop-rest.invariant.1)
+
+pub checks-impl-Checking-check_to_nested-returns-in-None-clause-leads :
+    goal.checks-impl-Checking-check_to_nested-returns-in-None-clause-leads-goal
+checks-impl-Checking-check_to_nested-returns-in-None-clause-leads known = λ all words.
+    let it = known.in-Cond in
+    let is = rw known.in-Some.is at known.next.ensures.value.lower in
+    let unknown = sym (known.known.ensures.value all) ∙ known.in-None-known.is in
+    entered all known.push-in-None.ensures.value (rw it.is at is) (known.loop-rest.invariant.2 all words)
+      (rw known.clone-body.ensures.value (
+        enters_first all (body_of known.loop-rest.out) (body_of known.borrow-next.new) it.field-0 it.field-1 it.field-2
+          known.loop-rest.facts known.inside.result known.inside-in-None.result known.new-in-None.ensures.value unknown
+          (known.inside.ensures.value all) (known.inside-in-None.ensures.value all)))
+
+pub checks-impl-Checking-check_to_nested-returns-in-None-clause-less :
+    goal.checks-impl-Checking-check_to_nested-returns-in-None-clause-less-goal
+checks-impl-Checking-check_to_nested-returns-in-None-clause-less known =
+    let is = rw known.in-Some.is at known.next.ensures.value.lower in
+    let work = ap work_in (rw known.in-Cond.is at is) in
+    rw known.clone-body.ensures.value
+      (omega (pushed_work known.push-in-None.ensures.value, work, known.loop-rest.invariant.1))
+
+pub checks-impl-Checking-check_to_nested-returns-in-Cond-clause-leads :
+    goal.checks-impl-Checking-check_to_nested-returns-in-Cond-clause-leads-goal
+checks-impl-Checking-check_to_nested-returns-in-Cond-clause-leads known = λ all words.
+    let it = known.in-Cond in
+    let is = rw known.in-Some.is at known.next.ensures.value.lower in
+    let decided = sym (known.known.ensures.value all) ∙ known.in-Some-known.is in
+    let taken : body_of known.if-known.taken
+          ≡ cond known.in-Some-known.field-0 (body_of it.field-1) (body_of it.field-2) =
+      elim known.if-known.branch [
+        | inl way ↦ rw (way.taken-is, way.if-known.is) refl
+        | inr way ↦ rw (way.taken-is, way.if-known.is) refl
+      ] in
+    entered all known.push-in-Cond.ensures.value (rw it.is at is) (known.loop-rest.invariant.2 all words)
+      (rw known.new-in-Cond.ensures.value (checked_self (
+        enters_taken all (body_of known.loop-rest.out) (body_of known.borrow-next.new) {fresh = skip}
+          (operand_of it.field-0) (body_of it.field-1) (body_of it.field-2) (body_of known.if-known.taken)
+          (facts_of known.loop-rest.facts) known.in-Some-known.field-0 decided taken)))
+
+pub checks-impl-Checking-check_to_nested-returns-in-Cond-clause-less :
+    goal.checks-impl-Checking-check_to_nested-returns-in-Cond-clause-less-goal
+checks-impl-Checking-check_to_nested-returns-in-Cond-clause-less known =
+    let is = rw known.in-Some.is at known.next.ensures.value.lower in
+    let work = ap work_in (rw known.in-Cond.is at is) in
+    let pushes = pushed_work known.push-in-Cond.ensures.value in
+    elim known.if-known.branch [
+      | inl way ↦ rw way.taken-is (omega (pushes, work, known.loop-rest.invariant.1))
+      | inr way ↦ rw way.taken-is (omega (pushes, work, known.loop-rest.invariant.1))
+    ]
+
+pub checks-impl-Checking-check_to_nested-returns-in-Switch-clause-leads :
+    goal.checks-impl-Checking-check_to_nested-returns-in-Switch-clause-leads-goal
+checks-impl-Checking-check_to_nested-returns-in-Switch-clause-leads known = λ all words.
+    let it = known.in-Switch in
+    let is = rw known.in-Some.is at known.next.ensures.value.lower in
+    let facts = known.loop-rest.facts in
+    checked_both (known.next_arm.ensures.leads all)
+      (same_around all (reversed known.args.around.old) _ _
+        (checked_both
+          (checked_self (
+            enters_switch all (body_of known.loop-rest.out) (body_of known.borrow-next.new) _ facts
+              known.new-in-Switch.ensures.value refl known.keep-kept.ensures.value))
+          (checked_both (checked_self (sym (steps all (body_of known.loop-rest.out) (facts_of facts) (rw it.is at is))))
+            (known.loop-rest.invariant.2 all words))))
+
+pub checks-impl-Checking-check_to_nested-returns-in-Block-clause-leads :
+    goal.checks-impl-Checking-check_to_nested-returns-in-Block-clause-leads-goal
+checks-impl-Checking-check_to_nested-returns-in-Block-clause-leads known = λ all words.
+    let it = known.in-Block in
+    let is = rw known.in-Some.is at known.next.ensures.value.lower in
+    entered all known.push-in-Block.ensures.value (rw it.is at is) (known.loop-rest.invariant.2 all words)
+      (checked_self (
+        enters_block all (body_of known.loop-rest.out) (body_of known.borrow-next.new) it.field-0
+          known.loop-rest.facts _ known.new-in-Block.ensures.value known.keep-kept-in-Block.ensures.value))
+
+pub checks-impl-Checking-check_to_nested-returns-in-Block-clause-less :
+    goal.checks-impl-Checking-check_to_nested-returns-in-Block-clause-less-goal
+checks-impl-Checking-check_to_nested-returns-in-Block-clause-less known =
+    let is = rw known.in-Some.is at known.next.ensures.value.lower in
+    let work = ap work_in (rw known.in-Block.is at is) in
+    omega (pushed_work known.push-in-Block.ensures.value, work, known.loop-rest.invariant.1)
+
+pub checks-impl-Checking-check_to_nested-returns-in-Loop-clause-leads :
+    goal.checks-impl-Checking-check_to_nested-returns-in-Loop-clause-leads-goal
+checks-impl-Checking-check_to_nested-returns-in-Loop-clause-leads known = λ all words.
+    let it = known.in-Loop in
+    let is = rw known.in-Some.is at known.next.ensures.value.lower in
+    entered all known.push-in-Loop.ensures.value (rw it.is at is) (known.loop-rest.invariant.2 all words)
+      (checked_self (
+        enters_loop all (body_of known.loop-rest.out) (body_of known.borrow-next.new) it.field-0 known.loop-rest.facts _
+          known.new-in-Loop.ensures.value known.keep-kept-in-Loop.ensures.value))
+
+pub checks-impl-Checking-check_to_nested-returns-in-Loop-clause-less :
+    goal.checks-impl-Checking-check_to_nested-returns-in-Loop-clause-less-goal
+checks-impl-Checking-check_to_nested-returns-in-Loop-clause-less known =
+    let is = rw known.in-Some.is at known.next.ensures.value.lower in
+    let work = ap work_in (rw known.in-Loop.is at is) in
+    omega (pushed_work known.push-in-Loop.ensures.value, work, known.loop-rest.invariant.1)
+
+pub checks-impl-Checking-check_to_nested-returns-in-Exit-clause-leads :
+    goal.checks-impl-Checking-check_to_nested-returns-in-Exit-clause-leads-goal
+checks-impl-Checking-check_to_nested-returns-in-Exit-clause-leads known = λ all words.
+    let it = statement_of known.in-Some.field-0 in
+    let is = rw known.in-Some.is at known.next.ensures.value.lower in
+    let out = body_of known.loop-rest.out in
+    let facts = facts_of known.loop-rest.facts in
+    let ends : B.check_statement all facts it ≡ (it ⨾ skip, none) =
+      elim known.in-Exit.is [
+        | inl one ↦ rw one.is refl
+        | inr (inl one) ↦ rw one.is refl
+        | inr (inr (inl one)) ↦ rw one.is refl
+        | inr (inr (inr one)) ↦ rw one.is refl
+      ] in
+    let goes = known.unreached.ensures.leads all
+      ∙ ap (λ done. then all done none (body_of known.borrow-next.new)) known.push-in-Exit.ensures.value
+      ∙ ap (λ (one : Checked). then all (append out one.0) one.1 (body_of known.borrow-next.new)) (sym ends)
+      ∙ sym (steps all out facts is) in
+    stayed all known.end-around (checked_both (checked_self goes) (known.loop-rest.invariant.2 all words))
+
+pub checks-impl-Checking-check_to_nested-returns-clause-leads :
+    goal.checks-impl-Checking-check_to_nested-returns-clause-leads-goal
+checks-impl-Checking-check_to_nested-returns-clause-leads known = λ all words.
+    let is = rw known.in-None.is at known.next.ensures.value.lower in
+    let out = body_of known.loop-rest.out in
+    let ended : Checked = (out, some (facts_of known.loop-rest.facts)) in
+    let goes : ended ≡ then all out (some (facts_of known.loop-rest.facts)) (body_of known.loop-rest.rest) =
+      rw is.0 (ap (λ it. (it, some (facts_of known.loop-rest.facts))) (sym (append_skip out))) in
+    stayed all known.end-around (checked_both {a = ended} (checked_self goes) (known.loop-rest.invariant.2 all words))
+
+pub checks-impl-Checking-check_to_nested-loop-rest-preserved :
+    goal.checks-impl-Checking-check_to_nested-loop-rest-preserved-goal
+checks-impl-Checking-check_to_nested-loop-rest-preserved known =
+    let it = statement_of known.in-Some.field-0 in
+    let is = rw known.in-Some.is at known.next.ensures.value.lower in
+    let (around, less, holds) = known.loop-rest.invariant in
+    (around, omega (ap work_in is, less), λ all words.
+      let facts = facts_of known.loop-rest.facts in
+      elim known.after-match-it.branch [
+        | inl way ↦
+            went all is
+              (ap body_of way.out-is ∙ way.push.ensures.value
+                ∙ ap (λ one. append (body_of known.loop-rest.out) (statement_of one ⨾ skip)) (sym way.in-Assign.is))
+              (rw (way.in-Assign.is, way.facts-is) (refl, way.assigned.ensures.value all words)) (holds all words)
+        | inr (inl way) ↦
+            let same = way.written.ensures.value all words in
+            went all is (ap body_of way.out-is ∙ way.push-in-Bulk.ensures.value)
+              (elim way.after-match-it-in-Bulk-2.branch [
+                | inl one ↦ rw (one.in-Bulk-it.is, way.facts-is) (refl, rw one.x-is at same)
+                | inr (inl one) ↦ rw (one.in-Call.is, way.facts-is) (refl, rw one.x-is at same)
+                | inr (inr one) ↦ rw (one.in-ReadConstant.is, way.facts-is) (refl, rw one.x-is at same)
+              ]) (holds all words)
+        | inr (inr way) ↦
+            let stays : B.check_statement all facts it ≡ (it ⨾ skip, some facts) = grind_qf way.match-it in
+            went all is (ap body_of way.out-is ∙ way.push-in-Some.ensures.value)
+              (rw way.facts-is (checked_self (sym stays))) (holds all words)
+      ])
+
+pub checks-impl-Checking-check_body-next-preserved : goal.checks-impl-Checking-check_body-next-preserved-goal
+checks-impl-Checking-check_body-next-preserved known = λ all words.
+    let before = known.next.invariant all words in
+    elim known.match-next.branch [
+      | inl way ↦
+          rw (way.around-is, way.value-is)
+            (checked_both (way.check_to_nested-next.ensures.leads all words) (rw way.in-Nested.is at before))
+      | inr way ↦
+          let pops = rw way.in-Some.is at (bridge.popped _ way.pop-outer.ensures.last way.pop-outer.ensures.rest) in
+          rw (way.around-is, way.value-is)
+            (checked_both (way.resume_after-next.ensures.leads all)
+              (checked_both (checked_self (sym (popped_from all pops))) (rw way.in-Ended.is at before)))
+    ]
+
+pub checks-impl-Checking-check_body-next-smaller : goal.checks-impl-Checking-check_body-next-smaller-goal
+checks-impl-Checking-check_body-next-smaller known = elim known.match-next.branch [
+  | inl way ↦ rw (way.around-is, way.value-is, way.in-Nested.is) (omega way.check_to_nested-next.ensures.less)
+  | inr way ↦
+      let pops = rw way.in-Some.is at (bridge.popped _ way.pop-outer.ensures.last way.pop-outer.ensures.rest) in
+      rw (way.around-is, way.value-is, way.in-Ended.is)
+        (omega (pushed_work pops, way.resume_after-next.ensures.less))
+]
+
+-- ---- A function
+
+is_usize_too : (ty : Written) → Ty-eq.eq ty Written.Usize ≡ is_usize (ty_of ty)
+is_usize_too Written.Unit = refl
+is_usize_too Written.Bool = refl
+is_usize_too Written.Usize = refl
+is_usize_too Written.Isize = refl
+is_usize_too Written.RawPointer = refl
+is_usize_too Written.NonNull = refl
+is_usize_too (Written.Int _) = refl
+is_usize_too (Written.Float _) = refl
+is_usize_too (Written.MaybeNan _) = refl
+is_usize_too (Written.Term _) = refl
+
+is_word : (ty : Written) {is : Bool} → is ≡ Ty-eq.eq ty Written.Usize → is ≡ is_usize (ty_of ty)
+is_word ty is = is ∙ is_usize_too ty
+
+more_words : {old new : List Bool} {left rest : List Written} {first : Written} {is : Bool}
+    → new ≡ old ++ [ is ]
+    → left ≡ first ∷ rest
+    → is ≡ is_usize (ty_of first)
+    → new ++ map is_usize (map ty_of rest) ≡ old ++ map is_usize (map ty_of left)
+more_words {old} {rest = rest} {first} pushes takes is =
+    rw (pushes, takes, is) (append_assoc old [ is_usize (ty_of first) ] (map is_usize (map ty_of rest)))
+
+pub checks-check_function-loop-ty-preserved : goal.checks-check_function-loop-ty-preserved-goal
+checks-check_function-loop-ty-preserved known =
+    let is = rw known.in-Some.is at known.next.ensures.value.lower in
+    more_words known.push.ensures.value is (is_word known.in-Some.field-0 known.eq.ensures.value)
+    ∙ known.loop-ty.invariant
+
+pub checks-check_function-loop-ty-2-init : goal.checks-check_function-loop-ty-2-init-goal
+checks-check_function-loop-ty-2-init known =
+    let is = rw known.in-None.is at known.next.ensures.value.lower in
+    let first = sym (append-nil known.loop-ty.words) ∙ rw is.0 at known.loop-ty.invariant in
+    rw (first, known.clone-2.ensures.value, known.get-f.ensures.value) refl
+
+pub checks-check_function-loop-ty-2-preserved : goal.checks-check_function-loop-ty-2-preserved-goal
+checks-check_function-loop-ty-2-preserved known =
+    let is = rw known.in-Some-next.is at known.next-2.ensures.value.lower in
+    more_words known.push-2.ensures.value is (is_word known.in-Some-next.field-0 known.eq-2.ensures.value)
+    ∙ known.loop-ty-2.invariant
+
+pub checks-check_function-returns : goal.checks-check_function-returns-goal
+checks-check_function-returns known = λ start.
+    let f = known.args.packed.now in
+    let is = rw known.in-None-next.is at known.next-2.ensures.value.lower in
+    let types = map ty_of f.parameters ++ map ty_of f.variables in
+    let words : known.loop-ty-2.words ≡ map is_usize types =
+      sym (append-nil known.loop-ty-2.words) ∙ rw is.0 at known.loop-ty-2.invariant
+      ∙ sym (map-append is_usize (map ty_of f.parameters) (map ty_of f.variables)) in
+    let same = known.get-f.ensures.value in
+    let plain = rw same at (sym known.is_plain.ensures.value ∙ known.if-not-is_plain.is) in
+    let body = rw same at (known.check_body-out.ensures.value types words) in
+    rw known.with_body.ensures.value
+      (start, rw (start, plain) (ap (λ it. record (written_function_of f) { body = it }) body))

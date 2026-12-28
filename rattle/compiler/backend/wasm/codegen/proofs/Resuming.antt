@@ -1,0 +1,47 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `resume.rt` writes one after another.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌, ◌<◌
+from Rattle.mir.specs.Bodies use Body as Packed, arms_with, body_of
+from Rattle.mir.specs.Types.BodyArm use Arm
+from Rattle.wasm32.specs.Resuming use arms_onto
+from RattleDenotation.Coroutine use append, entries, from_label, or_abort
+use RattleLanguage.Syntax as Mir
+from RattleLanguage.Syntax use Arms, Body, Statement, skip, ◌⨾◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub append_skip : (body : Body) → append body skip ≡ body
+append_skip skip = refl
+append_skip (first ⨾ rest) = ap (λ it. first ⨾ it) (append_skip rest)
+
+pub append_next : (before : Body) (first : Statement) (rest : Body)
+    → append (append before (first ⨾ skip)) rest ≡ append before (first ⨾ rest)
+append_next skip _ _ = refl
+append_next (it ⨾ before) first rest = ap (λ body. it ⨾ body) (append_next before first rest)
+
+pub one_more_arm : (arms : List Arm) (last : Arm) (rest : Arms)
+    → arms_onto (arms ++ [ last ]) rest ≡ arms_onto arms (Mir.arm last.keys (body_of last.body) rest)
+one_more_arm [] _ _ = refl
+one_more_arm (first ∷ arms) last rest =
+    ap (Mir.arm first.keys (body_of first.body)) (one_more_arm arms last rest)
+
+pub all_arms : (arms : List Arm) (last : Packed)
+    → arms_with body_of arms last ≡ arms_onto arms (Mir.otherwise (body_of last))
+all_arms [] _ = refl
+all_arms (first ∷ arms) last = ap (Mir.arm first.keys (body_of first.body)) (all_arms arms last)
+
+pub next_label : (arms : List Arm) (body : Body) (left number : ℕ) (part : Packed)
+    → 0 < left
+    → number ≡ left - 1
+    → body_of part ≡ or_abort (from_label number body)
+    → arms_onto (arms ++ [ record { keys = [ number ]; body = part } ]) (entries body number)
+      ≡ arms_onto arms (entries body left)
+next_label _ _ zero _ _ some_left _ _ = absurd (omega only some_left)
+next_label arms body (suc before) number part _ is same =
+    let at : number ≡ before = omega only is in
+    one_more_arm arms _ (entries body number)
+    ∙ ap (λ it. arms_onto arms (Mir.arm [ number ] it (entries body number))) same
+    ∙ ap (λ n. arms_onto arms (Mir.arm [ n ] (or_abort (from_label n body)) (entries body n))) at

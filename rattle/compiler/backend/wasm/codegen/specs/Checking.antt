@@ -1,0 +1,232 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `checks.rt` keeps, as the AnTT backend's `Checks` sees it. There facts are a list, and here a set: two lists
+-- are the same if each test finds something in both or in neither, which is all that `Checks` asks of them.
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.mir.specs.Bodies use append, arms_with, body_of
+from Rattle.mir.specs.Meaning use operand_of, ty_of
+from Rattle.mir.specs.Types.Body use Body as Packed
+from Rattle.mir.specs.Types.BodyArm use Arm
+from Rattle.mir.types use rvalue-Operand as Operand
+from Rattle.wasm32.types use
+    checks-After as After, checks-Around as Around, checks-Checked as Next, checks-Compare as Compare,
+    checks-Fact as Fact, checks-Waiting as Waiting
+from Rattle.wasm32.specs.Reversed use reversed
+from Rattle.std.specs.Collections.Hashed use Set, has
+use Rattle.wasm_theory.specs.Backend.Checks as B
+use RattleLanguage.Syntax
+from RattleLanguage.Syntax use
+    Arms, Body, Statement, Ty, arm, block, bulk, call, assign, loop, otherwise, read_constant, skip, switch, usize,
+    vector, with_storage, with_witness, ◌⨾◌
+from RattleOwnership.References use RefValue
+from native.Bool use eqb
+from std.Bool use Bool, false, not, true, ◌&&◌
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, map as option_map, none, some
+from std.Path use ◌≡◌
+
+-- ---- Facts
+
+abbrev pub fact_of : Fact → B.Fact
+fact_of (Fact.Small z) = B.small z
+fact_of (Fact.Ordered a b) = B.ordered a b
+fact_of (Fact.Positive z) = B.positive z
+fact_of (Fact.Holds c v) = B.holds c v
+fact_of (Fact.GivenOrdered c v a b) = B.given c v (B.ordered a b)
+fact_of (Fact.GivenPositive c v z) = B.given c v (B.positive z)
+
+abbrev pub facts_of : List Fact → B.Facts
+facts_of = map fact_of
+
+abbrev pub Same : B.Facts → B.Facts → Type 0
+Same a b = (p : B.Fact → Bool) → B.any p a ≡ B.any p b
+
+abbrev pub SameEnd : Option B.Facts → Option B.Facts → Type 0
+SameEnd (some a) (some b) = Same a b
+SameEnd none none = Unit {0}
+SameEnd _ _ = ⊥
+
+-- The test for this fact.
+abbrev pub is_it : Fact → B.Fact → Bool
+is_it (Fact.Small z) = B.is_small z
+is_it (Fact.Ordered a b) = B.is_ordered a b
+is_it (Fact.Positive z) = B.is_positive z
+is_it (Fact.Holds c v) = B.is_holding c v
+is_it (Fact.GivenOrdered c v a b) = λ it. elim it [
+  | B.given d w f ↦ eqb d c && (B.same_bool v w && B.is_ordered a b f)
+  | _ ↦ false
+]
+is_it (Fact.GivenPositive c v z) = λ it. elim it [
+  | B.given d w f ↦ eqb d c && (B.same_bool v w && B.is_positive z f)
+  | _ ↦ false
+]
+
+abbrev pub compare_of : Compare → B.Compare
+compare_of (Compare.LessThan a b) = B.less_than (operand_of a) (operand_of b)
+compare_of (Compare.AtLeast a b) = B.at_least (operand_of a) (operand_of b)
+compare_of (Compare.MoreThan a b) = B.more_than (operand_of a) (operand_of b)
+
+abbrev pub holds_word : ℕ → Syntax.Operand → Bool
+holds_word value (Syntax.constant usize bits) = eqb bits value
+holds_word _ _ = false
+
+abbrev pub is_usize : Ty → Bool
+is_usize usize = true
+is_usize _ = false
+
+-- ---- What a body changes
+
+abbrev pub among : Set ℕ → ℕ → Bool
+among it local = has it (eqb local)
+
+-- None of these locals is in the fact.
+abbrev pub clear : (changed : ℕ → Bool) → B.Fact → Bool
+clear changed (B.small z) = not (changed z)
+clear changed (B.ordered a b) = not (changed a) && not (changed b)
+clear changed (B.positive z) = not (changed z)
+clear changed (B.holds c _) = not (changed c)
+clear changed (B.given c _ f) = not (changed c) && clear changed f
+
+-- A fact that none of these bodies changes.
+abbrev pub frees_each : B.Fact → List (RefValue Packed) → Bool
+frees_each _ [] = true
+frees_each f (body ∷ rest) = B.frees f (body_of body.now) && frees_each f rest
+
+abbrev pub frees_arms : B.Fact → List Arm → Bool
+frees_arms _ [] = true
+frees_arms f (first ∷ rest) = B.frees f (body_of first.body) && frees_arms f rest
+
+-- What a statement changes itself, without the bodies in it.
+abbrev pub frees_head : B.Fact → Statement → Bool
+frees_head f (assign x _) = B.ignores x f
+frees_head f (vector x _) = B.ignores x f
+frees_head f (bulk x _ _) = B.ignores x f
+frees_head f (call x _ _) = B.ignores x f
+frees_head f (read_constant x _ _ _) = B.ignores x f
+frees_head f (with_storage x _ _) = B.ignores x f
+frees_head _ (with_witness _ _ _ _ _) = false
+frees_head _ _ = true
+
+abbrev pub frees_left : B.Fact → List (Statement × Unit {0}) → Bool
+frees_left _ [] = true
+frees_left f (first ∷ rest) = B.frees_one f first.0 && frees_left f rest
+
+abbrev pub plain_left : List (Statement × Unit {0}) → Bool
+plain_left [] = true
+plain_left (first ∷ rest) = B.plain_one first.0 && plain_left rest
+
+-- ---- The bodies that wait
+
+abbrev pub Checked : Type 0
+Checked = Body × Option B.Facts
+
+abbrev pub SameChecked : Checked → Checked → Type 0
+SameChecked a b = (a.0 ≡ b.0) × SameEnd a.1 b.1
+
+-- The arms so far, and then these.
+abbrev pub arms_onto : List Arm → Arms → Arms
+arms_onto [] last = last
+arms_onto (first ∷ rest) last = arm first.keys (body_of first.body) (arms_onto rest last)
+
+mod _ (types : List Ty) where
+  -- What is done, and then the rest of its body, with the facts there.
+  abbrev pub then : (done : Body) → Option B.Facts → (rest : Body) → Checked
+  then done (some facts) rest =
+      let next = B.check_body types facts rest in (append done next.0, next.1)
+  then done none rest = (append done rest, none)
+
+  abbrev pub both : (test : Operand) (on_true on_false : Packed) → List Fact → B.Facts
+  both test on_true on_false facts =
+      B.keep (Statement.cond (operand_of test) (body_of on_true) (body_of on_false) ⨾ skip) (facts_of facts)
+
+  -- A `Switch` with some arms left.
+  abbrev pub switched : (out rest : Body) → Waiting → Checked
+  switched out rest it =
+      then
+        (append out (
+          switch (operand_of it.on)
+            (arms_onto it.checked
+              (B.check_arms types (facts_of it.facts) (arms_with body_of it.arms it.otherwise)))
+          ⨾ skip))
+        (some (B.only (λ f. frees_arms f it.arms) (facts_of it.kept)))
+        rest
+
+  -- The body around one that has ended so.
+  abbrev pub resumed : (out rest : Body) → After → Checked → Checked
+  resumed _ rest After.Nothing inner = then inner.0 inner.1 rest
+  resumed out rest (After.Storage x ty) inner =
+      then (append out (with_storage x (ty_of ty) inner.0 ⨾ skip)) inner.1 rest
+  resumed out rest (After.First test on_true on_false facts facts_there) inner =
+      let other = B.check_body types (facts_of facts_there) (body_of on_false) in
+      then (append out (Statement.cond (operand_of test) inner.0 other.0 ⨾ skip))
+        (B.join types inner.1 other.1 (both test on_true on_false facts)) rest
+  resumed out rest (After.Second test on_true on_false facts first ended) inner =
+      then (append out (Statement.cond (operand_of test) (body_of first) inner.0 ⨾ skip))
+        (B.join types (option_map facts_of ended) inner.1 (both test on_true on_false facts)) rest
+  resumed out rest (After.Arms on keys arms last checked facts kept) inner =
+      then
+        (append out (
+          switch (operand_of on)
+            (arms_onto checked
+              (arm keys inner.0 (B.check_arms types (facts_of facts) (arms_with body_of arms last))))
+          ⨾ skip))
+        (some (B.only (λ f. frees_arms f arms) (facts_of kept)))
+        rest
+  resumed out rest (After.Otherwise on checked kept) inner =
+      then (append out (switch (operand_of on) (arms_onto checked (otherwise inner.0)) ⨾ skip))
+        (some (facts_of kept)) rest
+  resumed out rest (After.Block kept) inner =
+      then (append out (block inner.0 ⨾ skip)) (some (facts_of kept)) rest
+  resumed out rest After.Loop inner = then (append out (loop inner.0 ⨾ skip)) none rest
+
+  abbrev pub around_it : Around → Checked → Checked
+  around_it it inner = resumed (body_of it.out) (body_of it.rest) it.after inner
+
+  -- All the bodies around one, the innermost first.
+  abbrev pub around_all : List Around → Checked → Checked
+  around_all [] inner = inner
+  around_all (first ∷ rest) inner = around_all rest (around_it first inner)
+
+  -- What comes of a body that is being checked, or that has ended.
+  abbrev pub outcome : Next → Checked
+  outcome (Next.Nested now) = then (body_of now.out) (some (facts_of now.facts)) (body_of now.rest)
+  outcome (Next.Ended ended out) = (body_of out, option_map facts_of ended)
+
+  -- With what waits now, `next` leads to what `goal` led to before.
+  abbrev pub LeadsTo : (old new : List Around) → Next → Checked → Type 0
+  LeadsTo old new next goal =
+      SameChecked (around_all (reversed new) (outcome next)) (around_all (reversed old) goal)
+
+-- ---- How much is left
+
+abbrev mutual
+  pub work_in : Body → ℕ
+  work_in skip = 0
+  work_in (first ⨾ rest) = work_of first + work_in rest
+
+  pub work_of : Statement → ℕ
+  work_of (with_storage _ _ body) = work_in body + 3
+  work_of (Statement.cond _ on_true on_false) = work_in on_true + work_in on_false + 5
+  work_of (switch _ arms) = work_in_arms arms
+  work_of (block body) = work_in body + 3
+  work_of (loop body) = work_in body + 3
+  work_of _ = 1
+
+  pub work_in_arms : Arms → ℕ
+  work_in_arms (arm _ body rest) = work_in body + 2 + work_in_arms rest
+  work_in_arms (otherwise body) = work_in body + 3
+
+abbrev pub work_after : After → ℕ
+work_after (After.First _ _ on_false _ _) = work_in (body_of on_false) + 4
+work_after (After.Arms _ _ arms last _ _ _) = work_in_arms (arms_with body_of arms last) + 1
+work_after _ = 2
+
+abbrev pub work_around : List Around → ℕ
+work_around [] = 0
+work_around (first ∷ rest) = work_in (body_of first.rest) + work_after first.after + work_around rest
+
+abbrev pub work_next : Next → ℕ
+work_next (Next.Nested now) = work_in (body_of now.rest) + 1
+work_next (Next.Ended _ _) = 0

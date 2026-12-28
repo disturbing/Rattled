@@ -4,109 +4,170 @@
 //! A coroutine as the ordinary function that it means: `RattleDenotation.Coroutine.resumed`. It loads its tag, and
 //! for each label has an arm with what is left to run from there. So its code grows with the labels times the body.
 
+ghost { from Rattle.mir.specs.Bodies use arms_with, body_of, statement_of };
+ghost { from Rattle.mir.specs.Items use function_of };
+ghost { from Rattle.mir.types use item-Entry as Entry_variants_ };
+ghost { from Rattle.wasm32.specs.Resuming use Enters, EntersArms, Sought, after_label, in_holder };
+ghost { use RattleDenotation.Coroutine };
+ghost { from RattleDenotation.Coroutine use append, from_label, or_abort };
+ghost { from RattleLemmas.Options use MatchOption };
+ghost { from std.Option use none, some };
+
 use mir::{
-    AbortKind, ArmBuf, Body, BodyBuf, Entry, List, Operand, PackedFunction, Rvalue, Statement,
+    AbortKind, Arm, ArmBuf, Body, BodyBuf, Entry, List, Operand, PackedFunction, Rvalue, Statement, Walk,
 };
 
-/// A body on the way to a label.
-#[derive(Drop)]
-struct Level<'m> {
-    rest: Body<'m>,
-    /// The bodies beside it, of the same statement, that come after it. The next is the last.
-    others: Vec<Body<'m>>,
-    holder: Holder<'m>,
-}
-
-/// What holds a body.
+/// What holds a body on the way to a label.
 #[derive(Drop)]
 enum Holder<'m> {
-    /// The function, or a branch.
-    Nothing,
     Block,
-    Loop(Statement<'m>),
+    /// With all of its body, which runs again after the label.
+    Loop(Body<'m>),
+    /// With the arms that follow.
+    Arm(List<'m, Arm<'m>>, Body<'m>),
+    LastArm,
 }
 
 /// What is left to run from the first label with this number. One inside a `WithStorage` isn't found.
 ///
 /// Bodies nest as deep as the source does, so this keeps its own stack.
-fn from_label(number: u32, body: &Body<'_>) -> Option<BodyBuf> {
-    let mut levels = vec![Level { rest: body.clone(), others: Vec::new(), holder: Holder::Nothing }];
-    loop {
-        let level = levels.last_mut()?;
-        let Some(statement) = level.rest.next() else {
-            match level.others.pop() {
-                Some(next) => level.rest = next,
-                None => {
-                    levels.pop();
-                }
-            }
-            continue;
-        };
-        let inner = match statement {
-            Statement::Label(own) if own == number => return Some(what_is_left(levels)),
-            Statement::Block(body) => Level { rest: body, others: Vec::new(), holder: Holder::Block },
-            Statement::Loop(body) => {
-                Level { rest: body.clone(), others: Vec::new(), holder: Holder::Loop(Statement::Loop(body)) }
-            }
-            Statement::Cond(_, on_true, on_false) => {
-                Level { rest: on_true, others: vec![on_false], holder: Holder::Nothing }
-            }
-            Statement::Switch(_, arms, otherwise) => {
-                let mut others = vec![otherwise];
-                for arm in arms {
-                    others.push(arm.body);
-                }
-                if let Some(of_arms) = others.get_mut(1..) {
-                    of_arms.reverse();
-                }
-                Level { rest: Body::empty(), others, holder: Holder::Nothing }
-            }
-            _ => continue,
-        };
-        levels.push(inner);
+#[total]
+fn from_label(number: u32, body: Body<'_>) -> BodyBuf
+    ensures { body_of result ≡ or_abort (from_label number (body_of body)) }
+{
+    let mut walk = Walk::new(body);
+    if seek(&mut walk, number) { what_is_left(walk) } else { abort() }
+}
+
+/// Resuming at a tag with no label aborts.
+#[total]
+fn abort() -> BodyBuf
+    ensures { body_of result ≡ or_abort none }
+{
+    let mut body = BodyBuf::new();
+    body.push(&Statement::Abort(AbortKind::UserAbort));
+    body
+}
+
+/// Stops just after the label.
+#[total]
+fn seek<'m>(walk: &mut Walk<'m, Holder<'m>>, number: u32) -> bool
+    ensures { Sought number walk.old walk.new result }
+{
+    'steps: loop {
+        match walk.next() {
+            Some(Statement::Label(own)) if own == number => return true,
+            Some(statement) => enter(walk, statement),
+            None => match walk.leave() {
+                Some(Holder::Arm(arms, last)) => enter_arms(walk, arms, last),
+                Some(_) => {}
+                None => return false,
+            },
+        }
     }
 }
 
-fn what_is_left(mut levels: Vec<Level<'_>>) -> BodyBuf {
+#[total]
+fn enter<'m>(walk: &mut Walk<'m, Holder<'m>>, statement: Statement<'m>)
+    ensures { Enters walk.old (statement_of statement) walk.new }
+{
+    match statement {
+        Statement::Block(body) => walk.enter(body, Holder::Block),
+        Statement::Loop(body) => walk.enter(body.clone(), Holder::Loop(body)),
+        Statement::Cond(_, on_true, on_false) => {
+            walk.enter(on_true, Holder::Arm(List::empty(), on_false));
+        }
+        Statement::Switch(_, arms, last) => enter_arms(walk, arms, last),
+        _ => {}
+    }
+}
+
+#[total]
+fn enter_arms<'m>(walk: &mut Walk<'m, Holder<'m>>, mut arms: List<'m, Arm<'m>>, last: Body<'m>)
+    ensures { EntersArms walk.old (arms_with body_of arms last) walk.new }
+{
+    match arms.next() {
+        Some(arm) => walk.enter(arm.body, Holder::Arm(arms, last)),
+        None => walk.enter(last, Holder::LastArm),
+    }
+}
+
+/// All that may run after the walk's position.
+#[total]
+fn what_is_left<'m>(mut walk: Walk<'m, Holder<'m>>) -> BodyBuf
+    ensures { (number : _) → after_label number walk ≡ some (body_of result) }
+{
     let mut part = BodyBuf::new();
-    while let Some(level) = levels.pop() {
-        for it in level.rest {
-            part.push(&it);
-        }
-        if matches!(level.holder, Holder::Nothing) {
-            continue;
-        }
-        let mut found = BodyBuf::new();
-        found.push_block(&mut part);
-        // The rest of this round, and then the others.
-        if let Holder::Loop(statement) = &level.holder {
-            found.push(statement);
-        }
-        part = found;
+    push_all(&mut part, walk.rest());
+    'holders: while let Some(holder) = walk.leave() {
+        part = held(part, holder);
+        push_all(&mut part, walk.rest());
     }
     part
 }
 
+/// The rest of a body, as part of what holds it. After the rest of a loop's round come the others.
+#[total]
+fn held(mut part: BodyBuf, holder: Holder<'_>) -> BodyBuf
+    ensures { (number : _) → in_holder number holder (some (body_of part)) ≡ some (body_of result) }
+{
+    match holder {
+        Holder::Block => {
+            let mut found = BodyBuf::new();
+            found.push_block(&mut part);
+            found
+        }
+        Holder::Loop(body) => {
+            let mut found = BodyBuf::new();
+            found.push_block(&mut part);
+            found.push(&Statement::Loop(body));
+            found
+        }
+        _ => part,
+    }
+}
+
+#[total]
+fn push_all(out: &mut BodyBuf, body: Body<'_>)
+    ensures { body_of out.new ≡ append (body_of out.old) (body_of body) }
+{
+    for statement in body {
+        out.push(&statement);
+    }
+}
+
+/// An arm for each label, from the last to the first.
+#[total]
+fn entries(body: &Body<'_>, label_count: u32) -> ArmBuf
+    ensures {
+        (last : _) → body_of last ≡ or_abort none
+        → arms_with body_of result last ≡ Coroutine.entries (body_of body.now) label_count
+    }
+{
+    let mut arms = ArmBuf::new();
+    let mut left = label_count;
+    'labels: while left > 0 {
+        left -= 1;
+        arms.push_arm(List::new(&[left as u128]), &mut from_label(left, body.clone()));
+    }
+    arms
+}
+
 /// `None` if the function is no coroutine.
-pub fn resumed(packed: &PackedFunction) -> Option<PackedFunction> {
+#[total]
+pub fn resumed(packed: &PackedFunction) -> Option<PackedFunction>
+    ensures {
+        MatchOption result
+          (packed.now.entry ≡ Entry_variants_.Start)
+          (λ it. (it.entry ≡ Entry_variants_.Start) × (function_of it ≡ function_of packed.now))
+    }
+{
     let f = packed.get();
     let Entry::Resume(tag, tag_local, label_count) = packed.get().entry else {
         return None;
     };
-    // Resuming at a tag with no label aborts.
-    let abort = || {
-        let mut body = BodyBuf::new();
-        body.push(&Statement::Abort(AbortKind::UserAbort));
-        body
-    };
-    let mut entries = ArmBuf::new();
-    // `entries` counts down.
-    for number in (0..label_count).rev() {
-        let mut part = from_label(number, &f.body).unwrap_or_else(&abort);
-        entries.push_arm(List::new(&[number as u128]), &mut part);
-    }
     let mut body = BodyBuf::new();
     body.push(&Statement::Assign(tag_local, Rvalue::Load(tag)));
-    body.push_switch(Operand::Copy(tag_local), &mut entries, &mut abort());
+    body.push_switch(Operand::Copy(tag_local), &mut entries(&f.body, label_count), &mut abort());
     Some(PackedFunction::restarted(&f, &body.as_body()))
 }

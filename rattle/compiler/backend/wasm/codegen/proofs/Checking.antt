@@ -1,0 +1,725 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `Checks` gives the same for facts that are the same as a set, and what it asks of bodies can be asked in the order
+-- in which `checks.rt` goes through them.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.alloc.specs.Vec use Retains
+from Rattle.core.specs.Sequences.Slice use Gets
+from Rattle.mir.specs.Bodies use append, arms_with, body_of
+from Rattle.mir.specs.Meaning use operand_of, ty_of
+from Rattle.mir.specs.Types.Body use Body as Packed
+from Rattle.mir.specs.Types.BodyArm use Arm
+from Rattle.mir.specs.Walks use in_arms, in_body, in_statement
+from Rattle.mir.types use rvalue-Operand as Taken, ty-Ty as Written
+from Rattle.std.specs.Collections.Hashed use Adds, IsEmptySet, Set
+from Rattle.wasm32.crate.proofs.Walking use reversed_push
+from Rattle.wasm32.specs.Checking use
+    Checked, Same, SameChecked, SameEnd, among, arms_onto, around_all, around_it, clear, compare_of, fact_of, facts_of,
+    frees_arms, frees_each, frees_head, frees_left, is_it, is_usize, plain_left, resumed, switched, then, work_after,
+    work_around, work_in, work_in_arms, work_of
+from Rattle.wasm32.specs.Reversed use reversed
+from Rattle.wasm32.types use
+    checks-After as After, checks-Around as Around, checks-Fact as Fact, checks-Waiting as Waiting
+use Rattle.wasm_theory.specs.Backend.Checks as B
+use RattleLanguage.Syntax
+from RattleLanguage.Syntax use
+    Arms, Body, Local, Operand, Statement, Ty, abort, arm, block, bulk, call, assign, exit, label, loop, otherwise,
+    read_constant, return, skip, store, switch, unreachable, usize, vector, with_storage, with_witness, ◌⨾◌
+from RattleOwnership.References use RefValue
+from native.Bool use eqb
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, map as option_map, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Facts
+
+pub any_join : (p : B.Fact → Bool) (a b : B.Facts) → B.any p (a ++ b) ≡ (B.any p a || B.any p b)
+any_join p [] b = refl
+any_join p (f ∷ a) b = grind_qf (any_join p a b)
+
+pub any_only : (p q : B.Fact → Bool) (facts : B.Facts) → B.any p (B.only q facts) ≡ B.any (λ f. q f && p f) facts
+any_only p q [] = refl
+any_only p q (f ∷ facts) = grind_qf (any_only p q facts)
+
+pub any_alike : (p q : B.Fact → Bool) → ((f : B.Fact) → p f ≡ q f) → (facts : B.Facts) → B.any p facts ≡ B.any q facts
+any_alike p q alike [] = refl
+any_alike p q alike (f ∷ facts) = grind_qf (alike f, any_alike p q alike facts)
+
+pub only_alike : (p q : B.Fact → Bool) → ((f : B.Fact) → p f ≡ q f) → (facts : B.Facts)
+    → B.only p facts ≡ B.only q facts
+only_alike p q alike [] = refl
+only_alike p q alike (f ∷ facts) = grind_qf (alike f, only_alike p q alike facts)
+
+pub only_all : (p : B.Fact → Bool) → ((f : B.Fact) → p f ≡ true) → (facts : B.Facts) → B.only p facts ≡ facts
+only_all p all [] = refl
+only_all p all (f ∷ facts) = grind_qf (all f, only_all p all facts)
+
+pub only_none : (p : B.Fact → Bool) → ((f : B.Fact) → p f ≡ false) → (facts : B.Facts) → B.only p facts ≡ []
+only_none p all [] = refl
+only_none p all (f ∷ facts) = grind_qf (all f, only_none p all facts)
+
+pub only_twice : (p q : B.Fact → Bool) (facts : B.Facts) → B.only p (B.only q facts) ≡ B.only (λ f. q f && p f) facts
+only_twice p q [] = refl
+only_twice p q (f ∷ facts) = grind_qf (only_twice p q facts)
+
+-- The test of what a fact that fires gives.
+abbrev fires : Local → Bool → (B.Fact → Bool) → B.Fact → Bool
+fires c v p (B.given d w f) = (eqb d c && B.same_bool v w) && p f
+fires _ _ _ _ = false
+
+pub any_fired : (p : B.Fact → Bool) (c : Local) (v : Bool) (facts : B.Facts)
+    → B.any p (B.fired c v facts) ≡ B.any (fires c v p) facts
+any_fired p c v [] = refl
+any_fired p c v (B.given d w f ∷ facts) = grind_qf (any_fired p c v facts)
+any_fired p c v (B.small _ ∷ facts) = any_fired p c v facts
+any_fired p c v (B.ordered _ _ ∷ facts) = any_fired p c v facts
+any_fired p c v (B.positive _ ∷ facts) = any_fired p c v facts
+any_fired p c v (B.holds _ _ ∷ facts) = any_fired p c v facts
+
+pub is_it_only : (it x : Fact) → is_it it (fact_of x) ≡ true → fact_of x ≡ fact_of it
+is_it_only (Fact.Small a) x is = grind_qf
+is_it_only (Fact.Ordered a b) x is = grind_qf
+is_it_only (Fact.Positive a) x is = grind_qf
+is_it_only (Fact.Holds a true) x is = grind_qf
+is_it_only (Fact.Holds a false) x is = grind_qf
+is_it_only (Fact.GivenOrdered c true a b) x is = grind_qf
+is_it_only (Fact.GivenOrdered c false a b) x is = grind_qf
+is_it_only (Fact.GivenPositive c true z) x is = grind_qf
+is_it_only (Fact.GivenPositive c false z) x is = grind_qf
+
+here_or_not : (it x : Fact) (p : B.Fact → Bool) (rest : Bool) (here : Bool) → is_it it (fact_of x) ≡ here
+    → (here ≡ false → rest ≡ (p (fact_of it) || rest))
+    → (p (fact_of x) || rest) ≡ (p (fact_of it) || (p (fact_of x) || rest))
+here_or_not it x p rest true is _ = grind_qf (ap p (is_it_only it x is))
+here_or_not it x p rest false is later = grind_qf (later refl)
+
+-- A fact that is there adds nothing.
+pub known_adds : (it : Fact) (p : B.Fact → Bool) (facts : List Fact)
+    → B.any (is_it it) (facts_of facts) ≡ true
+    → B.any p (facts_of facts) ≡ (p (fact_of it) || B.any p (facts_of facts))
+known_adds it p [] never = absurd cc
+known_adds it p (x ∷ facts) found =
+    here_or_not it x p (B.any p (facts_of facts)) (is_it it (fact_of x)) refl
+      λ is. known_adds it p facts (grind_qf only (found, is))
+
+pub finds : (eq : Fact → Bool) (p : B.Fact → Bool) → ((x : Fact) → eq x ≡ p (fact_of x))
+    → (facts : List Fact) (i : ℕ) (x : Fact) → get_elem? facts i ≡ some x → eq x ≡ true
+    → B.any p (facts_of facts) ≡ true
+finds eq p same [] _ _ at _ = absurd (cc only at)
+finds eq p same (y ∷ facts) zero x at is = grind_qf only (same y, at, is)
+finds eq p same (y ∷ facts) (suc i) x at is = grind_qf only (finds eq p same facts i x at is)
+
+abbrev Found : (eq : Fact → Bool) → List Fact → Type 0
+Found eq facts = (i : ℕ) × (x : Fact) × (get_elem? facts i ≡ some x) × (eq x ≡ true)
+
+found_in : (eq : Fact → Bool) (y : Fact) (facts : List Fact) (here : Bool) → eq y ≡ here
+    → (eq y ≡ false → Found eq facts) → Found eq (y ∷ facts)
+found_in eq y facts true is _ = (0, y, refl, is)
+found_in eq y facts false is later = let (i, x, at, it) = later is in (suc i, x, at, it)
+
+pub is_found : (eq : Fact → Bool) (p : B.Fact → Bool) → ((x : Fact) → eq x ≡ p (fact_of x))
+    → (facts : List Fact) → B.any p (facts_of facts) ≡ true
+    → (i : ℕ) × (x : Fact) × (get_elem? facts i ≡ some x) × (eq x ≡ true)
+is_found eq p same [] never = absurd (cc only never)
+is_found eq p same (y ∷ facts) found =
+    found_in eq y facts (eq y) refl λ is. is_found eq p same facts (grind_qf only (found, same y, is))
+
+pub any_last : (p : B.Fact → Bool) (facts : List Fact) (it : Fact)
+    → B.any p (facts_of (facts ++ [ it ])) ≡ (p (fact_of it) || B.any p (facts_of facts))
+any_last p [] it = grind_qf
+any_last p (x ∷ facts) it = grind_qf (any_last p facts it)
+
+-- ---- What comes out is the same for facts that are the same
+
+mod _ {a b : B.Facts} (same : Same a b) where
+  pub same_only : (q : B.Fact → Bool) → Same (B.only q a) (B.only q b)
+  same_only q p = any_only p q a ∙ same (λ f. q f && p f) ∙ sym (any_only p q b)
+
+  pub same_after : (more : B.Facts) → Same (more ++ a) (more ++ b)
+  same_after more p = any_join p more a ∙ ap (λ it. B.any p more || it) (same p) ∙ sym (any_join p more b)
+
+  bounded_alike : (x : Local) (f : B.Fact) → B.is_bounded a x f ≡ B.is_bounded b x f
+  bounded_alike x (B.ordered c d) = ap (λ it. eqb c x && it) (same (B.is_small d))
+  bounded_alike _ (B.small _) = refl
+  bounded_alike _ (B.positive _) = refl
+  bounded_alike _ (B.holds _ _) = refl
+  bounded_alike _ (B.given _ _ _) = refl
+
+  same_bounded : (x : Local) → B.any (B.is_bounded a x) a ≡ B.any (B.is_bounded b x) b
+  same_bounded x = same (B.is_bounded a x) ∙ any_alike _ _ (bounded_alike x) b
+
+  same_decided : (it : B.Compare) → B.decide_on a it ≡ B.decide_on b it
+  same_decided (B.less_than (Syntax.copy x) (Syntax.copy y)) =
+      rw (same (B.is_ordered x y), same (B.is_ordered y x)) refl
+  same_decided (B.less_than (Syntax.copy x) (Syntax.constant usize k)) = rw (same (B.is_positive x)) refl
+  same_decided (B.at_least (Syntax.copy x) (Syntax.copy y)) = rw (same (B.is_ordered x y), same (B.is_ordered y x)) refl
+  same_decided (B.more_than (Syntax.copy x) (Syntax.constant usize k)) = rw (same_bounded x) refl
+  same_decided (B.less_than (Syntax.copy x) (Syntax.constant ty k)) = grind_qf (same (B.is_positive x))
+  same_decided (B.less_than (Syntax.constant _ _) _) = refl
+  same_decided (B.at_least (Syntax.copy _) (Syntax.constant _ _)) = refl
+  same_decided (B.at_least (Syntax.constant _ _) _) = refl
+  same_decided (B.more_than (Syntax.copy x) (Syntax.constant ty k)) = grind_qf (same_bounded x)
+  same_decided (B.more_than (Syntax.copy _) (Syntax.copy _)) = refl
+  same_decided (B.more_than (Syntax.constant _ _) _) = refl
+
+abbrev pub is_yes : Option Bool → Bool
+is_yes (some it) = it
+is_yes none = false
+
+none_outside : (own : List Bool) (x : ℕ) → (x < length own → ⊥) → is_yes (get_elem? own x) ≡ false
+none_outside [] _ _ = refl
+none_outside (_ ∷ _) zero never = absurd (never omega)
+none_outside (_ ∷ own) (suc x) never = none_outside own x λ less. never (omega less)
+
+pub got : (own : List Bool) (x : ℕ) (found : Option (RefValue Bool))
+    → Gets (x < length own) (λ it. get_elem? own x ≡ some it.now) found
+    → is_yes (option_map (λ it. it.now) found) ≡ is_yes (get_elem? own x)
+got own x (some it) (_, is) = rw is refl
+got own x none never = sym (none_outside own x never)
+
+is_word_at : (types : List Ty) (x : Local)
+    → B.is_word types (get_elem? types x) ≡ is_yes (get_elem? (map is_usize types) x)
+is_word_at [] _ = refl
+is_word_at (usize ∷ _) zero = refl
+is_word_at (ty ∷ _) zero = grind_qf
+is_word_at (_ ∷ types) (suc x) = is_word_at types x
+
+pub is_written : (types : List Ty) (x : Local) (facts : B.Facts) (is : Bool)
+    → is_yes (get_elem? (map is_usize types) x) ≡ is
+    → B.written types x facts ≡ cond is [ B.small x ] [] ++ B.kill x facts
+is_written types x facts is at =
+    ap (λ it. cond it [ B.small x ] [] ++ B.kill x facts) (is_word_at types x ∙ at)
+
+pub same_self : {a b : B.Facts} → a ≡ b → Same a b
+same_self is p = ap (B.any p) is
+
+pub same_back : {a b : B.Facts} → Same a b → Same b a
+same_back same p = sym (same p)
+
+pub same_both : {a b c : B.Facts} → Same a b → Same b c → Same a c
+same_both one two p = one p ∙ two p
+
+pub ends_self : (a : Option B.Facts) → SameEnd a a
+ends_self (some a) = λ _. refl
+ends_self none = tt
+
+ends_both : (a b c : Option B.Facts) → SameEnd a b → SameEnd b c → SameEnd a c
+ends_both (some _) (some _) (some _) one two = same_both one two
+ends_both none none none _ _ = tt
+ends_both (some _) none _ never _ = absurd never
+ends_both none (some _) _ never _ = absurd never
+ends_both _ (some _) none _ never = absurd never
+ends_both _ none (some _) _ never = absurd never
+
+pub checked_self : {a b : Checked} → a ≡ b → SameChecked a b
+checked_self {a} is = (ap (λ it. it.0) is, subst (λ (it : Checked). SameEnd a.1 it.1) is (ends_self a.1))
+
+pub checked_both : {a b c : Checked} → SameChecked a b → SameChecked b c → SameChecked a c
+checked_both {a} {b} {c} one two = (one.0 ∙ two.0, ends_both a.1 b.1 c.1 one.1 two.1)
+
+pub bodies_assoc : (a b c : Body) → append (append a b) c ≡ append a (append b c)
+bodies_assoc skip _ _ = refl
+bodies_assoc (first ⨾ a) b c = ap (λ it. first ⨾ it) (bodies_assoc a b c)
+
+-- ---- Bodies in the order in which a walk goes through them
+
+mod _ (f : B.Fact) where
+  pub frees_in_body : (body : Body) (after : List (Statement × Unit {0}))
+      → frees_left f (in_body tt body after) ≡ (B.frees f body && frees_left f after)
+  frees_in_body skip _ = refl
+  frees_in_body (first ⨾ rest) after = grind_qf (frees_in_body rest after)
+
+  frees_in_arms : (arms : Arms) (after : List (Statement × Unit {0}))
+      → frees_left f (in_arms tt arms after) ≡ (B.frees_arms f arms && frees_left f after)
+  frees_in_arms (arm _ body rest) after =
+      grind_qf (frees_in_body body (in_arms tt rest after), frees_in_arms rest after)
+  frees_in_arms (otherwise body) after = frees_in_body body after
+
+  pub frees_entered : (it : Statement) (after : List (Statement × Unit {0}))
+      → (frees_head f it && frees_left f (in_statement tt it after)) ≡ (B.frees_one f it && frees_left f after)
+  frees_entered (switch _ arms) after = frees_in_arms arms after
+  frees_entered (with_storage x _ body) after = grind_qf (frees_in_body body after)
+  frees_entered (Statement.cond _ on_true on_false) after =
+      grind_qf (frees_in_body on_true (in_body tt on_false after), frees_in_body on_false after)
+  frees_entered (block body) after = frees_in_body body after
+  frees_entered (loop body) after = frees_in_body body after
+  frees_entered (assign _ _) _ = refl
+  frees_entered (store _ _) _ = refl
+  frees_entered (vector _ _) _ = refl
+  frees_entered (bulk _ _ _) _ = refl
+  frees_entered (call _ _ _) _ = refl
+  frees_entered (read_constant _ _ _ _) _ = refl
+  frees_entered (with_witness _ _ _ _ _) _ = refl
+  frees_entered (exit _) _ = refl
+  frees_entered (return _) _ = refl
+  frees_entered (label _) _ = refl
+  frees_entered (abort _) _ = refl
+  frees_entered unreachable _ = refl
+
+  pub frees_all_arms : (arms : List Arm) (last : _)
+      → B.frees_arms f (arms_with body_of arms last) ≡ (B.frees f (body_of last) && frees_arms f arms)
+  frees_all_arms [] _ = grind_qf
+  frees_all_arms (first ∷ rest) last = grind_qf (frees_all_arms rest last)
+
+pub plain_in_body : (body : Body) (after : List (Statement × Unit {0}))
+    → plain_left (in_body tt body after) ≡ (B.plain body && plain_left after)
+plain_in_body skip _ = refl
+plain_in_body (first ⨾ rest) after = grind_qf (plain_in_body rest after)
+
+plain_in_arms : (arms : Arms) (after : List (Statement × Unit {0}))
+    → plain_left (in_arms tt arms after) ≡ (B.plain_arms arms && plain_left after)
+plain_in_arms (arm _ body rest) after =
+    grind_qf (plain_in_body body (in_arms tt rest after), plain_in_arms rest after)
+plain_in_arms (otherwise body) after = plain_in_body body after
+
+-- Of the two that aren't plain themselves, the walk stops at one.
+abbrev pub is_refused : Statement → Bool
+is_refused (vector _ _) = true
+is_refused (with_witness _ _ _ _ _) = true
+is_refused _ = false
+
+pub plain_entered : (it : Statement) (after : List (Statement × Unit {0})) → is_refused it ≡ false
+    → plain_left (in_statement tt it after) ≡ (B.plain_one it && plain_left after)
+plain_entered (switch _ arms) after _ = plain_in_arms arms after
+plain_entered (with_storage _ _ body) after _ = plain_in_body body after
+plain_entered (Statement.cond _ on_true on_false) after _ =
+    grind_qf (plain_in_body on_true (in_body tt on_false after), plain_in_body on_false after)
+plain_entered (block body) after _ = plain_in_body body after
+plain_entered (loop body) after _ = plain_in_body body after
+plain_entered (assign _ _) _ _ = refl
+plain_entered (store _ _) _ _ = refl
+plain_entered (vector _ _) _ never = absurd (cc only never)
+plain_entered (bulk _ _ _) _ _ = refl
+plain_entered (call _ _ _) _ _ = refl
+plain_entered (read_constant _ _ _ _) _ _ = refl
+plain_entered (with_witness _ _ _ _ _) _ never = absurd (cc only never)
+plain_entered (exit _) _ _ = refl
+plain_entered (return _) _ _ = refl
+plain_entered (label _) _ _ = refl
+plain_entered (abort _) _ _ = refl
+plain_entered unreachable _ _ = refl
+
+-- One local more that is changed.
+pub clear_more : (old new : ℕ → Bool) (x : ℕ) → ((y : ℕ) → new y ≡ cond (eqb x y) true (old y))
+    → (f : B.Fact) → clear new f ≡ (B.ignores x f && clear old f)
+clear_more old new x is (B.small z) = grind_qf (is z)
+clear_more old new x is (B.ordered a b) = grind_qf (is a, is b)
+clear_more old new x is (B.positive z) = grind_qf (is z)
+clear_more old new x is (B.holds c _) = grind_qf (is c)
+clear_more old new x is (B.given c _ f) = grind_qf (is c, clear_more old new x is f)
+
+pub clear_none : (changed : ℕ → Bool) → ((y : ℕ) → changed y ≡ false) → (f : B.Fact) → clear changed f ≡ true
+clear_none changed untouched (B.small z) = grind_qf (untouched z)
+clear_none changed untouched (B.ordered a b) = grind_qf (untouched a, untouched b)
+clear_none changed untouched (B.positive z) = grind_qf (untouched z)
+clear_none changed untouched (B.holds c _) = grind_qf (untouched c)
+clear_none changed untouched (B.given c _ f) = grind_qf (untouched c, clear_none changed untouched f)
+
+pub one_more : {eq : ℕ → ℕ → Bool} {hash : ℕ → ℕ → Type 0} {key : ℕ} {old new : Set ℕ}
+    → Adds eq hash key old new
+    → ((x y : ℕ) → eq x y ≡ eqb x y)
+    → (y : ℕ) → among new y ≡ cond (eqb key y) true (among old y)
+one_more {eq} {hash} {key} {old} {new} it each y =
+    let same : eq ≡ eqb = λ i x z. each x z i in
+    let member = rw same at (it.members y) in
+    grind_qf member
+
+pub none_yet : (it : Set ℕ) → IsEmptySet it → (y : ℕ) → among it y ≡ false
+none_yet it empty y = rw empty.0 refl
+
+-- What `retain` keeps, if its closure tells `q` and stays as it is.
+pub retains_only {ℓ} : {State : Type 0} (gives : State → RefValue Fact → Bool → State → Type ℓ) (q : B.Fact → Bool)
+    → (state : State)
+    → (facts kept : List Fact) → Retains gives state facts kept
+    → ((x : RefValue Fact) (b : Bool) (next : State) → gives state x b next → (b ≡ q (fact_of x.now)) × (next ≡ state))
+    → facts_of kept ≡ B.only q (facts_of facts)
+retains_only _ _ _ [] _ is _ = ap facts_of is.lower
+retains_only gives q state (x ∷ facts) _ (b, next, later, gave, rest, is) each =
+    let (told, stays) = each _ b next gave in
+    let after = retains_only gives q state facts later
+      (subst (λ it. Retains gives it facts later) stays rest) each in
+    kept_or_not b told is after
+  where
+    kept_or_not : (b : Bool) {later kept : List Fact} → b ≡ q (fact_of x) → kept ≡ cond b (x ∷ later) later
+        → facts_of later ≡ B.only q (facts_of facts)
+        → facts_of kept ≡ B.only q (facts_of (x ∷ facts))
+    kept_or_not true told is after = rw (is, sym told, after) refl
+    kept_or_not false told is after = rw (is, sym told, after) refl
+
+-- ---- Checking
+
+mod _ (types : List Ty) where
+  same_known : {a b : B.Facts} → Same a b → (test : Operand) → B.known types a test ≡ B.known types b test
+  same_known same (Syntax.copy c) = rw (same (B.is_holding c true), same (B.is_holding c false)) refl
+  same_known _ (Syntax.constant _ _) = refl
+
+  same_inside : {a b : B.Facts} → Same a b → (test : Operand) (v : Bool)
+      → Same (B.inside types test v a) (B.inside types test v b)
+  same_inside {a} {b} same (Syntax.copy c) v = λ p.
+      any_join p (B.fired c v a) (B.holds c v ∷ a)
+      ∙ ap₂ (λ one two. one || (p (B.holds c v) || two))
+          (any_fired p c v a ∙ same (fires c v p) ∙ sym (any_fired p c v b)) (same p)
+      ∙ sym (any_join p (B.fired c v b) (B.holds c v ∷ b))
+  same_inside same (Syntax.constant _ _) _ = same
+
+  pub same_written : {a b : B.Facts} → Same a b → (x : Local) → Same (B.written types x a) (B.written types x b)
+  same_written same x = same_after (same_only same (B.ignores x)) _
+
+  same_assigned : {a b : B.Facts} → Same a b → (c : Local) (e : Syntax.Rvalue)
+      → Same (B.assigned types a c e) (B.assigned types b c e)
+  same_assigned {a} {b} same c e = go (B.compare_of e)
+    where
+      go : (it : Option B.Compare)
+          → Same (B.decided_on a c it ++ (B.learned_from c it ++ B.written types c a))
+              (B.decided_on b c it ++ (B.learned_from c it ++ B.written types c b))
+      go none = same_written same c
+      go (some it) =
+          let learned = same_after (same_written same c) (B.learned_on c it) in
+          let after = same_after learned (B.decided_of c (B.decide_on a it)) in
+          λ p. after p ∙ ap (λ o. B.any p (B.decided_of c o ++ (B.learned_on c it ++ B.written types c b)))
+            (same_decided same it)
+
+  pub same_joined : (a a' b b' : Option B.Facts) {c c' : B.Facts} → SameEnd a a' → SameEnd b b' → Same c c'
+      → SameEnd (B.join types a b c) (B.join types a' b' c')
+  same_joined none none _ _ _ same _ = same
+  same_joined (some _) (some _) none none same _ _ = same
+  same_joined (some _) (some _) (some _) (some _) _ _ same = same
+  same_joined (some _) none _ _ never _ _ = absurd never
+  same_joined none (some _) _ _ never _ _ = absurd never
+  same_joined (some _) (some _) (some _) none _ never _ = absurd never
+  same_joined (some _) (some _) none (some _) _ never _ = absurd never
+
+  abbrev Follows : Body → Type 0
+  Follows rest = (a b : B.Facts) → Same a b → SameChecked (B.check_body types a rest) (B.check_body types b rest)
+
+  same_next : (a b : Checked) → SameChecked a b → (rest : Body) → Follows rest
+      → (done : Body) → SameChecked (then types (append done a.0) a.1 rest) (then types (append done b.0) b.1 rest)
+  same_next (x, none) (y, none) (is, _) rest _ done = (ap (λ it. append (append done it) rest) is, tt)
+  same_next (x, some a) (y, some b) (is, same) rest follows done =
+      let next = follows a b same in (ap₂ (λ it after. append (append done it) after) is next.0, next.1)
+  same_next (_, none) (_, some _) (_, never) _ _ _ = absurd never
+  same_next (_, some _) (_, none) (_, never) _ _ _ = absurd never
+
+  -- One statement, and then the rest.
+  pub first_then : (facts : B.Facts) (first : Statement) (rest : Body)
+      → B.check_body types facts (first ⨾ rest)
+        ≡ (let one = B.check_statement types facts first in then types one.0 one.1 rest)
+  first_then facts first rest = go (B.check_statement types facts first) refl
+    where
+      go : (one : Checked) → B.check_statement types facts first ≡ one
+          → B.check_body types facts (first ⨾ rest) ≡ then types one.0 one.1 rest
+      go (_, none) is = rw is refl
+      go (_, some _) is = rw is refl
+
+  same_cond : (test : Operand) (on_true on_false : Body) {a b : B.Facts} → Same a b
+      → (o : Option Bool) → B.known types a test ≡ o
+      → Follows on_true → Follows on_false
+      → SameChecked (B.check_statement types a (Statement.cond test on_true on_false))
+          (B.check_statement types b (Statement.cond test on_true on_false))
+  same_cond test on_true on_false {a} {b} same (some true) is follows _ =
+      let other = sym (same_known same test) ∙ is in rw (is, other) (follows a b same)
+  same_cond test on_true on_false {a} {b} same (some false) is _ follows =
+      let other = sym (same_known same test) ∙ is in rw (is, other) (follows a b same)
+  same_cond test on_true on_false {a} {b} same none is there elsewhere =
+      let other = sym (same_known same test) ∙ is in
+      let t = there _ _ (same_inside same test true) in
+      let f = elsewhere _ _ (same_inside same test false) in
+      rw (is, other)
+        (ap₂ (λ x y. Statement.cond test x y ⨾ skip) t.0 f.0,
+          same_joined _ _ _ _ t.1 f.1 (same_only same _))
+
+  mutual
+    pub same_body : (body : Body) → Follows body
+    same_body skip _ _ same = (refl, same)
+    same_body (first ⨾ rest) a b same =
+        checked_both (checked_self (first_then a first rest))
+          (checked_both
+            (same_next (B.check_statement types a first) (B.check_statement types b first) (same_statement first same)
+              rest (same_body rest) skip)
+            (checked_self (sym (first_then b first rest))))
+
+    same_statement : (it : Statement) {a b : B.Facts} → Same a b
+        → SameChecked (B.check_statement types a it) (B.check_statement types b it)
+    same_statement (assign x e) same = (refl, same_assigned same x e)
+    same_statement (bulk x _ _) same = (refl, same_written same x)
+    same_statement (call x _ _) same = (refl, same_written same x)
+    same_statement (read_constant x _ _ _) same = (refl, same_written same x)
+    same_statement (with_storage x ty body) same =
+        let inner = same_body body _ _ (same_only same (B.ignores x)) in
+        (ap (λ it. with_storage x ty it ⨾ skip) inner.0, inner.1)
+    same_statement (Statement.cond test on_true on_false) {a} {b} same =
+        same_cond test on_true on_false same (B.known types a test) refl (same_body on_true) (same_body on_false)
+    same_statement (switch on arms) same =
+        (ap (λ it. switch on it ⨾ skip) (same_arms arms same), same_only same _)
+    same_statement (block body) same = (ap (λ it. block it ⨾ skip) (same_body body _ _ same).0, same_only same _)
+    same_statement (loop body) same = (ap (λ it. loop it ⨾ skip) (same_body body _ _ (same_only same _)).0, tt)
+    same_statement (exit _) _ = (refl, tt)
+    same_statement (return _) _ = (refl, tt)
+    same_statement (abort _) _ = (refl, tt)
+    same_statement unreachable _ = (refl, tt)
+    same_statement (store _ _) same = (refl, same)
+    same_statement (vector _ _) same = (refl, same)
+    same_statement (with_witness _ _ _ _ _) same = (refl, same)
+    same_statement (label _) same = (refl, same)
+
+    same_arms : (arms : Arms) {a b : B.Facts} → Same a b → B.check_arms types a arms ≡ B.check_arms types b arms
+    same_arms (arm keys body rest) same = ap₂ (arm keys) (same_body body _ _ same).0 (same_arms rest same)
+    same_arms (otherwise body) same = ap otherwise (same_body body _ _ same).0
+
+  -- ---- The bodies that wait
+
+  same_then : (done : Body) (x y : Option B.Facts) → SameEnd x y → (rest : Body)
+      → SameChecked (then types done x rest) (then types done y rest)
+  same_then done (some a) (some b) same rest =
+      let next = same_body rest a b same in (ap (append done) next.0, next.1)
+  same_then _ none none _ _ = (refl, tt)
+  same_then _ (some _) none never _ = absurd never
+  same_then _ none (some _) never _ = absurd never
+
+  same_from : {done done' : Body} {x y : Option B.Facts} → done ≡ done' → SameEnd x y → (rest : Body)
+      → SameChecked (then types done x rest) (then types done' y rest)
+  same_from {done} {x} {y} is same rest =
+      checked_both (same_then done x y same rest) (checked_self (ap (λ it. then types it y rest) is))
+
+  same_ended : {done done' : Body} → done ≡ done' → (ended : Option B.Facts) (rest : Body)
+      → SameChecked (then types done ended rest) (then types done' ended rest)
+  same_ended is ended rest = checked_self (ap (λ it. then types it ended rest) is)
+
+  same_resumed : (out rest : Body) (after : After) (x y : Checked) → SameChecked x y
+      → SameChecked (resumed types out rest after x) (resumed types out rest after y)
+  same_resumed out rest After.Nothing x y same = same_from same.0 same.1 rest
+  same_resumed out rest (After.Storage _ _) x y same =
+      same_from (ap (λ it. append out (with_storage _ _ it ⨾ skip)) same.0) same.1 rest
+  same_resumed out rest (After.First _ _ _ _ _) x y same =
+      same_from (ap (λ it. append out (Statement.cond _ it _ ⨾ skip)) same.0)
+        (same_joined x.1 y.1 _ _ same.1 (ends_self _) (λ _. refl)) rest
+  same_resumed out rest (After.Second _ _ _ _ _ ended) x y same =
+      same_from (ap (λ it. append out (Statement.cond _ _ it ⨾ skip)) same.0)
+        (same_joined _ _ x.1 y.1 (ends_self (option_map facts_of ended)) same.1 (λ _. refl)) rest
+  same_resumed out rest (After.Arms on keys arms last checked facts kept) x y same =
+      same_ended (ap (λ it. append out (
+          switch (operand_of on)
+            (arms_onto checked (arm keys it (B.check_arms types (facts_of facts) (arms_with body_of arms last))))
+          ⨾ skip))
+        same.0) (some (B.only (λ f. frees_arms f arms) (facts_of kept))) rest
+  same_resumed out rest (After.Otherwise on checked kept) x y same =
+      same_ended (ap (λ it. append out (switch (operand_of on) (arms_onto checked (otherwise it)) ⨾ skip)) same.0)
+        (some (facts_of kept)) rest
+  same_resumed out rest (After.Block kept) x y same =
+      same_ended (ap (λ it. append out (block it ⨾ skip)) same.0) (some (facts_of kept)) rest
+  same_resumed out rest After.Loop x y same = same_ended (ap (λ it. append out (loop it ⨾ skip)) same.0) none rest
+
+  pub same_around : (all : List Around) (x y : Checked) → SameChecked x y
+      → SameChecked (around_all types all x) (around_all types all y)
+  same_around [] _ _ same = same
+  same_around (first ∷ rest) x y same = same_around rest _ _ (same_resumed _ _ first.after x y same)
+
+  pub pushed : {old new : List Around} {frame : Around} {x goal : Checked}
+      → new ≡ old ++ [ frame ]
+      → SameChecked (around_it types frame x) goal
+      → SameChecked (around_all types (reversed new) x) (around_all types (reversed old) goal)
+  pushed {old} {frame} {x} {goal} is same =
+      checked_both
+        (checked_self (ap (λ all. around_all types all x) (ap reversed is ∙ reversed_push old frame)))
+        (same_around (reversed old) _ goal same)
+
+  pub stayed : {old new : List Around} {x goal : Checked}
+      → new ≡ old
+      → SameChecked x goal
+      → SameChecked (around_all types (reversed new) x) (around_all types (reversed old) goal)
+  stayed {old} {x} {goal} is same =
+      checked_both (checked_self (ap (λ all. around_all types (reversed all) x) is))
+        (same_around (reversed old) x goal same)
+
+  pub popped_from : {old new : List Around} {frame : Around} {x : Checked}
+      → old ≡ new ++ [ frame ]
+      → around_all types (reversed old) x ≡ around_all types (reversed new) (around_it types frame x)
+  popped_from {new} {frame} {x} is = ap (λ all. around_all types all x) (ap reversed is ∙ reversed_push new frame)
+
+  then_later : (out done : Body) (ended : Option B.Facts) (rest : Body)
+      → (let it = then types done ended rest in (append out it.0, it.1)) ≡ then types (append out done) ended rest
+  then_later out done none rest = ap (λ it. (it, none)) (sym (bodies_assoc out done rest))
+  then_later out done (some facts) rest =
+      let next = B.check_body types facts rest in ap (λ it. (it, next.1)) (sym (bodies_assoc out done next.0))
+
+  -- What comes next in a body.
+  pub steps : (out : Body) (facts : B.Facts) {old rest : Body} {first : Statement} → old ≡ (first ⨾ rest)
+      → then types out (some facts) old
+        ≡ (let one = B.check_statement types facts first in then types (append out one.0) one.1 rest)
+  steps out facts {rest} {first} is =
+      let one = B.check_statement types facts first in
+      ap (λ it. then types out (some facts) it) is
+      ∙ ap (λ (it : Checked). (append out it.0, it.1)) (first_then facts first rest)
+      ∙ then_later out one.0 one.1 rest
+
+  -- ---- Into a statement, and out of it
+
+  pub nested : {fresh : Body} → fresh ≡ skip → (facts : B.Facts) (body : Body)
+      → then types fresh (some facts) body ≡ B.check_body types facts body
+  nested is facts body = ap (λ it. then types it (some facts) body) is
+
+  -- What is left after this statement, which is not yet put behind `out`.
+  abbrev pub After_one : (out : Body) → B.Facts → Statement → (rest : Body) → Checked
+  After_one out facts first rest =
+      let one = B.check_statement types facts first in then types (append out one.0) one.1 rest
+
+  pub entered : {old new : List Around} {frame : Around} {x goal : Checked} {out rest left : Body} {facts : B.Facts}
+      {first : Statement}
+      → new ≡ old ++ [ frame ]
+      → left ≡ (first ⨾ rest)
+      → SameChecked (then types out (some facts) left) goal
+      → SameChecked (around_it types frame x) (After_one out facts first rest)
+      → SameChecked (around_all types (reversed new) x) (around_all types (reversed old) goal)
+  entered {out} {facts} pushes is holds enters =
+      pushed pushes (checked_both enters (checked_both (checked_self (sym (steps out facts is))) holds))
+
+  pub went : {out out' rest left : Body} {facts facts' : B.Facts} {first : Statement} {goal : Checked}
+      → left ≡ (first ⨾ rest)
+      → out' ≡ append out (first ⨾ skip)
+      → SameChecked (first ⨾ skip, some facts') (B.check_statement types facts first)
+      → SameChecked (then types out (some facts) left) goal
+      → SameChecked (then types out' (some facts') rest) goal
+  went {out} {rest = rest} {facts} {facts'} {first = first} is pushes same holds =
+      let one = B.check_statement types facts first in
+      checked_both (same_from {x = some facts'} {y = one.1} (pushes ∙ ap (append out) same.0) same.1 rest)
+        (checked_both (checked_self (sym (steps out facts is))) holds)
+
+  mod _ (out rest : Body) where
+    pub enters_storage : {fresh : Body} {inner : B.Facts} (x : Local) (ty : Written) (body : Body) (facts : B.Facts)
+        → fresh ≡ skip
+        → inner ≡ B.kill x facts
+        → resumed types out rest (After.Storage x ty) (then types fresh (some inner) body)
+          ≡ After_one out facts (with_storage x (ty_of ty) body) rest
+    enters_storage x ty body facts fresh killed =
+        ap (resumed types out rest (After.Storage x ty))
+          (nested fresh _ body ∙ ap (λ it. B.check_body types it body) killed)
+
+    pub enters_first : {fresh : Body} (test : Taken) (on_true on_false : Packed) (facts there elsewhere : List Fact)
+        → fresh ≡ skip
+        → B.known types (facts_of facts) (operand_of test) ≡ none
+        → Same (facts_of there) (B.inside types (operand_of test) true (facts_of facts))
+        → Same (facts_of elsewhere) (B.inside types (operand_of test) false (facts_of facts))
+        → SameChecked
+            (resumed types out rest (After.First test on_true on_false facts elsewhere)
+              (then types fresh (some (facts_of there)) (body_of on_true)))
+            (After_one out (facts_of facts) (Statement.cond (operand_of test) (body_of on_true) (body_of on_false))
+              rest)
+    enters_first test on_true on_false facts there elsewhere fresh unknown first second =
+        let t = same_body (body_of on_true) _ _ first in
+        let f = same_body (body_of on_false) _ _ second in
+        rw (fresh, unknown)
+          (same_from (ap₂ (λ a b. append out (Statement.cond (operand_of test) a b ⨾ skip)) t.0 f.0)
+            (same_joined _ _ _ _ t.1 f.1 (λ _. refl)) rest)
+
+    pub enters_taken : {fresh : Body} (test : Operand) (on_true on_false taken : Body) (facts : B.Facts) (v : Bool)
+        → B.known types facts test ≡ some v
+        → taken ≡ cond v on_true on_false
+        → resumed types fresh rest After.Nothing (then types out (some facts) taken)
+          ≡ After_one out facts (Statement.cond test on_true on_false) rest
+    enters_taken test on_true on_false taken facts true is taken-is = rw (is, taken-is) refl
+    enters_taken test on_true on_false taken facts false is taken-is = rw (is, taken-is) refl
+
+    pub enters_switch : (it : Waiting) (facts : List Fact)
+        → it.checked ≡ []
+        → it.facts ≡ facts
+        → facts_of it.kept ≡ B.only (λ f. frees_each f [ record { now = it.otherwise } ]) (facts_of facts)
+        → switched types out rest it
+          ≡ After_one out (facts_of facts) (switch (operand_of it.on) (arms_with body_of it.arms it.otherwise)) rest
+    enters_switch it facts none_yet same kept =
+        rw (none_yet, same, kept,
+            only_twice (λ f. frees_arms f it.arms) (λ f. frees_each f [ record { now = it.otherwise } ])
+              (facts_of facts),
+            only_alike _ (λ f. B.frees_arms f (arms_with body_of it.arms it.otherwise) && true)
+              (λ f. grind_qf (frees_all_arms f it.arms it.otherwise)) (facts_of facts))
+          refl
+
+    pub enters_block : {fresh : Body} (body : Packed) (facts kept : List Fact)
+        → fresh ≡ skip
+        → facts_of kept ≡ B.only (λ f. frees_each f [ record { now = body } ]) (facts_of facts)
+        → resumed types out rest (After.Block kept) (then types fresh (some (facts_of facts)) (body_of body))
+          ≡ After_one out (facts_of facts) (block (body_of body)) rest
+    enters_block body facts kept fresh is =
+        rw (fresh, is, only_alike _ (λ f. B.frees f (body_of body)) (λ _. grind_qf) (facts_of facts)) refl
+
+    pub enters_loop : {fresh : Body} (body : Packed) (facts kept : List Fact)
+        → fresh ≡ skip
+        → facts_of kept ≡ B.only (λ f. frees_each f [ record { now = body } ]) (facts_of facts)
+        → resumed types out rest After.Loop (then types fresh (some (facts_of kept)) (body_of body))
+          ≡ After_one out (facts_of facts) (loop (body_of body)) rest
+    enters_loop body facts kept fresh is =
+        rw (fresh, is, only_alike _ (λ f. B.frees f (body_of body)) (λ _. grind_qf) (facts_of facts)) refl
+
+    pub enters_last : {fresh : Body} (it : Waiting)
+        → fresh ≡ skip
+        → it.arms ≡ []
+        → resumed types out rest (After.Otherwise it.on it.checked it.kept)
+            (then types fresh (some (facts_of it.facts)) (body_of it.otherwise))
+          ≡ switched types out rest it
+    enters_last it fresh no_arms = rw (fresh, no_arms, only_all (λ _. true) (λ _. refl) (facts_of it.kept)) refl
+
+    pub enters_arm : {fresh : Body} (it : Waiting) (first : Arm) (others : List Arm) (kept : List Fact)
+        → fresh ≡ skip
+        → it.arms ≡ first ∷ others
+        → facts_of kept ≡ B.only (λ f. frees_each f [ record { now = first.body } ]) (facts_of it.kept)
+        → resumed types out rest (After.Arms it.on first.keys others it.otherwise it.checked it.facts kept)
+            (then types fresh (some (facts_of it.facts)) (body_of first.body))
+          ≡ switched types out rest it
+    enters_arm it first others kept fresh arms is =
+        rw (fresh, arms, is,
+            only_twice (λ f. frees_arms f others) (λ f. frees_each f [ record { now = first.body } ])
+              (facts_of it.kept),
+            only_alike _ (λ f. frees_arms f (first ∷ others)) (λ _. grind_qf) (facts_of it.kept))
+          refl
+
+pub arms_push : (checked : List Arm) (it : Arm) (last : Arms)
+    → arms_onto (checked ++ [ it ]) last ≡ arms_onto checked (arm it.keys (body_of it.body) last)
+arms_push [] _ _ = refl
+arms_push (first ∷ checked) it last = ap (arm first.keys (body_of first.body)) (arms_push checked it last)
+
+-- The arms of a `Switch` that is written, with its last body.
+pub arms_last : (checked : List Arm) (last : Packed)
+    → arms_with body_of checked last ≡ arms_onto checked (otherwise (body_of last))
+arms_last [] _ = refl
+arms_last (first ∷ checked) last = ap (arm first.keys (body_of first.body)) (arms_last checked last)
+
+pub append_skip : (body : Body) → append body skip ≡ body
+append_skip skip = refl
+append_skip (first ⨾ rest) = ap (λ it. first ⨾ it) (append_skip rest)
+
+-- ---- Work
+
+pub work_pushed : (old : List Around) (frame : Around)
+    → work_around (old ++ [ frame ]) ≡ work_around old + (work_in (body_of frame.rest) + work_after frame.after)
+work_pushed [] _ = omega
+work_pushed (first ∷ rest) frame = omega (work_pushed rest frame)
+
+pub pushed_work : {old new : List Around} {frame : Around} → new ≡ old ++ [ frame ]
+    → work_around new ≡ work_around old + (work_in (body_of frame.rest) + work_after frame.after)
+pushed_work {old} {frame = frame} is = ap work_around is ∙ work_pushed old frame
+
+work_arms_some : (it : Arms) → 1 ≤ work_in_arms it
+work_arms_some (arm _ _ _) = omega
+work_arms_some (otherwise _) = omega
+
+pub work_some : (it : Statement) → 1 ≤ work_of it
+work_some (switch _ arms) = work_arms_some arms
+work_some (with_storage _ _ _) = omega
+work_some (Statement.cond _ _ _) = omega
+work_some (block _) = omega
+work_some (loop _) = omega
+work_some (assign _ _) = omega
+work_some (store _ _) = omega
+work_some (vector _ _) = omega
+work_some (bulk _ _ _) = omega
+work_some (call _ _ _) = omega
+work_some (read_constant _ _ _ _) = omega
+work_some (with_witness _ _ _ _ _) = omega
+work_some (exit _) = omega
+work_some (return _) = omega
+work_some (label _) = omega
+work_some (abort _) = omega
+work_some unreachable = omega
