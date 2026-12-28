@@ -6,7 +6,8 @@
 #   seed          ubuntu-latest      that one cross-builds the first ARM64 compiler
 #   self-host     ubuntu-24.04-arm   that one builds stage 1, and stage 1 builds stage 2. All of Rattle's code must be equal
 #                                    in the three, though the first was made on x86-64. AnTT's part isn't compared
-#   check         ubuntu-24.04-arm   stage 2 builds, proves and refuses in an image that has no files, and is packed
+#   check         ubuntu-24.04-arm   the static stage 1 compiler builds, proves and refuses in an empty image.
+#                                    Pack that compiler after the checks pass.
 #   proofs        ubuntu-24.04-arm   prove all seven crates, reinstall with proofs and check the MIR verdict on hello
 #
 # So all archives of a release come from one tested compiler. Two equal stages show that the compiler makes itself, not
