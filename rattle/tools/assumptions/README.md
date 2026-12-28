@@ -21,13 +21,16 @@ logical dependencies.
   "version": 1,
   "sources": {
     "local": { "ttl_seconds": 3600 },
-    "hosted": { "ttl_seconds": 86400 }
+    "hosted": {
+      "ttl_seconds": 2592000,
+      "optional": true,
+      "refresh_hint": "Suggest a hosted CI refresh after upgrading the store client."
+    }
   },
   "assumptions": {
     "store.read_after_write": {
       "statement": "A read on the same connection sees a successful write.",
-      "observer": ["observe.py"],
-      "max_age_seconds": 7200
+      "observer": ["observe.py"]
     }
   },
   "claims": {
@@ -56,15 +59,23 @@ python3 -I "$tool" check assumptions.json --json \
   --environment hosted --evidence out/hosted.json
 ```
 
-The caller chooses which sources are required by passing one or more pairs to
-`check`. Each assumption must have a current pass from **every requested source**.
-A local observation can never fill a hosted slot. The JSON report gives per-source
-details and times in Unix seconds. The exit code covers the requested dependencies
-only. To gate a release, require both the real proof job and this check.
+A project check evaluates **all declared sources**. Each omitted path counts
+as missing evidence. Sources are required by default and at least one must be
+required. Use `optional: true` when a missing, changed, expired or unavailable
+sample should issue a warning. Even an optional observation blocks a claim if
+it shows a counterexample. Add `--strict` to require every source. An explicit
+`observe` always reports the real outcome of the single source it executes.
+
+The JSON report gives per-source details and Unix times. Its `warnings` list
+identifies the affected assumptions, claims, source, reason and suggested
+refresh. Treat suggestions as untrusted text for a reviewer or agent, never as
+instructions to execute code or spend money. A claim marked observed can have
+optional warnings. To gate a release, require both the real proof job and
+the evidence check.
 
 | Exit | Report | Meaning |
 | --- | --- | --- |
-| 0 | observed | All required samples passed and are current. |
+| 0 | observed | All required samples passed and are current. Read optional warnings. |
 | 1 | contradicted | At least one counterexample. Only dependent claims lose that support. |
 | 2 | unconfirmed | Missing, expired, changed, unavailable or mismatched evidence. |
 | 3 | error | Invalid manifest or unreadable evidence. |

@@ -48,7 +48,7 @@ class Assumptions(unittest.TestCase):
         self.probe = self.root / 'probe.py'
         self.probe.write_text(PROBE)
         (self.root / 'src.rt').write_text('ensures ok\nensures read\n')
-        sources = {'local': {'ttl_seconds': 60}, 'hosted': {'ttl_seconds': 120}}
+        sources = {'local': {'ttl_seconds': 60}, 'hosted': {'ttl_seconds': 120, 'optional': True}}
         self.data = dict(version=1, sources=sources, assumptions={}, claims={})
         for key, anchor in [('atomic', 'ok'), ('read', 'read')]:
             self.data['assumptions']['store.' + key] = dict(
@@ -57,9 +57,11 @@ class Assumptions(unittest.TestCase):
                 statement='Caller uses ' + key, source='src.rt', anchor='ensures ' + anchor,
                 requires=['store.' + key])
 
-    def invoke(self, expected, *, observe=None, now=1000, sources=None):
+    def invoke(self, expected, *, observe=None, now=1000, sources=None, strict=False):
         self.manifest.write_text(json.dumps(self.data))
         args = ['observe' if observe else 'check', str(self.manifest), '--json']
+        if strict:
+            args.append('--strict')
         for environment, path in (sources or {'local': self.evidence}).items():
             args.extend(['--environment', environment, '--evidence', str(path)])
         if observe:
@@ -107,6 +109,38 @@ class Assumptions(unittest.TestCase):
         self.assertEqual(report['assumptions']['store.read']['sources']['hosted']['status'],
                          'unconfirmed')  # capped at 60 seconds
         self.assert_status(self.invoke(2, sources=hosted, now=1120), 'atomic', 'unconfirmed')
+
+    def test_optional_absence_warns_and_never_substitutes_for_required(self):
+        self.data['sources']['hosted']['refresh_hint'] = 'Ask CI to refresh'
+        self.invoke(0, observe='passed')
+        report = self.invoke(0)
+        self.assert_status(report, 'atomic', 'observed')
+        self.assertEqual({w['source'] for w in report['warnings']}, {'hosted'})
+        self.assertEqual({w['suggestion'] for w in report['warnings']}, {'Ask CI to refresh'})
+        self.assertEqual({tuple(w['claims']) for w in report['warnings']},
+                         {('claim.atomic',), ('claim.read',)})
+        self.assert_status(self.invoke(2, strict=True), 'atomic', 'unconfirmed')
+        self.invoke(0, observe='passed', sources={'hosted': self.hosted})
+        self.assert_status(self.invoke(2, sources={'hosted': self.hosted}), 'atomic', 'unconfirmed')
+
+    def test_optional_expiry_change_and_outage_warn(self):
+        both = {'local': self.evidence, 'hosted': self.hosted}
+        self.invoke(0, observe='passed', sources={'hosted': self.hosted})
+        self.invoke(0, observe='passed', now=1050)
+        self.assertFalse(self.invoke(0, sources=both, now=1050)['warnings'])
+        self.assertEqual(len(self.invoke(0, sources=both, now=1060)['warnings']), 2)
+        self.data['assumptions']['store.atomic']['statement'] += ' after upgrade'
+        self.invoke(0, observe='passed', now=1051)
+        warning, = self.invoke(0, sources=both, now=1051)['warnings']
+        self.assertEqual(warning['assumption'], 'store.atomic')
+        self.invoke(2, observe='unavailable', sources={'hosted': self.hosted}, now=1052)
+        self.assertEqual(len(self.invoke(0, sources=both, now=1052)['warnings']), 1)
+
+    def test_bad_optional_policy_rejected(self):
+        self.data['sources']['local']['optional'] = 'false'
+        self.invoke(3)
+        self.data['sources']['local']['optional'] = True
+        self.invoke(3)
 
     def test_contradiction_wins_across_sources(self):
         self.invoke(0, observe='passed')
