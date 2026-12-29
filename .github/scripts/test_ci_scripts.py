@@ -955,8 +955,10 @@ class Reviews(unittest.TestCase):
         listed = re.search(r"^### Trusted base .*?^```\n(.*?)^```$", rules_text, re.MULTILINE | re.DOTALL)[1].split()
         setting = json.loads((HERE.parents[1] / ".battleship/train.json").read_text(encoding="utf-8"))
         self.assertGreater(len(listed), 0)
+        # A verdict against it holds whatever label it has.
+        self.assertEqual(setting["rejected"], ["REJECT_"])
         self.assertEqual(setting["review"], {
-            "label": "reviewed", "titles": ["NEEDS_TRUSTED_BASE_REVIEW", "REJECT_"], "commits": ["Contract-Change:"],
+            "label": "reviewed", "titles": ["NEEDS_TRUSTED_BASE_REVIEW"], "commits": ["Contract-Change:"],
             "paths": [".github/workflows/**", *listed]})
 
 

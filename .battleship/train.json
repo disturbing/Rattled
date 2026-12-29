@@ -1,9 +1,10 @@
 {
   "checks": ["ci"],
   "most": 8,
+  "rejected": ["REJECT_"],
   "review": {
     "label": "reviewed",
-    "titles": ["NEEDS_TRUSTED_BASE_REVIEW", "REJECT_"],
+    "titles": ["NEEDS_TRUSTED_BASE_REVIEW"],
     "commits": ["Contract-Change:"],
     "paths": [
       ".github/workflows/**",
