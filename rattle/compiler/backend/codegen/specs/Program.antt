@@ -11,7 +11,7 @@ from Rattle.codegen.types use unit-Named as Named
 from Rattle.link.specs.Loading use file_of
 from Rattle.linux.specs.Claim use MeetsClaim
 from Rattle.linux.specs.Executable use IsCompiledFrom
-from Rattle.mir.specs.Items use function_of, impl_of, static_of, thread_local_of, type_definition_of
+from Rattle.mir.specs.Items use function_of, impl_of, written_static_of, thread_local_of, type_definition_of
 from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
 from Rattle.mir.specs.Types.Items.ItemFunction use Function
 from Rattle.mir.types use item-Declaration as Kinds
@@ -39,7 +39,7 @@ as_impl (Kinds.Impl it) = some (impl_of it)
 as_impl _ = none
 
 abbrev pub as_static : Declaration → Option Mir.Static
-as_static (Kinds.Static it) = some (static_of it)
+as_static (Kinds.Static it) = some (written_static_of it)
 as_static _ = none
 
 abbrev pub as_thread_local : Declaration → Option Mir.ThreadLocal

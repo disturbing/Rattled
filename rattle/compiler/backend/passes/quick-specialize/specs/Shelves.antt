@@ -4,6 +4,7 @@
 -- The one program that a library stands for: each id means the first item that has it.
 
 from Prim.Native.Nat use ℕ
+from Rattle.layout.specs.Sources use as_thread_local
 from Rattle.layout.specs.Types.Item use Item
 from Rattle.mir.specs.Items use impl_of, type_definition_of
 from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
@@ -65,7 +66,7 @@ declarations_of library = record {
   types = λ id. declared_by as_type (item_in library id);
   impls = λ id. declared_by as_impl (item_in library id);
   any_trait = 0;
-  thread_locals = λ _. none;
+  thread_locals = λ id. declared_by as_thread_local (item_in library id);
 }
 
 -- It has no functions yet: the bodies that have been read are added to it.

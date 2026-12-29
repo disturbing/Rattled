@@ -44,7 +44,6 @@ pub fn input_statics() -> Vec<(ItemId, PackedDeclaration)>
     ensures ids { map (λ it. it.0) result ≡ input_ids }
     ensures statics { map (λ it. static_in it.1) result ≡ map some (input_statics no_inputs) }
 {
-    todo!("data: input_statics");
     wasm32::input_statics()
 }
 
@@ -60,7 +59,6 @@ pub fn static_datum(program: &mut Program<'_>, listed: &HashSet<ItemId>, id: Ite
     }
     ensures continues { Continues program.old program.new }
 {
-    todo!("data: static_datum");
     program.static_datum(listed, id)
 }
 
@@ -75,7 +73,6 @@ pub fn table_datum(program: &mut Program<'_>, it: Concrete) -> Option<Datum>
     }
     ensures continues { Continues program.old program.new }
 {
-    todo!("data: table_datum");
     program.table_datum(it)
 }
 
@@ -90,6 +87,5 @@ pub fn local_datum(program: &mut Program<'_>, id: ItemId) -> Option<Datum>
     }
     ensures continues { Continues program.old program.new }
 {
-    todo!("data: local_datum");
     program.local_datum(id)
 }

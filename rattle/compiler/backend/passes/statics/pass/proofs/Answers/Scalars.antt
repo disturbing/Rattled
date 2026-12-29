@@ -9,7 +9,7 @@ from Rattle.codegen.specs.Program use as_static
 use Rattle.goal_lemmas.specs.Bridge {𝓁} as bridge
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 use Rattle.goal_lemmas.specs.Loops as loops
-from Rattle.mir.specs.Items use static_of
+from Rattle.mir.specs.Items use written_static_of
 use Rattle.static_loads.crate.needs {𝓁} as goal
 from Rattle.static_loads.specs.Lemmas.Tables use declares_its_statics
 from Rattle.static_loads.specs.Scalars use IsKept
@@ -43,7 +43,7 @@ scalars-add_read_only-returns known = elim known.if-not-writable.branch [
   | inl way ↦ bridge.but known.args.found.new (
       simp (known.end-found, way.found-read_only-is)
         (λ statics among listed.
-            let item = static_of known.in-Static.field-0 in
+            let item = written_static_of known.in-Static.field-0 in
             let key = way.to_bits.result in
             let is_static : as_static known.args.declaration.now ≡ some item =
               rw (← (rw known.in-Static.is at known.get-item.ensures.value)) refl in

@@ -1,0 +1,20 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod TableData ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌≤◌
+from Rattle.layout.specs.Interpreting use Learns
+from Rattle.wasm32.crate.given use mini-data-tables-impl-Program-a-rows-given
+from Rattle.wasm32.specs.Data use Unchanged
+from Rattle.wasm32.specs.TableData use Through, row_count
+from std.Path use ◌≡◌
+
+abbrev pub mini-data-tables-impl-Program-a-rows {𝓁} : mini-data-tables-impl-Program-a-rows-given {𝓁, 0}
+mini-data-tables-impl-Program-a-rows = record {
+  loop-index = λ at.
+      (at.index ≤ at.index-end) × (at.index-end ≡ row_count at.args.found.now)
+      × Unchanged at.args.self.old at.self.old
+      × Learns at.args.self.old.types at.self.old.types λ m.
+          Through m at.args.witness at.args.found.now at.index at.chunks;
+}

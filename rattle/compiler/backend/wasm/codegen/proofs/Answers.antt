@@ -3,20 +3,27 @@
 
 pub mod Bodies
 pub mod Checks
+pub mod ChunkData
 pub mod Close
 pub mod Code
+pub mod FieldData
 pub mod Helpers
 pub mod Joining
 pub mod Last
 pub mod Leb
 pub mod Library
 pub mod Listing
+pub mod Loading
 pub mod Mini
+pub mod References
 pub mod Resuming
 pub mod Runs
+pub mod ScalarData
 pub mod Selecting
 pub mod Sections
 pub mod Sinking
+pub mod StaticData
+pub mod TableData
 pub mod Tables
 pub mod Types
 pub mod Commands

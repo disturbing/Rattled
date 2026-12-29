@@ -11,7 +11,7 @@ from Rattle.codegen.specs.Program use as_impl, as_thread_local, as_type, code_of
 from Rattle.codegen.types use unit-Named as Named
 from Rattle.layout.specs.Internal.Memos use FixedItems, Includes
 from Rattle.layout.specs.Sources use Declares
-from Rattle.mir.specs.Items use function_of, static_of, written_function_of
+from Rattle.mir.specs.Items use function_of, written_static_of, written_function_of
 from Rattle.mir.specs.Parts use fields_before, parts_before
 from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
 from Rattle.mir.specs.Types.Items.ItemFunction use Function
@@ -83,7 +83,7 @@ from_static : (items : List (Named Declaration)) (it : Mir.Static)
     → IsIn it (statics_of items)
     → (named : Named Declaration) × (own : _) × IsIn named items
       × (named.item ≡ Kinds.Static own)
-      × (it ≡ static_of own)
+      × (it ≡ written_static_of own)
 from_static [] _ never = absurd never
 from_static (record { id = _; name = _; item = Kinds.Static own } ∷ _) _ (inl same) =
     (_, own, inl refl, refl, same)
@@ -115,6 +115,9 @@ are_declared limits crates distinct = record {
     by_kind id (Kinds.Impl it) listed =
         sym (ap (λ list. with_id list id) (all_impls crates))
         ∙ is_found (declared as_impl) _ id (a_declaration (Kinds.Impl it)) _ distinct listed refl
+    by_kind id (Kinds.ThreadLocal it) listed =
+        sym (ap (λ list. with_id list id) (all_thread_locals crates))
+        ∙ is_found (declared as_thread_local) _ id (a_declaration (Kinds.ThreadLocal it)) _ distinct listed refl
     by_kind _ _ _ = tt
 
 mod _ {used : ℕ → Bool} where

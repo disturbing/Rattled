@@ -1,0 +1,41 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Loading {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+from Rattle.mir.specs.Constants use add_constant, add_constants, constant_of, constants_of as unpack
+use Rattle.wasm32.crate.needs {𝓁} as goal
+use Rattle.wasm_theory.specs.Mini.Data as D
+use RattleLanguage.Syntax as S
+from RattleLanguage.Syntax use no_constants, next_constant
+from RattleLinuxInputs.Inputs use constants_of
+from native.List use length-map
+from std.List use map
+from std.Path use ap, refl, ◌≡◌
+
+push : (xs : S.Constants) (x : S.Constant) (ys : S.Constants)
+    → add_constants (add_constant xs x) ys ≡ add_constants xs (next_constant x ys)
+push no_constants x ys = refl
+push (next_constant y xs) x ys = ap (next_constant y) (push xs x ys)
+
+end : (xs : S.Constants) → add_constants xs no_constants ≡ xs
+end no_constants = refl
+end (next_constant x xs) = ap (next_constant x) (end xs)
+
+pub loading-read_only_array-loop-it-preserved : goal.loading-read_only_array-loop-it-preserved-goal
+loading-read_only_array-loop-it-preserved k =
+    grind (usual, push (unpack k.loop-it.initial) (constant_of k.in-Some.field-0.now)
+      (constants_of (map constant_of k.borrow-next.new)))
+
+pub loading-read_only_array-returns-clause-written : goal.loading-read_only_array-returns-clause-written-goal
+loading-read_only_array-returns-clause-written k =
+    grind (usual, end (unpack k.loop-it.initial), length-map k.args.items.now constant_of)
+
+pub loading-read_only_array-returns : goal.loading-read_only_array-returns-goal
+loading-read_only_array-returns k =
+    grind (usual, end (unpack k.loop-it.initial), length-map k.args.items.now constant_of)
+
+pub loading-input_statics-returns-clause-data : goal.loading-input_statics-returns-clause-data-goal
+unfolding D.static_datum
+loading-input_statics-returns-clause-data k d test p = grind usual
