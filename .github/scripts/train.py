@@ -29,6 +29,8 @@ comments which files do, and it rides again once main merges cleanly into it. On
 rider is told nothing, since it may ride on the next train.
 
 Only what somebody wrote who may write to this repository rides, from a branch of it. All else waits for a person.
+GitHub never says that of an app, so the repository variable TRAIN_APP can name one app whose pull requests ride too, by the
+same rules. It should open them only for people who may write here.
 
 A pull request may change CI's own scripts. It is still tested by those of main: every trial puts main's `.github` in place
 of the group's, but for the list of known failures. So a changed script runs for the first time once it is on main.
@@ -469,14 +471,18 @@ def told_by_train(repository, number, run=gh):
                  ".[] | select(.user.login == \"github-actions[bot]\") | .body | @json", run=run)
 
 
-def may_write(repository, pull, run=gh):
+def may_write(repository, pull, run=gh, app=""):
     """Whether the author of a pull request may push here. Anyone may open one from a branch that somebody else pushed.
 
-    GitHub says `none` of an app, whatever the app may do. If it says nothing of the author, the answer is no.
+    GitHub says `none` of an app, whatever the app may do, so `app` is the login of the one that may. If it says nothing of
+    the author, the answer is no.
     """
     author = (pull["user"] or {}).get("login")
     if not author or (pull["head"]["repo"] or {}).get("full_name") != repository:
         return False
+    # No person's name can end like this, so the variable never lets a person in by mistake.
+    if author == app and author.endswith("[bot]") and pull["user"].get("type") == "Bot":
+        return True
     try:
         # It says `write` of a maintainer too, and `read` of one who only sorts issues.
         said = json.loads(run(f"repos/{repository}/collaborators/{quote(author, safe='')}/permission"))["permission"]
@@ -486,7 +492,7 @@ def may_write(repository, pull, run=gh):
     return said in ("admin", "write")
 
 
-def ready(repository, run=gh):
+def ready(repository, run=gh, app=""):
     pulls = lines(f"repos/{repository}/pulls?state=open&per_page=100", "--jq", ".[] | .number", run=run)
     for number in pulls:
         pull = json.loads(run(f"repos/{repository}/pulls/{number}"))
@@ -509,7 +515,7 @@ def ready(repository, run=gh):
         yield {
             "reviewed": bool(pushed) and max(labeled, default="") > pushed, "has_left": any(mark(head) in it for it in told),
             "number": number, "title": pull["title"], "head": head, "draft": pull["draft"], "base": pull["base"]["ref"],
-            "from": (pull["head"]["repo"] or {}).get("full_name"), "may_write": may_write(repository, pull, run),
+            "from": (pull["head"]["repo"] or {}).get("full_name"), "may_write": may_write(repository, pull, run, app),
             "labels": [it["name"] for it in pull["labels"]],
             "files": [it for both in files for it in both if it],
             "acknowledges": any("Contract-Change:" in it for it in commits),
@@ -650,7 +656,7 @@ def main(words):
     match words:
         case ["board", repository, plan]:
             window = last_window(repository)
-            riders, waiting = board(list(ready(repository)), repository, window, is_main_good(repository),
+            riders, waiting = board(list(ready(repository, app=os.environ.get("TRAIN_APP", ""))), repository, window, is_main_good(repository),
                                     trusted_base(RULES.read_text(encoding="utf-8")))
             commit = git("rev-parse", "HEAD")
             fetch(riders)
