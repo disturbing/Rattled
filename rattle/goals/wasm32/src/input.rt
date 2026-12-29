@@ -4,16 +4,32 @@
 //! What is pruned and optimized before `codegen` stands for the program. Step 11 of `PROOF.md`.
 //!
 //! Goes into `units` in `compiler/backend/wasm/input`. Uses `claim`, for the names of its statement.
-//!
-//! The statement is clear, but nothing here can name it yet. If `units(program, is_o3, pool)` gives `new`, then
-//! `ArePassed main (link x86_64 limits linux_calls old) (link x86_64 limits linux_calls new)`, where `old` and `new` are the
-//! `code_of` each crate. `ArePassed` is in `WasmBackend.Proof.PlatformOptimized`, which `wasm_theory` leaves out. Once
-//! `claim` has it there, propose a contract in place of this test.
-//!
-//! `pruning` and the optimizer have contracts of their own, but `optimized_mir` in `compiler/backend/build` has none.
-//! Whether those contracts give `ArePassed` as they are hasn't been tried.
 //! Scope: rattle/compiler/backend/wasm/input/**
-#[total]
-pub fn tested() {
-    todo!("//compiler/backend/wasm/input:wasm32_input_test")
+
+ghost { from Rattle.codegen.specs.Program use code_of };
+ghost { from Rattle.wasm_theory.specs.Backend.Proof.PlatformOptimized use ArePassed };
+ghost { from RattleGuarantees.Crates use link };
+ghost { from RattleLanguage.Target use x86_64 };
+ghost { from RattleLemmas.Results use IfOk };
+ghost { from RattleLinux.SystemCalls use linux_calls };
+ghost { from std.List use map };
+
+use backend::Program;
+use codegen::{BuildError, Unit};
+use pool::Pool;
+
+/// Rattle's passes, one after another, take the crates to the result, and `ArePassed` carries a claim along. That holds of
+/// crates that nothing was done to as well. It says nothing of `program.assembly`, or of when there is an error.
+///
+/// Not `#[total]`, as nothing proves that the MIR optimizer ends.
+#[never_panics]
+pub fn units(program: Program<'_>, is_o3: bool, pool: &Pool) -> Result<Vec<Unit>, BuildError>
+    ensures {
+        IfOk result λ new.
+          ArePassed program.main
+            (link x86_64 program.limits linux_calls (map code_of program.crates.now))
+            (link x86_64 program.limits linux_calls (map code_of new))
+    }
+{
+    wasm32_input::units(program, is_o3, pool)
 }
