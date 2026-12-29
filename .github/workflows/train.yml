@@ -11,6 +11,8 @@
 # It is dry until the repository variable TRAIN_LANDS is `on`: until then `tell` and `land` are skipped, and the summary
 # of `ride` says what would land. No label is needed to ride, so a draft is how to say "not yet". Only what asks for a person's
 # review waits for the label `reviewed`, put on after its last push.
+# The repository variable TRAIN_APP can name one app, as `NAME[bot]`, whose pull requests ride like those of a person who may
+# write here. Without it, no app's do.
 #
 # Who may do what:
 # - `ride` runs the pull requests' code, so it has no right to write, no secret and only reads the shared cache.
@@ -101,6 +103,7 @@ jobs:
         id: board
         env:
           GH_TOKEN: ${{ github.token }}
+          TRAIN_APP: ${{ vars.TRAIN_APP }}
         run: |
           set -euo pipefail
           python3 -I .github/scripts/train.py board "$GITHUB_REPOSITORY" "$RUNNER_TEMP/plan.json"
