@@ -1,0 +1,182 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A scalar static has either a known number of uninitialized bytes or a literal bit pattern.
+
+ghost { from Rattle.layout.specs.Handles use Agrees, Meaning, value_of };
+ghost { from Rattle.layout.specs.Interpreting use IsMeaningOf, Learns };
+ghost { from Rattle.mir.specs.Constants use constants_of };
+ghost { from Rattle.mir.specs.Meaning use format_of, ty_of };
+ghost { from Rattle.wasm32.specs.Data use Unchanged, chunk_of };
+ghost { from Rattle.wasm32.specs.ScalarData use Spells };
+ghost { use Rattle.wasm_theory.specs.Mini.Data as D };
+ghost { use Rattle.wasm_theory.specs.Mini.Item as I };
+ghost { use Rattle.wasm_theory.specs.Mini.Objects as O };
+ghost { from RattleDenotation.Context use Context, concrete };
+ghost { from RattleLanguage.Floats use float_size, some_nan };
+ghost { use RattleLanguage.Syntax as Syntax };
+ghost { from RattleLanguage.Types use GenericArgs, instance_of };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from std.List use map };
+ghost { from std.Option use some };
+
+use crate::mini::data::{Chunk, Chunks, digits};
+use crate::mini::operands::nan_bits;
+use crate::mini::program::{Program, concrete};
+use layout::{Concrete, Environment, View};
+use mir::{Constant, Constants, Format, Ty};
+
+/// Whether it needs more than this many bytes.
+fn is_over(n: u128, bytes: u64) -> bool
+    ensures { result ≡ not (ltb n (2 ^ (8 * bytes))) }
+{
+    bytes < 16 && n >> (8 * bytes) != 0
+}
+
+/// What a NaN with no bits is stored as.
+fn canonical_nan(format: Format) -> u128
+    ensures { result ≡ some_nan (format_of format) 0 }
+{
+    match format {
+        Format::Binary32 => 0x7fc0_0000,
+        Format::Binary64 => 0x7ff8_0000_0000_0000,
+    }
+}
+
+fn size_of_float(format: Format) -> u64
+    ensures { result ≡ float_size (format_of format) }
+{
+    match format {
+        Format::Binary32 => 4,
+        Format::Binary64 => 8,
+    }
+}
+
+/// A raw pointer constant can initialize a non-null pointer, if its address isn't zero.
+fn scalar_bytes(wanted: Ty, own: Ty, bits: u128) -> Option<Vec<u8>>
+    ensures { IfSome result (Spells (ty_of wanted) (ty_of own) bits) }
+{
+    match (wanted, own) {
+        (Ty::Unit, Ty::Unit) if bits == 0 => return Some(Vec::new()),
+        (Ty::Bool, Ty::Bool) if bits < 2 => return Some(digits(1, bits)),
+        (Ty::RawPointer, Ty::RawPointer) if bits < 1 << 64 => return Some(digits(8, bits)),
+        (Ty::NonNull, Ty::RawPointer) if bits != 0 && bits < 1 << 64 => return Some(digits(8, bits)),
+        (Ty::Float(format), Ty::Float(own)) if format == own => {
+            let size = size_of_float(format);
+            if is_over(bits, size) {
+                return None;
+            }
+            return Some(digits(size, bits));
+        }
+        (Ty::MaybeNan(format), Ty::MaybeNan(own)) if format == own => {
+            let size = size_of_float(format);
+            if is_over(bits, size) {
+                return None;
+            }
+            if nan_bits(format, bits) {
+                return Some(digits(size, canonical_nan(format)));
+            }
+            return Some(digits(size, bits));
+        }
+        _ => None,
+    }
+}
+
+pub fn scalar_chunks(
+    program: &mut Program<'_>,
+    environment: &Environment,
+    wanted: Concrete,
+    ty: Ty,
+    bits: u128,
+) -> Option<Chunks>
+    ensures value {
+        Learns program.old.types program.new.types λ m.
+          (context : Context) → context.declarations ≡ m.program
+          → Agrees m environment.now context.environment
+          → (listed : ℕ → Bool) (places : I.Places) → IfSome result λ chunks.
+              D.scalar_chunks listed places context (value_of m wanted) (ty_of ty) bits ≡ some (map (chunk_of m) chunks)
+    }
+    ensures same { Unchanged program.old program.new }
+{
+    let given = concrete(environment, ty)?;
+    match program.types.try_view(wanted)? {
+        View::MaybeUninit(inner) => {
+            if given != wanted || bits != 0 {
+                return None;
+            }
+            let size = program.size(inner)?;
+            return Some(vec![Chunk::Zeros(size)]);
+        }
+        View::Scalar(Ty::Int(own)) => {
+            if given != wanted {
+                return None;
+            }
+            let size = (own.width() / 8) as u64;
+            if is_over(bits, size) {
+                return None;
+            }
+            return Some(vec![Chunk::Literal(digits(size, bits))]);
+        }
+        View::Scalar(own) => {
+            let bytes = scalar_bytes(own, program.scalar(given)?, bits)?;
+            return Some(vec![Chunk::Literal(bytes)]);
+        }
+        _ => None,
+    }
+}
+
+/// A restricted type is a struct whose one integer fills it. Check the raw bits in that field,
+/// before a signed integer could change how they are read.
+pub fn restricted(
+    program: &Program<'_>,
+    environment: &Environment,
+    wanted: Concrete,
+    variant: u32,
+    fields: &Constants<'_>,
+    first: u64,
+    last: u64,
+    size: u64,
+) -> Option<Chunks>
+    ensures {
+        (m : Meaning) → IsMeaningOf m program.now.types
+        → (context : Context) → context.declarations ≡ m.program
+        → Agrees m environment.now context.environment
+        → (listed : ℕ → Bool) (places : I.Places) (ty : Syntax.Ty)
+        → concrete context ty ≡ some (value_of m wanted)
+        → (id : ℕ) (args : GenericArgs) (def : Syntax.TypeDefinition)
+        → value_of m wanted ≡ instance_of id args
+        → m.program.types id ≡ some def
+        → def.repr.valid ≡ some (first, last)
+        → O.size m.program (value_of m wanted) ≡ some size
+        → IfSome result λ chunks.
+            D.by_semantics listed places context (value_of m wanted)
+              (Syntax.aggregate_constant ty variant (constants_of fields.now))
+              ≡ some (map (chunk_of m) chunks)
+    }
+{
+    let shape = program.instance_shape(wanted)?;
+    if shape.tag_of_variant(variant).is_some() || shape.untagged()? != variant {
+        return None;
+    }
+    if shape.field_count(variant)? != 1 {
+        return None;
+    }
+    let (offset, field) = shape.field(variant, 0)?;
+    let Ty::Int(int) = program.scalar(field)? else {
+        return None;
+    };
+    if offset != 0 || size != (int.width() / 8) as u64 {
+        return None;
+    }
+    let mut rest = fields.clone();
+    let Constant::Scalar(own, bits) = rest.next()? else {
+        return None;
+    };
+    if rest.next().is_some() || concrete(environment, own)? != field {
+        return None;
+    }
+    if is_over(bits, size) || bits < first as u128 || (last as u128) < bits {
+        return None;
+    }
+    Some(vec![Chunk::Literal(digits(size, bits))])
+}

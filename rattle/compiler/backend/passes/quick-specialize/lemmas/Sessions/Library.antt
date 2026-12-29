@@ -5,7 +5,7 @@
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
 from Rattle.layout.specs.Internal.Memos use Has
-from Rattle.layout.specs.Sources use Declares
+from Rattle.layout.specs.Sources use Declares, as_thread_local
 from Rattle.layout.specs.Types.Item use Item
 from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
 from Rattle.mir.types use item-Declaration as Declaration-variants
@@ -61,11 +61,12 @@ is_shelf shelf = record {
 
 declares_as_read : (all : Declarations) (id : ℕ) (declaration : Declaration)
     → (all.types id ≡ as_type declaration) × (all.impls id ≡ as_impl declaration)
+      × (all.thread_locals id ≡ as_thread_local declaration)
     → Declares all id declaration
 declares_as_read _ _ (Declaration-variants.«Type» _) reads = reads.0
 declares_as_read _ _ (Declaration-variants.Impl _) reads = reads.1
 declares_as_read _ _ (Declaration-variants.Static _) _ = tt
-declares_as_read _ _ (Declaration-variants.ThreadLocal _) _ = tt
+declares_as_read _ _ (Declaration-variants.ThreadLocal _) reads = reads.2
 
 pub has_first : (library : Library) (id : ℕ) (item : Item)
     → item_in library id ≡ Some item
@@ -74,7 +75,8 @@ pub has_first : (library : Library) (id : ℕ) (item : Item)
 has_first library id item found plain = (plain.has_id,
     plain.is_plain (declarations_of library) (
       declares_as_read (declarations_of library) id item.declaration
-        (ap (declared_by as_type) found, ap (declared_by as_impl) found)))
+        (ap (declared_by as_type) found, ap (declared_by as_impl) found,
+          ap (declared_by as_thread_local) found)))
 
 -- The search has come to the shelf at `index`.
 pub first_from : (shelves : List (Bor Shelf)) (index id : ℕ) (shelf : Bor Shelf) {own : Option Item}

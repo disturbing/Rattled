@@ -1,0 +1,252 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod ScalarData {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+from Rattle.layout.specs.Handles use Meaning, value_of
+from Rattle.layout.specs.Internal.Memos use HasShape
+from Rattle.layout.specs.Shape use at_field, field_count_of, offsets_in, types_in
+from Rattle.layout.specs.Types.Shape use Shape as Own
+from Rattle.layout.types use concrete-Concrete as Handle
+from Rattle.mir.specs.Constants use constants_of
+from Rattle.mir.specs.Meaning use int_ty_of, ty_of
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.specs.Data use learn
+use Rattle.wasm_theory.specs.Mini.Chunks as C
+use Rattle.wasm_theory.specs.Mini.Data as D
+use Rattle.wasm_theory.specs.Mini.Item as I
+use Rattle.wasm_theory.specs.Mini.Objects as O
+use Rattle.wasm_theory.specs.Mini.Layouts as L
+from Rattle.wasm_theory.specs.MiniProof.Objects.Layouts use size_found
+from RattleDenotation.Context use Context, concrete
+from RattleDenotation.Expressions use scalar_value
+from RattleLanguage.Bytes use Bytes, digits, from_offset, in_range, overwrite, range
+from RattleLanguage.Layout use layout_of, layout_within, shape_of
+from RattleLanguage.Layout.Scalars use Layout, Niche, if_outside, in_niche, int_layout, niche, restricted
+from RattleLanguage.Layout.Shapes use Field, Shape, aggregate_layout, tag_of_variant
+from RattleLanguage.Options use bind
+from RattleLanguage.Proofs.Bytes use Agree, read_written_number, same_type_iff
+from RattleLanguage.Proofs.Options use bind_found
+from RattleLanguage.Proofs.Value use eqb_IntTy_refl, fits-from_bits, to_bits-from_bits
+from RattleLanguage.Syntax use
+    IntTy, Ty, TypeDefinition, aggregate_constant, int, next_constant, no_constants, scalar_constant, u8
+from RattleLanguage.Target use little_endian, max_type_size, x86_64
+from RattleLanguage.Types use Concrete, Declarations, GenericArgs, instance_of, maybe_uninit_of, scalar
+use RattleLanguage.Value as V
+from RattleLanguage.Value use aggregate, from_bits, next_value, no_provenance, no_values, uninit, width
+from RattleLemmas.Proofs.Lists.Maps use get_elem?-map
+from RattleSep.Places.Layouts use GivesLayouts, gives_within, hiding, well_shaped
+from RattleSep.Places.Shapes use VariantMatches
+from native.Bool use eqb, leb, ltb
+from native.List use get_elem?, length
+from native.Nat use div-lt_iff_lt-mul, one-le-pow, pow-le-pow_right
+from std.Bool use Bool, not, true
+from std.List use List, [], map, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, map as option_map, none, some, some-injective
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub mini-data-scalars-is_over-returns : goal.mini-data-scalars-is_over-returns-goal
+mini-data-scalars-is_over-returns k =
+    let bound = 2 ^ (8 * k.args.bytes) in
+    let test = div-lt_iff_lt-mul {k = bound} {x = k.args.n} {y = 1} (one-le-pow (8 * k.args.bytes) 2 omega) in
+    elim k.after-if-bytes-lt16.branch [
+      | inl w ↦ grind (usual, test)
+      | inr w ↦ elim w.not-then-bytes-lt16.branch [
+        | inl big ↦
+            grind (usual, pow-le-pow_right {n = 2} omega {i = 128} {j = 8 * k.args.bytes}
+                (omega big.if-bytes-lt16.is))
+        | inr small ↦ grind (usual, test)
+      ]
+    ]
+
+pub mini-data-scalars-scalar_chunks-returns-in-MaybeUninit :
+    goal.mini-data-scalars-scalar_chunks-returns-in-MaybeUninit-goal
+unfolding O.size
+mini-data-scalars-scalar_chunks-returns-in-MaybeUninit k =
+    let x = k.size-size.ensures.value in
+    learn x λ m is sized c d a listed places.
+      let known = rw (k.in_ok-try_view.is, k.in-MaybeUninit.is) at (k.try_view.ensures.value m (x.at m is).0) in
+      let resolved = rw k.in_ok-given.is at (k.concrete-given.ensures.value m c d a) in
+      let same : k.in_ok-given.field-0 ≡ k.args.wanted = grind usual in
+      let (it, found, size) = bind_found (L.extent m.program (value_of m k.in-MaybeUninit.field-0)) _
+        (rw k.in_ok-size.is at sized) in
+      rw (k.vec!from_array.ensures.value, known, resolved, same, known, d,
+          (same_type_iff (maybe_uninit_of (value_of m k.in-MaybeUninit.field-0)) _).1 refl,
+          found, k.if-bits-ne0.is) (grind_qf only size)
+
+-- A restriction on an integer wrapper is checked on the unsigned bits, even for a signed integer.
+abbrev gap : (size first last : ℕ) → Niche
+gap size first last =
+    let count = 256 ^ size in
+    let past = min (last + 1) count in
+    niche (range 0 size) (range (past % count) (count - (past - first)))
+
+valid_bits : (i : IntTy) (first last bits : ℕ)
+    → first ≤ bits → bits ≤ last → bits < 2 ^ width i
+    → not (in_niche (gap (width i / 8) first last) bits) ≡ true
+valid_bits u8 first last bits lo hi fits = grind_qf
+valid_bits _ first last bits lo hi fits = grind_qf
+
+integer_size : (i : IntTy)
+    → (8 * (width i / 8) ≡ width i) × (min (width i / 8) 16 ≡ width i / 8)
+      × (2 ^ width i ≡ 256 ^ (width i / 8))
+integer_size u8 = (refl, refl, refl)
+integer_size _ = (refl, refl, refl)
+
+abbrev stored : (size bits : ℕ) → Bytes
+stored size bits = overwrite (range 0 size) (digits bits no_provenance) λ _. uninit
+
+written : (size bits : ℕ) → Agree size (stored size bits) (digits bits no_provenance)
+written size bits i inside =
+    let at : in_range (range 0 size) i ≡ true = grind_qf only inside in
+    rw (at, (let back : i - 0 ≡ i = omega in back))
+
+valid_bytes : (i : IntTy) (first last bits : ℕ)
+    → first ≤ bits → bits ≤ last → bits < 2 ^ width i
+    → if_outside x86_64 (gap (width i / 8) first last) (stored (width i / 8) bits)
+      ≡ some (stored (width i / 8) bits)
+valid_bytes i first last bits lo hi fits =
+    let size = width i / 8 in
+    let b = stored size bits in
+    let reads = read_written_number little_endian size bits no_provenance (from_offset 0 b)
+      (omega only (fits, (integer_size i).2))
+      (λ k inside. ap b {x = 0 + k} {y = k} omega ∙ written size bits k inside) in
+    rw (reads, valid_bits i first last bits lo hi fits)
+
+spelled : (size bits : ℕ) (bytes : Bytes)
+    → Agree size bytes (digits bits no_provenance) → D.spelled size bytes ≡ some (D.digits size bits)
+spelled zero _ _ _ = refl
+spelled (suc size) bits bytes agree =
+    rw (agree 0 omega, spelled size (bits / 256) (λ i. bytes (suc i)) (λ i lt. agree (suc i) omega))
+
+-- The constant's own type must agree with the type of the integer field.
+integer_value : (c : Context) (i : IntTy) (ty : Ty) (bits : ℕ)
+    → concrete c ty ≡ some (scalar (int i)) → bits < 2 ^ width i
+    → scalar_value c ty bits ≡ some (V.int i (from_bits i bits))
+integer_value c i ty bits is fits =
+    let within : ltb bits (2 ^ width i) ≡ true = grind_qf only fits in
+    rw (is, within, eqb_IntTy_refl i, fits-from_bits i bits fits)
+
+-- Read one column of the compiler's offsets and types from the semantic shape.
+abbrev the_field : IntTy → Field
+the_field i = record { offset = 0; layout = int_layout x86_64 i }
+
+one_field : (m : Meaning) (f : Concrete → Option Layout)
+    → GivesLayouts ⦃D = m.program⦄ f → (i : IntTy) (field : Handle)
+    → value_of m field ≡ scalar (int i)
+    → (ts : Option (List Handle)) (fs : Option (List Field))
+    → VariantMatches f (option_map (map (value_of m)) ts) fs
+    → bind ts (λ xs. get_elem? xs 0) ≡ some field
+    → bind (option_map (map λ (it : Field). it.offset) fs) (λ xs. some (length xs)) ≡ some 1
+    → bind (option_map (map λ (it : Field). it.offset) fs) (λ xs. get_elem? xs 0) ≡ some 0
+    → fs ≡ some [ the_field i ]
+one_field m f gives i field is (some (t ∷ _)) (some [ own ]) matches which count offset =
+    let type : value_of m t ≡ scalar (int i) = ap (value_of m) (some-injective _ _ which) ∙ is in
+    let layout = gives.scalars (int i) own.layout (ap f (sym type) ∙ matches.0) in
+    let l : own.layout ≡ int_layout x86_64 i =
+      sym (some-injective _ _ layout) ∙ ap (λ x. int_layout x i) m.is_x86_64 in
+    let o : own.offset ≡ 0 = some-injective _ _ offset in
+    λ j. some [ record { offset = o j; layout = l j } ]
+one_field _ _ _ _ _ _ _ _ _ which count offset = absurd (grind_qf only (which, count, offset))
+
+field_is : (m : Meaning) (t : Concrete) (own : Own) (has : HasShape m t own)
+    → has.shape.size ≤ max_type_size m.program.target
+    → (i : IntTy) (field : Handle) (variant : ℕ)
+    → value_of m field ≡ scalar (int i)
+    → at_field (types_in own.parts) variant 0 ≡ some field
+    → field_count_of (offsets_in own.parts) variant ≡ some 1
+    → at_field (offsets_in own.parts) variant 0 ≡ some 0
+    → get_elem? has.shape.variants variant ≡ some [ the_field i ]
+field_is m t own has small i field variant is which count offset =
+    let depth = m.program.limits.max_type_depth in
+    let f = layout_within m.program depth in
+    let gives = gives_within ⦃D = m.program⦄ depth in
+    let ok = (well_shaped ⦃D = m.program⦄ f gives t has.shape has.found small).1 in
+    let typed = (rw has.fields at ok) variant in
+    let by_offset = get_elem?-map (map λ (it : Field). it.offset) has.shape.variants variant in
+    one_field m f gives i field is (get_elem? (types_in own.parts) variant)
+      (get_elem? has.shape.variants variant)
+      (rw (get_elem?-map (map (value_of m)) (types_in own.parts) variant) at typed)
+      which (rw (has.matches.offsets, by_offset) at count) (rw (has.matches.offsets, by_offset) at offset)
+
+abbrev wrapped : Concrete → Shape → ℕ → ℕ → Layout
+wrapped t s first last = restricted x86_64 (some (first, last)) (aggregate_layout x86_64 t s)
+
+wrapper : (d : Declarations) (id : ℕ) (args : GenericArgs) (def : TypeDefinition) (s : Shape)
+    (first last size : ℕ)
+    → d.target ≡ x86_64
+    → d.types id ≡ some def → def.repr.valid ≡ some (first, last)
+    → shape_of d (instance_of id args) ≡ some s
+    → O.size d (instance_of id args) ≡ some size
+    → (s.size ≡ size) × (s.size ≤ max_type_size d.target)
+      × (layout_of d (instance_of id args)
+        ≡ some (hiding ⦃D = d⦄ def.hides_niche (wrapped (instance_of id args) s first last)))
+wrapper d id args def s first last size target defined valid shape sized =
+    let (l, found, sz) = size_found d (instance_of id args) size sized in
+    let small : leb s.size (max_type_size d.target) ≡ true = grind_qf only (rw (shape, defined) at found) in
+    let eq = rw (shape, defined, small, valid, target) at found in
+    (ap (λ (it : Layout). it.size) (some-injective _ _ eq) ∙ sz, grind_qf only small,
+      rw (shape, defined, small, valid, target))
+
+encoded : (t : Concrete) (s : Shape) (first last k bits : ℕ) (i : IntTy)
+    → s.size ≡ width i / 8
+    → get_elem? s.variants k ≡ some [ the_field i ]
+    → tag_of_variant s k ≡ none → s.untagged ≡ some k
+    → first ≤ bits → bits ≤ last → bits < 2 ^ width i
+    → (wrapped t s first last).encode 0
+        (aggregate t k (next_value (V.int i (from_bits i bits)) no_values))
+      ≡ some (stored (width i / 8) bits)
+encoded t s first last k bits i sized field untagged plain lo hi fits =
+    let same : eqb k k ≡ true = grind_qf in
+    rw ((same_type_iff t t).1 refl, field, eqb_IntTy_refl i, fits-from_bits i bits fits,
+        to_bits-from_bits i bits fits, untagged, plain, same, sized)
+      (valid_bytes i first last bits lo hi fits)
+
+literal : (c : Context) (listed : ℕ → Bool) (places : I.Places)
+    (ty own : Ty) (t : Concrete) (s : Shape) (hide : Bool) (first last k bits : ℕ) (i : IntTy)
+    → concrete c ty ≡ some t → concrete c own ≡ some (scalar (int i))
+    → layout_of c.declarations t ≡ some (hiding ⦃D = c.declarations⦄ hide (wrapped t s first last))
+    → s.size ≡ width i / 8
+    → get_elem? s.variants k ≡ some [ the_field i ]
+    → tag_of_variant s k ≡ none → s.untagged ≡ some k
+    → first ≤ bits → bits ≤ last → bits < 2 ^ width i
+    → D.by_semantics listed places c t
+        (aggregate_constant ty k (next_constant (scalar_constant own bits) no_constants))
+      ≡ some [ C.literal (D.digits (width i / 8) bits) ]
+literal c listed places ty own t s hide first last k bits i outer inner layout sized field untagged plain lo hi fits =
+    rw (layout, outer, integer_value c i own bits inner fits,
+        encoded t s first last k bits i sized field untagged plain lo hi fits,
+        sized, spelled (width i / 8) bits _ (written (width i / 8) bits))
+
+pub mini-data-scalars-restricted-returns : goal.mini-data-scalars-restricted-returns-goal
+mini-data-scalars-restricted-returns k m is c d a listed places ty outer id args def named defined valid sized =
+    let own = k.in_ok-shape.field-0.now in
+    let has = (rw k.in_ok-shape.is at (k.instance_shape-shape.ensures.value m is)).1 in
+    let (sz, small, layout) = wrapper m.program id args def has.shape k.args.first k.args.last k.args.size
+        m.is_x86_64 defined valid (rw named at has.found) (rw named at sized) in
+    let i = int_ty_of k.in-Int.field-0 in
+    let bits = k.in-Scalar.field-1 in
+    let inner = ty_of k.in-Scalar.field-0 in
+    let t = value_of m k.args.wanted in
+    let integral = rw (k.in_ok-scalar.is, k.in-Int.is) at (k.scalar.ensures.value m is) in
+    let field = field_is m t own has small i k.in_ok-offset.field-0.1 k.args.variant integral
+      (sym (rw k.in_ok-offset.is at k.field-offset.ensures.ty))
+      (sym (rw (k.in_ok-field_count.is, k.if-field_count-ne1.is) at k.field_count.ensures.value))
+      (sym (rw (k.in_ok-offset.is, k.if-offset-ne0.is) at k.field-offset.ensures.offset)) in
+    let untagged : tag_of_variant has.shape k.args.variant ≡ none =
+      grind (usual, has.matches.tags) in
+    let plain : has.shape.untagged ≡ some k.args.variant =
+      grind (usual, has.matches.untagged) in
+    let resolved : concrete c inner ≡ some (scalar (int i)) =
+      grind (usual, k.concrete.ensures.value m c d a, integral) in
+    let init : constants_of k.args.fields.now ≡ next_constant (scalar_constant inner bits) no_constants =
+      grind (usual, k.next.ensures.value.lower, k.next-2.ensures.value.lower) in
+    let size = k.if-size-width.is ∙ ap (λ n. n / 8) k.width.ensures.value in
+    let fits : bits < 2 ^ width i = grind (usual, size, (integer_size i).0) in
+    rw (k.vec!from_array.ensures.value, k.vec!digits.ensures.value, size, (integer_size i).1, init)
+      (literal c listed places ty inner t has.shape def.hides_niche k.args.first k.args.last
+        k.args.variant bits i outer resolved (rw (d, named) layout) (sz ∙ size)
+        field untagged plain k.if-bits-first.is k.if-last-bits.is fits)

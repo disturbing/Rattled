@@ -12,8 +12,7 @@
 
 use crate::bodies::functions::{Choice, or_stub};
 use crate::encoder::Encoded;
-use crate::mini::chunks::Chunk;
-use crate::mini::data::Datum;
+use crate::mini::data::{Chunk, Datum};
 use crate::mini::program::{Places, Program};
 use crate::mini::words::Item;
 use crate::nans::with_canonical_nans;

@@ -115,6 +115,9 @@ are_declared limits crates distinct = record {
     by_kind id (Kinds.Impl it) listed =
         sym (ap (λ list. with_id list id) (all_impls crates))
         ∙ is_found (declared as_impl) _ id (a_declaration (Kinds.Impl it)) _ distinct listed refl
+    by_kind id (Kinds.ThreadLocal it) listed =
+        sym (ap (λ list. with_id list id) (all_thread_locals crates))
+        ∙ is_found (declared as_thread_local) _ id (a_declaration (Kinds.ThreadLocal it)) _ distinct listed refl
     by_kind _ _ _ = tt
 
 mod _ {used : ℕ → Bool} where

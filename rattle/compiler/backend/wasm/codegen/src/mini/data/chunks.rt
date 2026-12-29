@@ -1,0 +1,149 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The counterpart of `RattleMini.Chunks`. Sizes used to fill gaps and repeat
+//! zero chunks have to fit in a word.
+
+ghost { from Rattle.layout.specs.Handles use Meaning };
+ghost { from Rattle.wasm32.specs.Data use chunk_of };
+ghost { from Rattle.wasm32.specs.ChunkData use ordered, piece_of };
+ghost { use Rattle.wasm_theory.specs.Mini.Chunks as C };
+ghost { use Rattle.wasm_theory.specs.Mini.Data as D };
+ghost { from RattleLanguage.Options use all };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from std.List use map };
+ghost { from std.Option use some };
+
+use crate::mini::data::{Chunk, Chunks, Piece};
+
+fn size_of(it: &Chunk) -> u64
+    ensures { (m : Meaning) → result ≡ C.size_of (chunk_of m it.now) }
+{
+    match it {
+        Chunk::Literal(bytes) => bytes.len() as u64,
+        Chunk::Zeros(size) => *size,
+        Chunk::Pointer(..) => 8,
+    }
+}
+
+fn exact_total(chunks: &[Chunk]) -> Option<u64>
+    ensures { (m : Meaning) → IfSome result λ size. size ≡ C.total (map (chunk_of m) chunks.now) }
+{
+    let mut found: u64 = 0;
+    for it in chunks {
+        found = found.checked_add(size_of(it))?;
+    }
+    Some(found)
+}
+
+fn is_zero(it: &Chunk) -> bool
+    ensures { (m : Meaning) → result ≡ C.is_zero (chunk_of m it.now) }
+{
+    match it {
+        Chunk::Literal(bytes) => bytes.iter().all(|byte| *byte == 0),
+        Chunk::Zeros(_) => true,
+        Chunk::Pointer(..) => false,
+    }
+}
+
+fn same_zeros(chunks: &[Chunk]) -> bool
+    ensures { (m : Meaning) → result ≡ all C.is_zero (map (chunk_of m) chunks.now) }
+{
+    for it in chunks {
+        if !is_zero(it) {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn repeated(count: u64, chunks: Chunks) -> Option<Chunks>
+    ensures {
+        (m : Meaning) → IfSome result λ found.
+          C.repeated count (map (chunk_of m) chunks) ≡ map (chunk_of m) found
+    }
+{
+    if same_zeros(&chunks) {
+        let size = exact_total(&chunks)?;
+        return Some(vec![Chunk::Zeros(count.checked_mul(size)?)]);
+    }
+    let mut found = Vec::new();
+    let mut left = count;
+    while left != 0 {
+        found.extend_from_slice(&chunks);
+        left -= 1;
+    }
+    Some(found)
+}
+
+/// Keep the pieces in descending order, so that we can take the first one with pop.
+fn insert_piece(kept: &mut Vec<Piece>, it: Piece)
+    ensures { (m : Meaning) → ordered m kept.new ≡ C.insert (piece_of m it) (ordered m kept.old) }
+{
+    let mut i = kept.len();
+    while i != 0 {
+        if it.0 <= kept[i - 1].0 {
+            break;
+        }
+        i -= 1;
+    }
+    kept.insert(i, it);
+}
+
+fn sorted(mut pieces: Vec<Piece>) -> Option<Vec<Piece>>
+    ensures {
+        (m : Meaning) → IfSome result λ kept. ordered m kept ≡ C.sorted (map (piece_of m) pieces)
+    }
+{
+    let mut kept = Vec::new();
+    while let Some(it) = pieces.pop() {
+        if exact_total(&it.1)? != 0 {
+            insert_piece(&mut kept, it);
+        }
+    }
+    Some(kept)
+}
+
+/// In order, with the gaps filled with zeros. It fails if the pieces overlap or don't fit.
+pub fn lay(end: u64, pieces: Vec<Piece>) -> Option<Chunks>
+    ensures {
+        (m : Meaning) → IfSome result λ found.
+          C.lay 0 end (C.sorted (map (piece_of m) pieces)) ≡ some (map (chunk_of m) found)
+    }
+{
+    let mut kept = sorted(pieces)?;
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some((offset, mut chunks)) = kept.pop() {
+        if offset < from {
+            return None;
+        }
+        found.push(Chunk::Zeros(offset - from));
+        from = offset.checked_add(exact_total(&chunks)?)?;
+        found.append(&mut chunks);
+    }
+    if end < from {
+        return None;
+    }
+    found.push(Chunk::Zeros(end - from));
+    Some(found)
+}
+
+pub fn digits(count: u64, mut n: u128) -> Vec<u8>
+    ensures { result ≡ D.digits (min count 16) n }
+{
+    let mut bytes = Vec::new();
+    let mut left = count.min(16);
+    while left != 0 {
+        bytes.push((n % 256) as u8);
+        n /= 256;
+        left -= 1;
+    }
+    bytes
+}
+
+pub fn word(n: u64) -> Chunk
+    ensures { (m : Meaning) → chunk_of m result ≡ D.word n }
+{
+    Chunk::Literal(digits(8, n as u128))
+}

@@ -1,0 +1,150 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+ghost { from Rattle.layout.specs.Handles use value_of };
+ghost { from Rattle.layout.specs.Interpreting use Learns };
+ghost { from Rattle.mir.specs.Items use impl_of };
+ghost { from Rattle.wasm32.specs.Data use GivesDatum, Unchanged, chunk_of };
+ghost { from Rattle.wasm32.specs.TableData use HasImpl, IsClosed, row_count };
+ghost { use Rattle.wasm_theory.specs.Mini.Data as D };
+ghost { use Rattle.wasm_theory.specs.Mini.Item as I };
+ghost { use Rattle.wasm_theory.specs.Mini.Source as Mini };
+ghost { use RattleDenotation.Expressions as E };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from std.List use map };
+ghost { from std.Option use none, some };
+
+use crate::mini::data::{Chunk, Chunks, Datum};
+use crate::mini::data::chunks::word;
+use crate::mini::program::{Program, concrete};
+use crate::mini::words::Item;
+use base::ItemId;
+use layout::{Concrete, Environment, View};
+use mir::{Declaration, Generics, Impl, List, Term};
+
+impl<'a> Program<'a> {
+    pub fn closed_environment<'t>(&mut self, terms: &List<'t, Term<'t>>) -> Option<Environment>
+        ensures value {
+            Learns self.old.types self.new.types λ m. IfSome result (IsClosed m terms.now)
+        }
+        ensures same { Unchanged self.old self.new }
+    {
+        let generics = Generics { parameter_count: 0, terms: terms.clone() };
+        self.types.instantiate(&generics, &[]).ok()
+    }
+
+    /// Each thread's own copy. There is one thread.
+    pub fn local_datum(&mut self, id: ItemId) -> Option<Datum>
+        ensures value {
+            Learns self.old.types self.new.types λ m.
+              (source : Mini.Source) (ids : List ℕ) → IfSome result (GivesDatum m source ids (I.local_item id))
+        }
+        ensures same { Unchanged self.old self.new }
+    {
+        let Declaration::ThreadLocal(it) = self.types.declaration(id)? else {
+            return None;
+        };
+        let environment = self.closed_environment(&it.terms)?;
+        let ty = concrete(&environment, it.ty)?;
+        let (size, align) = (self.size(ty)?, self.alignment(ty)?);
+        Some(Datum { chunks: vec![Chunk::Zeros(size)], align })
+    }
+
+    /// A witness that lacks some of its impl's arguments has no methods.
+    fn method_word(&mut self, witness: Concrete, index: u32, found: &Impl<'_>) -> Option<Chunk>
+        ensures value {
+            Learns self.old.types self.new.types λ m.
+              IfSome result λ it. HasImpl m witness found.now →
+                D.method_word m.program (value_of m witness) (impl_of found.now) index ≡ some (chunk_of m it)
+        }
+        ensures same { Unchanged self.old self.new }
+    {
+        if !self.types.owns(witness) {
+            return None;
+        }
+        let count = self.types.argument_count(witness).ok()?;
+        if index as usize >= found.methods.len() || count != found.generics.parameter_count as usize {
+            return Some(Chunk::Zeros(8));
+        }
+        let callee = self.method_of(witness, found.trait_id, index)?;
+        Some(Chunk::Pointer(Item::Descriptor(callee), 8))
+    }
+
+    fn part_word(&mut self, witness: Concrete, index: u32, found: &Impl<'_>) -> Option<Chunk>
+        ensures value {
+            Learns self.old.types self.new.types λ m.
+              IfSome result λ it. HasImpl m witness found.now →
+                D.part_word m.program (value_of m witness) (impl_of found.now) index ≡ some (chunk_of m it)
+        }
+        ensures same { Unchanged self.old self.new }
+    {
+        if index as usize >= found.parts.len() {
+            return Some(Chunk::Zeros(8));
+        }
+        let part = self.part_of(witness, index)?;
+        Some(Chunk::Pointer(Item::Table(part), 0))
+    }
+
+    fn rows(&mut self, witness: Concrete, found: &Impl<'_>) -> Option<Chunks>
+        ensures value {
+            Learns self.old.types self.new.types λ m.
+              IfSome result λ chunks. HasImpl m witness found.now →
+                D.rows m.program (value_of m witness) (impl_of found.now) (row_count found.now) 0
+                ≡ some (map (chunk_of m) chunks)
+        }
+        ensures same { Unchanged self.old self.new }
+    {
+        // The extra row has the largest index. The number of rows can therefore need 33 bits.
+        let count = u32::try_from(found.methods.len().max(found.parts.len())).ok()? as u64 + 1;
+        let mut chunks = Vec::new();
+        for index in 0..count {
+            let number = index as u32;
+            chunks.push(self.method_word(witness, number, found)?);
+            chunks.push(self.part_word(witness, number, found)?);
+        }
+        Some(chunks)
+    }
+
+    /// `None` if this compiler doesn't know the type's layout, though the type may have one: the table would give a
+    /// wrong size to whoever reads it. A type with no layout has zeros, as in `RattleMini.Data`.
+    fn type_table(&mut self, it: Concrete) -> Option<Chunks>
+        ensures value {
+            Learns self.old.types self.new.types λ m.
+              IfSome result λ chunks. E.impl_of m.program (value_of m it) ≡ none →
+                D.table_chunks m.program (value_of m it) ≡ some (map (chunk_of m) chunks)
+        }
+        ensures same { Unchanged self.old self.new }
+    {
+        if !self.types.owns(it) {
+            return None;
+        }
+        match self.types.layout(it) {
+            Ok(found) => Some(vec![word(found.size()), word(found.align())]),
+            Err(layout::Error::Malformed | layout::Error::TooDeep | layout::Error::TooLarge) => {
+                Some(vec![Chunk::Zeros(16)])
+            }
+            Err(
+                layout::Error::BadRepr
+                | layout::Error::TooComplex
+                | layout::Error::Open
+                | layout::Error::Missing(_),
+            ) => None,
+        }
+    }
+
+    pub fn table_datum(&mut self, it: Concrete) -> Option<Datum>
+        ensures value {
+            Learns self.old.types self.new.types λ m.
+              (source : Mini.Source) (ids : List ℕ)
+              → IfSome result (GivesDatum m source ids (I.table_item (value_of m it)))
+        }
+        ensures same { Unchanged self.old self.new }
+    {
+        // Without its declaration the witness cannot tell us which methods and parts to emit.
+        if let View::Witness(_) = self.types.try_view(it)? {
+            let found = self.impl_of(it)?;
+            return Some(Datum { chunks: self.rows(it, &found)?, align: 8 });
+        }
+        Some(Datum { chunks: self.type_table(it)?, align: 8 })
+    }
+}

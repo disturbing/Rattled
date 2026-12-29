@@ -1,16 +1,51 @@
 // Copyright 2026 d-rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Statics and thread locals, as chunks. The counterpart of `RattleMini.Data`, but for the constants in `leaves` and the
-//! tables in `tables`.
+//! Statics, tables and thread locals, as chunks. The counterpart of `RattleMini.Data` and `Chunks`.
 
-use crate::mini::chunks::{Chunk, Chunks, Piece, digits, lay, repeated};
-use crate::mini::leaves::Initial;
+ghost { from Rattle.layout.specs.Handles use Agrees, Meaning, value_of };
+ghost { from Rattle.layout.specs.Interpreting use IsMeaningOf, Learns };
+ghost { from Rattle.mir.specs.Constants use constant_of, constants_of };
+ghost { from Rattle.mir.specs.Meaning use ty_of };
+ghost { from Rattle.wasm32.specs.Data use GivesDatum, HasStatics, Unchanged, chunk_of };
+ghost { from Rattle.wasm32.specs.Nesting use Awaits, Gives, InArray };
+ghost { from Rattle.wasm32.specs.StaticData use InContext, Initializer, Lays };
+ghost { use Rattle.wasm_theory.specs.Mini.Chunks as C };
+ghost { use Rattle.wasm_theory.specs.Mini.Data as D };
+ghost { use Rattle.wasm_theory.specs.Mini.Item as I };
+ghost { use Rattle.wasm_theory.specs.Mini.Source as Mini };
+ghost { from Rattle.wasm_theory.specs.MiniProof.Data.Chunks use AllPlaced };
+ghost { from RattleDenotation.Context use Context, concrete };
+ghost { from RattleLanguage.Syntax use aggregate_constant, repeat_constant };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from std.List use map };
+ghost { from std.Option use some };
+
+pub mod chunks;
+pub mod fields;
+pub mod references;
+pub mod scalars;
+pub mod tables;
+
+pub use chunks::digits;
+use chunks::repeated;
+use fields::{Instance, next_field};
 use crate::mini::program::{Program, concrete};
+use crate::mini::words::Item;
 use base::ItemId;
 use layout::{Concrete, Environment, View};
-use mir::{Constant, Constants, Declaration, Generics, IntTy, List, Term, Ty};
+use mir::{Constant, Constants, Declaration, IntTy, Ty};
 use std::collections::HashSet;
+
+#[derive(Clone, Drop)]
+pub enum Chunk {
+    Literal(Vec<u8>),
+    Zeros(u64),
+    Pointer(Item, u64),
+}
+
+pub type Chunks = Vec<Chunk>;
+pub type Piece = (u64, Chunks);
 
 #[derive(Drop)]
 pub struct Datum {
@@ -18,207 +53,271 @@ pub struct Datum {
     pub align: u64,
 }
 
-/// Whether these point to nothing, however deep: `closed` gives such a value.
-fn are_closed(fields: &Constants<'_>) -> bool {
-    let mut waiting = vec![fields.clone()];
-    while let Some(fields) = waiting.pop() {
-        if fields.as_bytes().is_some() {
-            continue;
-        }
-        for it in fields {
-            match it {
-                Constant::Scalar(..) => {}
-                Constant::Aggregate(_, _, own) => waiting.push(own),
-                _ => return false,
-            }
+fn is_same(environment: &Environment, ty: Ty, wanted: Concrete) -> Option<()>
+    ensures {
+        (m : Meaning) (context : Context) → context.declarations ≡ m.program
+        → Agrees m environment.now context.environment → IfSome result λ _.
+          concrete context (ty_of ty) ≡ some (value_of m wanted)
+    }
+{
+    if concrete(environment, ty)? != wanted {
+        return None;
+    }
+    Some(())
+}
+
+/// Even a discarded element is evaluated by Mini. A zero-length repeat must
+/// not lose a reference whose place that evaluation would need. The front
+/// end writes empty arrays as empty aggregates.
+fn repeatable(count: u64, chunks: &[Chunk]) -> Option<()>
+    ensures {
+        IfSome result λ _. count ≡ 0 → (m : Meaning) (places : I.Places)
+          → AllPlaced places (map (chunk_of m) chunks.now)
+    }
+{
+    if count != 0 {
+        return Some(());
+    }
+    for chunk in chunks {
+        if let Chunk::Pointer(..) = chunk {
+            return None;
         }
     }
-    true
+    Some(())
 }
 
-/// A constant that is laid out, up to the next one in it.
+/// An array that is laid out, up to the elements in `rest`.
 #[derive(Drop)]
-enum Laying<'k> {
-    Elements { ty: Concrete, left: u64, rest: Constants<'k>, found: Chunks },
-    Fields {
-        own: Concrete,
-        variant: u32,
-        /// Of the field that is next, or whose chunks are being made, and its offset.
-        index: u64,
-        offset: u64,
-        rest: Constants<'k>,
-        pieces: Vec<Piece>,
-        limits: Option<(u64, u64)>,
-    },
-    Repeat(u64),
+pub struct Array<'k> {
+    element: Concrete,
+    left: u64,
+    rest: Constants<'k>,
+    found: Chunks,
 }
 
-enum Laid<'k> {
+/// A constant that waits for the chunks of one in it. `Array` and `Instance` are then past that one.
+#[derive(Drop)]
+pub enum Laying<'k> {
+    Repeat(u64),
+    Element(Array<'k>),
+    /// At this offset.
+    Field(Instance<'k>, u64),
+}
+
+pub enum Laid<'k> {
     Whole(Chunks),
     /// This one comes first.
-    Needs(Concrete, Constant<'k>),
+    Needs(Concrete, Constant<'k>, Laying<'k>),
 }
 
-impl<'c, 'a> Initial<'c, 'a> {
-    /// The numbers that a restricted type's bytes may make.
-    fn restriction(&self, ty: Concrete) -> Option<(u64, u64)> {
-        let Some(View::Instance(id)) = self.program.types.try_view(ty) else {
-            return None;
-        };
-        match self.program.types.declaration(id)? {
-            Declaration::Type(definition) => definition.repr.valid,
-            _ => None,
-        }
+/// Constants nest as deep as their types, so this keeps its own stack.
+fn chunks_of(
+    program: &mut Program<'_>,
+    listed: &HashSet<ItemId>,
+    environment: &Environment,
+    wanted: Concrete,
+    it: &Constant<'_>,
+) -> Option<Chunks>
+    ensures value {
+        Learns program.old.types program.new.types λ m.
+          InContext m environment.now listed.now λ context test places.
+            Lays m places result (D.chunks_of test places context (value_of m wanted) (constant_of it.now))
     }
-
-    /// Constants nest as deep as their types, so this keeps its own stack.
-    fn chunks_of<'k>(&mut self, wanted: Concrete, it: &Constant<'k>) -> Option<Chunks> {
-        let mut around = Vec::new();
-        let mut laid = self.begin(wanted, it, &mut around)?;
-        loop {
-            laid = match laid {
-                Laid::Needs(ty, inner) => self.begin(ty, &inner, &mut around)?,
-                Laid::Whole(chunks) => match around.pop() {
-                    Some(outer) => self.go_on(outer, Some(chunks), &mut around)?,
-                    None => return Some(chunks),
-                },
-            };
-        }
-    }
-
-    fn begin<'k>(&mut self, wanted: Concrete, it: &Constant<'k>, around: &mut Vec<Laying<'k>>) -> Option<Laid<'k>> {
-        match it {
-            Constant::Aggregate(ty, variant, fields) => {
-                self.is_same(*ty, wanted)?;
-                if let Some((element, count)) = self.program.as_elements(wanted) {
-                    return if *variant == 0 { self.elements_of(element, count, fields, around) } else { None };
-                }
-                let limits = self.restriction(wanted);
-                if limits.is_some() && !are_closed(fields) {
-                    return None;
-                }
-                self.fields_of(wanted, *variant, fields, limits, around)
+    ensures same { Unchanged program.old program.new }
+{
+    let mut around = Vec::new();
+    let mut laid = begin(program, listed, environment, wanted, it)?;
+    loop {
+        laid = match laid {
+            Laid::Needs(ty, inner, outer) => {
+                around.push(outer);
+                begin(program, listed, environment, ty, &inner)?
             }
-            Constant::Repeat(ty, count, element) => {
-                self.is_same(*ty, wanted)?;
-                let (own, length) = self.program.as_elements(wanted)?;
-                if *count != length {
-                    return None;
-                }
-                around.push(Laying::Repeat(*count));
-                Some(Laid::Needs(own, element.get()))
-            }
-            _ => Some(Laid::Whole(self.simple_chunks(wanted, it)?)),
-        }
-    }
-
-    /// With the chunks of the one that it needed, if it has begun.
-    fn go_on<'k>(
-        &mut self,
-        outer: Laying<'k>,
-        inner: Option<Chunks>,
-        around: &mut Vec<Laying<'k>>,
-    ) -> Option<Laid<'k>> {
-        match outer {
-            Laying::Elements { ty, left, mut rest, mut found } => {
-                if let Some(mut chunks) = inner {
-                    found.append(&mut chunks);
-                }
-                let Some(it) = rest.next() else {
-                    return if left == 0 { Some(Laid::Whole(found)) } else { None };
+            Laid::Whole(chunks) => {
+                let Some(outer) = around.pop() else {
+                    return Some(chunks);
                 };
-                around.push(Laying::Elements { ty, left: left.checked_sub(1)?, rest, found });
-                Some(Laid::Needs(ty, it))
+                go_on(program, outer, chunks)?
             }
-            Laying::Fields { own, variant, mut index, offset, mut rest, mut pieces, limits } => {
-                if let Some(chunks) = inner {
-                    pieces.push((offset, chunks));
-                    index = index.saturating_add(1);
-                }
-                if let Some(it) = rest.next() {
-                    let (offset, ty) = self.program.types.try_shape(own)?.field(variant, index)?;
-                    around.push(Laying::Fields { own, variant, index, offset, rest, pieces, limits });
-                    return Some(Laid::Needs(ty, it));
-                }
-                if index != self.program.types.try_shape(own)?.field_count(variant)? {
-                    return None;
-                }
-                let chunks = lay(self.program.size(own)?, pieces)?;
-                match limits {
-                    Some((first, last)) if !is_within(&chunks, first, last) => None,
-                    _ => Some(Laid::Whole(chunks)),
-                }
-            }
-            Laying::Repeat(count) => Some(Laid::Whole(repeated(count, inner?))),
-        }
-    }
-
-    fn elements_of<'k>(
-        &mut self,
-        ty: Concrete,
-        count: u64,
-        all: &Constants<'k>,
-        around: &mut Vec<Laying<'k>>,
-    ) -> Option<Laid<'k>> {
-        if let (Some(bytes), Some(Ty::Int(IntTy::U8))) = (all.as_bytes(), self.program.scalar(ty)) {
-            return if bytes.len() as u64 == count {
-                Some(Laid::Whole(vec![Chunk::Literal(bytes.to_vec())]))
-            } else {
-                None
-            };
-        }
-        self.go_on(Laying::Elements { ty, left: count, rest: all.clone(), found: Vec::new() }, None, around)
-    }
-
-    fn fields_of<'k>(
-        &mut self,
-        own: Concrete,
-        variant: u32,
-        fields: &Constants<'k>,
-        limits: Option<(u64, u64)>,
-        around: &mut Vec<Laying<'k>>,
-    ) -> Option<Laid<'k>> {
-        self.program.size(own)?;
-        let mut pieces = Vec::new();
-        let shape = self.program.types.try_shape(own)?;
-        match shape.tag_of_variant(variant) {
-            Some(n) => {
-                let tag = shape.tag();
-                pieces.push((tag.offset(), vec![Chunk::Literal(digits(tag.size(), n as u128))]));
-            }
-            None if shape.untagged() == Some(variant) => {}
-            None => return None,
-        }
-        let begun = Laying::Fields { own, variant, index: 0, offset: 0, rest: fields.clone(), pieces, limits };
-        self.go_on(begun, None, around)
+        };
     }
 }
 
-/// Whether the number that the bytes make is one of these.
-fn is_within(chunks: &[Chunk], first: u64, last: u64) -> bool {
-    let mut bytes = Vec::new();
-    for it in chunks {
-        match it {
-            Chunk::Literal(own) => bytes.extend_from_slice(own),
-            Chunk::Zeros(size) => bytes.resize(bytes.len().saturating_add(*size as usize), 0),
-            Chunk::Pointer(..) => return false,
+fn begin<'k>(
+    program: &mut Program<'_>,
+    listed: &HashSet<ItemId>,
+    environment: &Environment,
+    wanted: Concrete,
+    it: &Constant<'k>,
+) -> Option<Laid<'k>>
+    ensures value {
+        Learns program.old.types program.new.types λ m.
+          InContext m environment.now listed.now λ context test places.
+            Gives m context test places result (D.chunks_of test places context (value_of m wanted) (constant_of it.now))
+    }
+    ensures same { Unchanged program.old program.new }
+{
+    match it {
+        Constant::Scalar(ty, bits) => {
+            return Some(Laid::Whole(scalars::scalar_chunks(program, environment, wanted, *ty, *bits)?));
+        }
+        Constant::Aggregate(ty, variant, fields) => {
+            return aggregate(program, environment, wanted, *ty, *variant, fields);
+        }
+        Constant::Repeat(ty, count, element) => {
+            is_same(environment, *ty, wanted)?;
+            let (own, length) = program.as_elements(wanted)?;
+            if *count != length {
+                return None;
+            }
+            return Some(Laid::Needs(own, element.get(), Laying::Repeat(*count)));
+        }
+        _ => return Some(Laid::Whole(references::reference(program, listed, environment, wanted, it)?)),
+    }
+}
+
+fn aggregate<'k>(
+    program: &mut Program<'_>,
+    environment: &Environment,
+    wanted: Concrete,
+    ty: Ty,
+    variant: u32,
+    fields: &Constants<'k>,
+) -> Option<Laid<'k>>
+    ensures value {
+        Learns program.old.types program.new.types λ m.
+          (context : Context) → context.declarations ≡ m.program → Agrees m environment.now context.environment
+          → (test : ℕ → Bool) (places : I.Places) → Gives m context test places result
+              (D.chunks_of test places context (value_of m wanted)
+                (aggregate_constant (ty_of ty) variant (constants_of fields.now)))
+    }
+    ensures same { Unchanged program.old program.new }
+{
+    is_same(environment, ty, wanted)?;
+    if let Some((element, left)) = program.as_elements(wanted) {
+        if variant != 0 {
+            return None;
+        }
+        return next_element(Array { element, left, rest: fields.clone(), found: Vec::new() });
+    }
+    let View::Instance(id) = program.types.try_view(wanted)? else {
+        return None;
+    };
+    let Declaration::Type(definition) = program.types.declaration(id)? else {
+        return None;
+    };
+    let size = program.size(wanted)?;
+    if let Some((first, last)) = definition.repr.valid {
+        let chunks = scalars::restricted(program, environment, wanted, variant, fields, first, last, size)?;
+        return Some(Laid::Whole(chunks));
+    }
+    fields::begin_fields(program, wanted, variant, fields, size)
+}
+
+/// With the chunks of the one that `outer` waits for.
+fn go_on<'k>(program: &Program<'_>, outer: Laying<'k>, mut chunks: Chunks) -> Option<Laid<'k>>
+    ensures {
+        (m : Meaning) → IsMeaningOf m program.now.types
+        → (context : Context) → context.declarations ≡ m.program
+        → (test : ℕ → Bool) (places : I.Places) (inner whole : Option (List C.Chunk))
+        → Awaits m context test places outer inner whole → Lays m places (some chunks) inner
+        → Gives m context test places result whole
+    }
+{
+    match outer {
+        Laying::Repeat(count) => {
+            repeatable(count, &chunks)?;
+            return Some(Laid::Whole(repeated(count, chunks)?));
+        }
+        Laying::Element(mut array) => {
+            array.found.append(&mut chunks);
+            return next_element(array);
+        }
+        Laying::Field(mut instance, offset) => {
+            instance.pieces.push((offset, chunks));
+            return next_field(program, instance);
         }
     }
-    let mut n: u128 = 0;
-    for byte in bytes.iter().rev() {
-        n = n << 8 | *byte as u128;
+}
+
+fn next_element<'k>(mut array: Array<'k>) -> Option<Laid<'k>>
+    ensures {
+        (m : Meaning) (context : Context) (test : ℕ → Bool) (places : I.Places) (whole : Option (List C.Chunk))
+        → InArray m context test places array (map (chunk_of m) array.found) whole
+        → Gives m context test places result whole
     }
-    first as u128 <= n && n <= last as u128
+{
+    let Some(it) = array.rest.next() else {
+        if array.left != 0 {
+            return None;
+        }
+        return Some(Laid::Whole(array.found));
+    };
+    array.left = array.left.checked_sub(1)?;
+    Some(Laid::Needs(array.element, it, Laying::Element(array)))
+}
+
+/// Copy string literals and other packed byte arrays in one chunk.
+fn byte_array(
+    program: &Program<'_>,
+    environment: &Environment,
+    wanted: Concrete,
+    it: &Constant<'_>,
+) -> Option<Chunks>
+    ensures {
+        (m : Meaning) → IsMeaningOf m program.now.types
+        → (context : Context) → context.declarations ≡ m.program
+        → Agrees m environment.now context.environment
+        → (test : ℕ → Bool) (places : I.Places) →
+            Initializer m places result (D.chunks_of test places context (value_of m wanted) (constant_of it.now))
+    }
+{
+    let Constant::Aggregate(ty, 0, fields) = it else {
+        return None;
+    };
+    let bytes = fields.as_bytes()?;
+    is_same(environment, *ty, wanted)?;
+    let (element, count) = program.as_elements(wanted)?;
+    let Ty::Int(IntTy::U8) = program.scalar(element)? else {
+        return None;
+    };
+    if bytes.len() as u64 != count {
+        return None;
+    }
+    Some(vec![Chunk::Literal(bytes.to_vec())])
+}
+
+fn initializer(
+    program: &mut Program<'_>,
+    listed: &HashSet<ItemId>,
+    environment: &Environment,
+    wanted: Concrete,
+    it: &Constant<'_>,
+) -> Option<Chunks>
+    ensures value {
+        Learns program.old.types program.new.types λ m.
+          InContext m environment.now listed.now λ context test places.
+            Initializer m places result (D.chunks_of test places context (value_of m wanted) (constant_of it.now))
+    }
+    ensures same { Unchanged program.old program.new }
+{
+    if let Some(chunks) = byte_array(program, environment, wanted, it) {
+        return Some(chunks);
+    }
+    chunks_of(program, listed, environment, wanted, it)
 }
 
 impl<'a> Program<'a> {
-    fn closed_environment<'t>(&mut self, terms: &List<'t, Term<'t>>) -> Option<Environment> {
-        let generics = Generics { parameter_count: 0, terms: terms.clone() };
-        self.environment_of(&generics, &[])
-    }
-
     /// `listed` has the statics that the program has.
-    pub fn static_datum(&mut self, listed: &HashSet<ItemId>, id: ItemId) -> Option<Datum> {
+    pub fn static_datum(&mut self, listed: &HashSet<ItemId>, id: ItemId) -> Option<Datum>
+        ensures value {
+            Learns self.old.types self.new.types λ m.
+              (source : Mini.Source) (ids : List ℕ)
+              → HasStatics self.old.statics.now listed.now source ids
+              → IfSome result (GivesDatum m source ids (I.static_item id))
+        }
+        ensures same { Unchanged self.old self.new }
+    {
         let declaration = (*self.statics.get(&id)?).get();
         let Declaration::Static(it) = &declaration else {
             return None;
@@ -226,18 +325,7 @@ impl<'a> Program<'a> {
         let environment = self.closed_environment(&it.terms)?;
         let ty = concrete(&environment, it.ty)?;
         let align = self.alignment(ty)?;
-        let mut initial = Initial { program: self, listed, environment: &environment };
-        Some(Datum { chunks: initial.chunks_of(ty, &it.initial)?, align })
-    }
-
-    /// Each thread's own copy. There is one thread.
-    pub fn local_datum(&mut self, id: ItemId) -> Option<Datum> {
-        let Declaration::ThreadLocal(it) = self.types.declaration(id)? else {
-            return None;
-        };
-        let environment = self.closed_environment(&it.terms)?;
-        let ty = concrete(&environment, it.ty)?;
-        let (size, align) = (self.size(ty)?, self.alignment(ty)?);
-        Some(Datum { chunks: vec![Chunk::Zeros(size)], align })
+        let chunks = initializer(self, listed, &environment, ty, &it.initial)?;
+        Some(Datum { chunks, align })
     }
 }

@@ -1,0 +1,71 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What is known while constants inside others are laid out. `whole` is what Mini gives the outer constant, and `inner`
+-- what it gives the one that comes first.
+
+from Prim.Native.Nat use ℕ
+from Rattle.layout.specs.Handles use Meaning, value_of
+from Rattle.mir.specs.Constants use constant_of, constants_of
+from Rattle.wasm32.specs.ChunkData use piece_of
+from Rattle.wasm32.specs.Data use chunk_of
+from Rattle.wasm32.specs.Fields use Prefix
+from Rattle.wasm32.specs.StaticData use Lays, field_chunks
+from Rattle.wasm32.types use
+    mini-data-Array as Array, mini-data-Laid as Laid, mini-data-Laying as Laying,
+    mini-data-fields-Instance as Instance
+use Rattle.wasm_theory.specs.Mini.Chunks as C
+use Rattle.wasm_theory.specs.Mini.Data as D
+use Rattle.wasm_theory.specs.Mini.Item as I
+use Rattle.wasm_theory.specs.Mini.Objects as O
+from Rattle.wasm_theory.specs.MiniProof.Data.Chunks use AllPlaced
+from RattleDenotation.Context use Context
+from RattleLanguage.Syntax use Constants
+from RattleLemmas.Options use IfSome
+from std.Bool use Bool
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, some
+from std.Path use ◌≡◌
+
+abbrev pub Expected : Type 0
+Expected = Option (List C.Chunk)
+
+mod _ (m : Meaning) (context : Context) (test : ℕ → Bool) (places : I.Places) where
+  -- `found` are the chunks of the elements before `it.rest`.
+  abbrev pub InArray : Array → List C.Chunk → Expected → Type 0
+  InArray it found whole =
+      AllPlaced places found → (later : List C.Chunk)
+      → D.elements_of test places context (value_of m it.element) it.left (constants_of it.rest) ≡ some later
+      → whole ≡ some (found ++ later)
+
+  pub record InInstance (it : Instance) (pieces : List C.Piece) (whole : Expected) : Type 0 where
+    pub all : Constants
+    pub sized : O.size m.program (value_of m it.own) ≡ some it.size
+    pub prefix : Prefix context test places (value_of m it.own) it.variant it.size it.count it.index
+        all (constants_of it.rest) pieces
+    pub is : field_chunks context test places (value_of m it.own) it.variant all ≡ whole
+
+  abbrev pub Awaits : Laying → Expected → Expected → Type 0
+  Awaits (Laying.Repeat count) inner whole =
+      (one : List C.Chunk) → (AllPlaced places one → inner ≡ some one)
+      → (count ≡ 0 → AllPlaced places one) → AllPlaced places (C.repeated count one)
+      → whole ≡ some (C.repeated count one)
+  Awaits (Laying.Element it) inner whole =
+      (one : List C.Chunk) → (AllPlaced places one → inner ≡ some one)
+      → InArray it (map (chunk_of m) it.found ++ one) whole
+  Awaits (Laying.Field it offset) inner whole =
+      (one : List C.Chunk) → (AllPlaced places one → inner ≡ some one)
+      → InInstance it (map (piece_of m) it.pieces ++ [ (offset, one) ]) whole
+
+  abbrev pub Outcome : Expected → Laid → Type 0
+  Outcome whole (Laid.Whole chunks) = Lays m places (some chunks) whole
+  Outcome whole (Laid.Needs ty it outer) =
+      Awaits outer (D.chunks_of test places context (value_of m ty) (constant_of it)) whole
+
+  abbrev pub Gives : Option Laid → Expected → Type 0
+  Gives result whole = IfSome result (Outcome whole)
+
+  -- The innermost one is first.
+  abbrev pub Nested : List Laying → Expected → Expected → Type 0
+  Nested [] inner whole = inner ≡ whole
+  Nested (first ∷ rest) inner whole = (between : Expected) × Awaits first inner between × Nested rest between whole

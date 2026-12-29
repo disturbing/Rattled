@@ -1,0 +1,94 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The tag, fields and padding of an instance.
+
+ghost { from Rattle.layout.specs.Handles use Meaning, value_of };
+ghost { from Rattle.layout.specs.Interpreting use IsMeaningOf };
+ghost { from Rattle.mir.specs.Constants use constants_of };
+ghost { from Rattle.wasm32.specs.ChunkData use piece_of };
+ghost { from Rattle.wasm32.specs.Fields use TagPieces };
+ghost { from Rattle.wasm32.specs.Nesting use Gives, InInstance };
+ghost { from Rattle.wasm32.specs.StaticData use field_chunks };
+ghost { use Rattle.wasm_theory.specs.Mini.Chunks as C };
+ghost { use Rattle.wasm_theory.specs.Mini.Item as I };
+ghost { use Rattle.wasm_theory.specs.Mini.Objects as O };
+ghost { from RattleDenotation.Context use Context };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from std.List use map };
+ghost { from std.Option use some };
+
+use crate::mini::data::chunks::{digits, lay};
+use crate::mini::data::{Chunk, Laid, Laying, Piece};
+use crate::mini::program::Program;
+use layout::{Concrete, Shape};
+use mir::Constants;
+
+fn tag_pieces(shape: &Shape, variant: u32) -> Option<Vec<Piece>>
+    ensures {
+        (m : Meaning) → IfSome result λ pieces. TagPieces shape.now variant (map (piece_of m) pieces)
+    }
+{
+    if let Some(n) = shape.tag_of_variant(variant) {
+        let tag = shape.tag();
+        let bytes = digits(tag.size(), n as u128);
+        return Some(vec![(tag.offset(), vec![Chunk::Literal(bytes)])]);
+    }
+    if shape.untagged() == Some(variant) {
+        return Some(Vec::new());
+    }
+    None
+}
+
+/// An instance that is laid out, up to the fields in `rest`. `index` is the first one's.
+#[derive(Drop)]
+pub struct Instance<'k> {
+    own: Concrete,
+    variant: u32,
+    size: u64,
+    count: u64,
+    index: u64,
+    rest: Constants<'k>,
+    pub(crate) pieces: Vec<Piece>,
+}
+
+pub fn begin_fields<'k>(
+    program: &Program<'_>,
+    own: Concrete,
+    variant: u32,
+    fields: &Constants<'k>,
+    size: u64,
+) -> Option<Laid<'k>>
+    ensures {
+        (m : Meaning) → IsMeaningOf m program.now.types
+        → (context : Context) → context.declarations ≡ m.program
+        → (test : ℕ → Bool) (places : I.Places) → O.size m.program (value_of m own) ≡ some size
+        → Gives m context test places result
+            (field_chunks context test places (value_of m own) variant (constants_of fields.now))
+    }
+{
+    let shape = program.instance_shape(own)?;
+    let count = shape.field_count(variant)?;
+    let pieces = tag_pieces(shape, variant)?;
+    next_field(program, Instance { own, variant, size, count, index: 0, rest: fields.clone(), pieces })
+}
+
+pub fn next_field<'k>(program: &Program<'_>, mut instance: Instance<'k>) -> Option<Laid<'k>>
+    ensures {
+        (m : Meaning) → IsMeaningOf m program.now.types
+        → (context : Context) → context.declarations ≡ m.program
+        → (test : ℕ → Bool) (places : I.Places) (whole : Option (List C.Chunk))
+        → InInstance m context test places instance (map (piece_of m) instance.pieces) whole
+        → Gives m context test places result whole
+    }
+{
+    let Some(it) = instance.rest.next() else {
+        if instance.index != instance.count {
+            return None;
+        }
+        return Some(Laid::Whole(lay(instance.size, instance.pieces)?));
+    };
+    let (offset, ty) = program.instance_shape(instance.own)?.field(instance.variant, instance.index)?;
+    instance.index = instance.index.checked_add(1)?;
+    Some(Laid::Needs(ty, it, Laying::Field(instance, offset)))
+}

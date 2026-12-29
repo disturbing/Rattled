@@ -4,18 +4,24 @@
 -- Where items come from. An answer holds in every program that includes the items read so far.
 
 from Prim.Native.Nat use ℕ
-from Rattle.mir.specs.Items use impl_of, type_definition_of
+from Rattle.mir.specs.Items use impl_of, thread_local_of, type_definition_of
 from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
 from Rattle.mir.types use item-Declaration as Declaration-variants
 from RattleGenerated.Prelude use ⊤
+from RattleLanguage.Syntax use ThreadLocal
 from RattleLanguage.Types use Declarations
-from std.Option use some
+from std.Option use Option, none, some
 from std.Path use ◌≡◌
+
+abbrev pub as_thread_local : Declaration → Option ThreadLocal
+as_thread_local (Declaration-variants.ThreadLocal it) = some (thread_local_of it)
+as_thread_local _ = none
 
 abbrev pub Declares : Declarations → (id : ℕ) → Declaration → Type 0
 Declares program id (Declaration-variants.«Type» it) =
     program.types id ≡ some (type_definition_of it)
 Declares program id (Declaration-variants.Impl it) = program.impls id ≡ some (impl_of it)
+Declares program id (Declaration-variants.ThreadLocal it) = program.thread_locals id ≡ some (thread_local_of it)
 Declares _ _ _ = ⊤
 
 pub record Source (S : Type 0) : Type 1 where

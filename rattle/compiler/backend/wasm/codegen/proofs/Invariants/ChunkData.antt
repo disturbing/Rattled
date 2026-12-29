@@ -1,0 +1,66 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod ChunkData ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use min, ℕ, ◌+◌, ◌≤◌
+from Rattle.layout.specs.Handles use Meaning
+from Rattle.wasm32.crate.given use
+    mini-data-chunks-exact_total-given, mini-data-chunks-same_zeros-given,
+    mini-data-chunks-repeated-given, mini-data-chunks-insert_piece-given, mini-data-chunks-sorted-given,
+    mini-data-chunks-lay-given, mini-data-chunks-digits-given
+from Rattle.wasm32.specs.ChunkData use Inserting, finish, ordered, piece_of
+from Rattle.wasm32.specs.Data use chunk_of
+use Rattle.wasm_theory.specs.Mini.Chunks as C
+use Rattle.wasm_theory.specs.Mini.Data as D
+from RattleLanguage.Options use all
+from native.List use length
+from std.List use List, map, ◌++◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub mini-data-chunks-exact_total {𝓁} : mini-data-chunks-exact_total-given {𝓁, 0}
+mini-data-chunks-exact_total = record {
+  loop-it = λ at. (m : Meaning) →
+      at.found + C.total (map (chunk_of m) at.it-iterator)
+      ≡ C.total (map (chunk_of m) at.args.chunks.now);
+}
+
+abbrev pub mini-data-chunks-same_zeros {𝓁} : mini-data-chunks-same_zeros-given {𝓁, 0}
+mini-data-chunks-same_zeros = record {
+  loop-it = λ at. (m : Meaning) →
+      all C.is_zero (map (chunk_of m) at.it-iterator)
+      ≡ all C.is_zero (map (chunk_of m) at.args.chunks.now);
+}
+
+abbrev pub mini-data-chunks-repeated {𝓁} : mini-data-chunks-repeated-given {𝓁, 0}
+mini-data-chunks-repeated = record {
+  loop-left = λ at. (m : Meaning) →
+      map (chunk_of m) at.found ++ C.copies at.left (map (chunk_of m) at.args.chunks)
+      ≡ C.repeated at.args.count (map (chunk_of m) at.args.chunks);
+}
+
+abbrev pub mini-data-chunks-insert_piece {𝓁} : mini-data-chunks-insert_piece-given {𝓁, 0}
+mini-data-chunks-insert_piece = record {
+  loop-i = λ at. (at.i ≤ length at.kept.old) × ((m : Meaning) → Inserting m at.it at.kept.old at.i);
+}
+
+abbrev pub mini-data-chunks-sorted {𝓁} : mini-data-chunks-sorted-given {𝓁, 0}
+mini-data-chunks-sorted = record {
+  loop-pieces = λ at. (m : Meaning) →
+      finish (map (piece_of m) at.pieces) (ordered m at.kept)
+      ≡ C.sorted (map (piece_of m) at.args.pieces);
+}
+
+abbrev pub mini-data-chunks-lay {𝓁} : mini-data-chunks-lay-given {𝓁, 0}
+mini-data-chunks-lay = record {
+  loop-kept = λ at. (m : Meaning) (later : List C.Chunk)
+      → C.lay at.from at.end (ordered m at.kept) ≡ some later
+      → C.lay 0 at.end (C.sorted (map (piece_of m) at.args.pieces))
+          ≡ some (map (chunk_of m) at.found ++ later);
+}
+
+abbrev pub mini-data-chunks-digits {𝓁} : mini-data-chunks-digits-given {𝓁, 0}
+mini-data-chunks-digits = record {
+  loop-left = λ at. at.bytes ++ D.digits at.left at.n ≡ D.digits (min at.args.count 16) at.args.n;
+}

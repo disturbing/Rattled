@@ -1,0 +1,38 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ
+from Rattle.layout.specs.Handles use Meaning
+from Rattle.wasm32.specs.Data use chunk_of
+from Rattle.wasm32.specs.Reversed use reversed
+from Rattle.wasm32.types use mini-data-Chunk as Chunk
+use Rattle.wasm_theory.specs.Mini.Chunks as C
+from native.Bool use eqb
+from native.List use drop, take
+from std.Bool use true, false
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub Piece : Type 0
+Piece = ℕ × List Chunk
+
+abbrev pub piece_of : Meaning → Piece → C.Piece
+piece_of m it = (it.0, map (chunk_of m) it.1)
+
+-- Keep the least offset at the end, so successive fields in increasing order
+-- need just one comparison at insertion.
+abbrev pub ordered : Meaning → List Piece → List C.Piece
+ordered m pieces = map (piece_of m) (reversed pieces)
+
+abbrev pub Inserting : Meaning → Piece → List Piece → ℕ → Type 0
+Inserting m it pieces i =
+    C.insert (piece_of m it) (ordered m pieces)
+    ≡ ordered m (drop i pieces) ++ C.insert (piece_of m it) (ordered m (take i pieces))
+
+-- The right fold defining C.sorted, with the sorted suffix already known.
+abbrev pub finish : List C.Piece → List C.Piece → List C.Piece
+finish [] kept = kept
+finish (it ∷ rest) kept = elim (eqb (C.total it.1) 0) [
+  | true ↦ finish rest kept
+  | false ↦ C.insert it (finish rest kept)
+]
