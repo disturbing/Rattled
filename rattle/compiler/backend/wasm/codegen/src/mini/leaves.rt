@@ -1,0 +1,131 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The constants that have no others in them, as chunks. The counterpart of `scalar_chunks` in `RattleMini.Data`, and of
+//! what `chunks_of` there gives for a function, a table or a static.
+
+use crate::mini::chunks::{Chunk, Chunks, digits};
+use crate::mini::operands::nan_bits;
+use crate::mini::program::{Program, concrete};
+use crate::mini::words::{Callee, Item};
+use base::ItemId;
+use layout::{Concrete, Environment, View};
+use mir::{Constant, Ty};
+use std::collections::HashSet;
+
+/// Whether it needs more than this many bytes.
+fn is_over(n: u128, bytes: u64) -> bool {
+    bytes < 16 && n >> (8 * bytes) != 0
+}
+
+/// A static's initial value: the program, the statics that it has, and the static's own environment.
+#[derive(Drop)]
+pub struct Initial<'c, 'a> {
+    pub program: &'c mut Program<'a>,
+    pub listed: &'c HashSet<ItemId>,
+    pub environment: &'c Environment,
+}
+
+impl<'c, 'a> Initial<'c, 'a> {
+    fn points(&self, ty: Concrete, item: Item, addend: u64) -> Option<Chunks> {
+        match self.program.scalar(ty)? {
+            Ty::RawPointer | Ty::NonNull if addend < 1 << 31 => {
+                Some(vec![Chunk::Pointer(item, addend)])
+            }
+            _ => None,
+        }
+    }
+
+    pub fn is_same(&self, ty: Ty, wanted: Concrete) -> Option<()> {
+        if concrete(self.environment, ty)? == wanted { Some(()) } else { None }
+    }
+
+    /// The bytes that the semantics gives a constant that is no integer, where the type is `wanted`. A pointer
+    /// may be a constant of type `raw_pointer` where `non_null` is wanted.
+    fn scalar_bytes(&self, wanted: Ty, own: Ty, bits: u128) -> Option<Vec<u8>> {
+        match (wanted, own) {
+            (Ty::Unit, Ty::Unit) if bits == 0 => Some(Vec::new()),
+            (Ty::Bool, Ty::Bool) if bits < 2 => Some(digits(1, bits)),
+            (Ty::RawPointer, Ty::RawPointer) if bits < 1 << 64 => Some(digits(8, bits)),
+            (Ty::NonNull, Ty::RawPointer) if bits != 0 && bits < 1 << 64 => Some(digits(8, bits)),
+            (Ty::Float(format), Ty::Float(own)) if format == own => {
+                let size = size_of_float(format);
+                if is_over(bits, size) { None } else { Some(digits(size, bits)) }
+            }
+            (Ty::MaybeNan(format), Ty::MaybeNan(own)) if format == own => {
+                let size = size_of_float(format);
+                if is_over(bits, size) {
+                    None
+                } else if nan_bits(format, bits) {
+                    Some(digits(size, canonical_nan(format)))
+                } else {
+                    Some(digits(size, bits))
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn scalar_chunks(&mut self, wanted: Concrete, ty: Ty, bits: u128) -> Option<Chunks> {
+        match self.program.types.try_view(wanted)? {
+            View::MaybeUninit(inner) => {
+                self.is_same(ty, wanted)?;
+                let size = self.program.size(inner)?;
+                if bits == 0 { Some(vec![Chunk::Zeros(size)]) } else { None }
+            }
+            View::Scalar(Ty::Int(own)) => {
+                self.is_same(ty, wanted)?;
+                let size = (own.width() / 8) as u64;
+                if is_over(bits, size) {
+                    return None;
+                }
+                Some(vec![Chunk::Literal(digits(size, bits))])
+            }
+            View::Scalar(own) => {
+                let given = self.program.scalar(concrete(self.environment, ty)?)?;
+                Some(vec![Chunk::Literal(self.scalar_bytes(own, given, bits)?)])
+            }
+            _ => None,
+        }
+    }
+
+    /// Of a constant with no others in it.
+    pub fn simple_chunks(&mut self, wanted: Concrete, it: &Constant<'_>) -> Option<Chunks> {
+        match it {
+            Constant::Scalar(ty, bits) => self.scalar_chunks(wanted, *ty, *bits),
+            Constant::Aggregate(..) | Constant::Repeat(..) => None,
+            Constant::Function(id, indices) => {
+                let mut generic_args = Vec::new();
+                for index in indices.clone() {
+                    generic_args.push(self.environment.lookup(index).ok()?);
+                }
+                self.points(wanted, Item::Descriptor(Callee { id: *id, generic_args }), 8)
+            }
+            Constant::Table(index) => {
+                let witness = self.environment.lookup(*index).ok()?;
+                self.points(wanted, Item::Table(witness), 0)
+            }
+            Constant::Static(id, offset) => {
+                if !self.listed.contains(id) {
+                    return None;
+                }
+                self.points(wanted, Item::Static(*id), *offset)
+            }
+        }
+    }
+}
+
+/// What a NaN with no bits is stored as.
+fn canonical_nan(format: mir::Format) -> u128 {
+    match format {
+        mir::Format::Binary32 => 0x7fc0_0000,
+        mir::Format::Binary64 => 0x7ff8_0000_0000_0000,
+    }
+}
+
+fn size_of_float(format: mir::Format) -> u64 {
+    match format {
+        mir::Format::Binary32 => 4,
+        mir::Format::Binary64 => 8,
+    }
+}

@@ -1,0 +1,64 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Data as a list of chunks: how long it is, copies of it, and pieces laid out one after another. A piece of step 8 of `PROOF.md`.
+//!
+//! Goes into `mini/chunks.rt` of `compiler/backend/wasm/codegen`. Uses no other part, and nothing of `layout`.
+//!
+//! `lay` leaves out what has no size, so it gives the same bytes as `lay` of `RattleMini.Chunks` in other chunks (`SameData`).
+//!
+//! Scope: rattle/compiler/backend/wasm/codegen/src/mini/chunks.rt, rattle/compiler/backend/wasm/codegen/proofs/Answers/Mini/Chunks.antt
+//! Size: small
+
+ghost { from Prim.Native.Nat use min, ◌*◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌ };
+ghost { from Rattle.layout.specs.Handles use Meaning };
+ghost { from Rattle.wasm32_goal.specs.Parts use SameData, chunk_of, piece_of };
+ghost { use Rattle.wasm_theory.specs.Mini.Chunks as C };
+ghost { use Rattle.wasm_theory.specs.Mini.Data as D };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from std.List use List, map };
+ghost { from std.Option use some };
+
+use wasm32::chunks::{self, Chunk, Piece};
+
+/// It stops at 2^64 - 1.
+#[total]
+pub fn total(chunks: &[Chunk]) -> u64
+    ensures { (m : Meaning) → result ≡ min (C.total (map (chunk_of m) chunks.now)) (2 ^ 64 - 1) }
+{
+    todo!("chunks: total");
+    chunks::total(chunks)
+}
+
+/// A number's first bytes, the low first.
+#[total]
+pub fn digits(count: u64, n: u128) -> Vec<u8>
+    ensures { count ≤ 16 → result ≡ D.digits count n }
+{
+    todo!("chunks: digits");
+    chunks::digits(count, n)
+}
+
+#[total]
+pub fn repeated(count: u64, chunks: Vec<Chunk>) -> Vec<Chunk>
+    ensures {
+        (m : Meaning)
+        → count * C.total (map (chunk_of m) chunks) < 2 ^ 64
+        → map (chunk_of m) result ≡ C.repeated count (map (chunk_of m) chunks)
+    }
+{
+    todo!("chunks: repeated");
+    chunks::repeated(count, chunks)
+}
+
+#[total]
+pub fn lay(end: u64, pieces: Vec<Piece>) -> Option<Vec<Chunk>>
+    ensures {
+        (m : Meaning)
+        → IfSome result λ own.
+            (there : List C.Chunk) × (C.lay 0 end (C.sorted (map (piece_of m) pieces)) ≡ some there) × SameData m own there
+    }
+{
+    todo!("chunks: lay");
+    chunks::lay(end, pieces)
+}

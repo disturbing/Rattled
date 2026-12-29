@@ -1,0 +1,60 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Which variant a value has: reading it from the tag, and writing the tag. A piece of step 4 of `PROOF.md`.
+//!
+//! Goes into `mini/tags.rt` of `compiler/backend/wasm/codegen`. Uses `places` (`size`), by its contract alone. `look_up` in
+//! `mini/objects.rt` is proved, for runs that fit.
+//!
+//! **A body that gives up is no solution,** though `None` meets these contracts: whoever reviews this has to see that only the lines with
+//! `todo!` went, and that `codegen` refuses no more than before, but where `layout` gives up. See `lib.rt`.
+//!
+//! Not `#[total]`, as nothing proves that `layout` ends (`#[partial]` there). `#[unconfined]` is only here since a loop reads
+//! `#[never_panics]` with it alone: the functions do no IO.
+//! Scope: rattle/compiler/backend/wasm/codegen/src/mini/tags.rt, rattle/compiler/backend/wasm/codegen/proofs/Answers/Mini/Tags.antt
+//! Size: medium
+
+ghost { from Rattle.layout.specs.Interpreting use Learns };
+ghost { from Rattle.wasm32.specs.Held use command_of, word_of };
+ghost { from Rattle.wasm32.specs.Meant use object_of };
+ghost { from Rattle.wasm32.specs.Noted use CommandNoted, WordNoted };
+ghost { from Rattle.wasm32.specs.Walk use SpreadsFit };
+ghost { from Rattle.wasm32_goal.specs.Parts use Keeps };
+ghost { use Rattle.wasm_theory.specs.Mini.Objects as O };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from std.Option use some };
+
+use wasm32::{Command, Object, Program, Word};
+
+#[never_panics]
+#[unconfined]
+pub fn get_variant(program: &mut Program<'_>, it: &Object) -> Option<Word>
+    ensures value {
+        Learns program.old.types program.new.types λ m.
+          IfSome result λ word. O.get_variant m.program (object_of m it.now) ≡ some (word_of m word)
+    }
+    ensures noted {
+        WordNoted program.old.places it.now.address → IfSome result (WordNoted program.new.places)
+    }
+    ensures keeps { Keeps program.old program.new }
+{
+    todo!("tags: get_variant");
+    program.get_variant(it)
+}
+
+#[never_panics]
+#[unconfined]
+pub fn set_tag(program: &mut Program<'_>, it: &Object, variant: u32) -> Option<Command>
+    ensures value {
+        Learns program.old.types program.new.types λ m.
+          IfSome result λ command. O.set_tag m.program (object_of m it.now) variant ≡ some (command_of m command)
+    }
+    ensures noted {
+        WordNoted program.old.places it.now.address → IfSome result (CommandNoted program.new.places)
+    }
+    ensures fits { IfSome result SpreadsFit }
+    ensures keeps { Keeps program.old program.new }
+{
+    todo!("tags: set_tag");
+    program.set_tag(it, variant)
+}
