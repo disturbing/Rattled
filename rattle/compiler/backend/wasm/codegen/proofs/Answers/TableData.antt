@@ -1,0 +1,195 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod TableData {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+from Rattle.layout.specs.Errors use IsDefinite
+from Rattle.layout.specs.Handles use Meaning, value_of
+from Rattle.layout.specs.Interpreting use argument_count_of
+from Rattle.mir.specs.Items use impl_of
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.specs.Data use GivesDatum, both_steps, chain, chunk_of, learn, stay
+from Rattle.wasm32.specs.TableData use HasImpl, row_count
+from Rattle.wasm32.types use mini-data-Datum as Datum
+from Rattle.wasm_theory.specs.Backend.Program use datum_of
+use Rattle.wasm_theory.specs.Mini.Chunks as C
+use Rattle.wasm_theory.specs.Mini.Data as D
+use Rattle.wasm_theory.specs.Mini.Item as I
+use Rattle.wasm_theory.specs.Mini.Layouts as L
+use Rattle.wasm_theory.specs.Mini.Objects as O
+use Rattle.wasm_theory.specs.Mini.Source as Mini
+from Rattle.wasm_theory.specs.MiniProof.Objects.Layouts use extent_agrees
+use RattleDenotation.Expressions as E
+from RattleLanguage.Proofs.Options use bind_found
+from RattleLanguage.Syntax use Impl
+from RattleLanguage.Types use Concrete, Declarations, from_args, part_of, witness_of
+from native.Bool use eqb
+from native.List use get_elem?-eq-none, length, lengths
+from std.Bool use false, true
+from std.List use List, [], append-nil, append_assoc, map, map-append, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub mini-program-impl-Program-a-layout_of-returns : goal.mini-program-impl-Program-a-layout_of-returns-goal
+mini-program-impl-Program-a-layout_of-returns known =
+    rw known.end-self (learn known.layout.ensures.value λ m is agrees.
+      grind (usual, extent_agrees m.program (value_of m known.args.ty)))
+
+pub mini-program-impl-Program-a-size-returns : goal.mini-program-impl-Program-a-size-returns-goal
+unfolding O.size
+mini-program-impl-Program-a-size-returns known =
+    learn known.layout_of.ensures.value λ m is has. grind usual
+
+pub mini-program-impl-Program-a-alignment-returns : goal.mini-program-impl-Program-a-alignment-returns-goal
+unfolding O.alignment
+mini-program-impl-Program-a-alignment-returns known =
+    learn known.layout_of.ensures.value λ m is has. grind usual
+
+pub mini-data-tables-impl-Program-a-local_datum-returns :
+    goal.mini-data-tables-impl-Program-a-local_datum-returns-goal
+unfolding datum_of D.local_contents O.size O.alignment
+mini-data-tables-impl-Program-a-local_datum-returns k =
+    let steps = both_steps k.closed_environment-environment.ensures.value k.size.ensures.value in
+    let all = both_steps steps k.alignment.ensures.value in
+    learn all λ m is ((environment, size), align) source ids same places present.
+      let local = rw (k.in_ok-declaration.is, k.in-ThreadLocal.is) at (k.declaration.ensures.value m (all.at m is).0) in
+      let (c, closed, declared, agrees) = rw k.in_ok-environment.is at environment in
+      let has = rw k.in_ok-ty.is at (k.concrete-ty.ensures.value m c declared agrees) in
+      let (extent, there, sized) = bind_found (L.extent m.program (value_of m k.in_ok-ty.field-0)) _
+          (rw k.in_ok-size.is at size) in
+      let aligned = rw (k.in_ok-alignment.is, there) at align in
+      record {
+        there = record { chunks = [ C.zeros extent.size ]; align = extent.align; is_writable = true };
+        found = rw (same, local) (grind only (closed, has, there));
+        align = grind only aligned;
+        size = grind only (sized, k.vec!from_array.ensures.value);
+        bytes = grind only (sized, k.vec!from_array.ensures.value);
+      }
+
+-- Out-of-range entries and methods with too few arguments are absent in the semantics too.
+missing_method : (d : Declarations) (w : Concrete) (it : Impl) (index : ℕ)
+    → E.impl_of d w ≡ some it
+    → E.declares_method w it.trait index it ≡ false
+    → D.method_word d w it index ≡ some (C.zeros 8)
+missing_method d (witness_of id args) it index found absent =
+    let cases : (index < length it.methods) ⊎ (length it.methods ≤ index) = omega in
+    elim cases [
+      | inl inside ↦
+          let wrong : eqb (length (from_args args)) it.generics.parameter_count ≡ false =
+              grind only (absent, inside) in
+          rw (found, wrong) (grind only absent)
+      | inr outside ↦
+          let past = get_elem?-eq-none it.methods {n = index} outside in
+          rw (found, past, absent) (grind only absent)
+    ]
+missing_method _ _ _ _ never _ = absurd (cc only never)
+
+missing_part : (d : Declarations) (w : Concrete) (it : Impl) (index depth : ℕ)
+    → E.impl_of d w ≡ some it → length it.parts ≤ index
+    → part_of d depth w index ≡ none
+missing_part _ _ _ _ zero _ _ = refl
+missing_part d (witness_of id args) it index (suc depth) found outside =
+    rw (found, get_elem?-eq-none it.parts {n = index} outside) grind
+missing_part _ _ _ _ (suc _) never _ = absurd (cc only never)
+
+pub mini-data-tables-impl-Program-a-method_word-returns-then-count-parameter_count :
+    goal.mini-data-tables-impl-Program-a-method_word-returns-then-count-parameter_count-goal
+mini-data-tables-impl-Program-a-method_word-returns-then-count-parameter_count k =
+    rw k.end-self (stay λ m is found.
+      let w = value_of m k.args.witness in
+      let count = k.in_ok-count.field-0 in
+      let counted : argument_count_of w ≡ some count = grind (usual, k.argument_count.ensures.value m is) in
+      missing_method m.program w (impl_of k.args.found.now) k.args.index found
+          (grind (usual, lengths, counted)))
+
+pub mini-data-tables-impl-Program-a-part_word-returns-then-index-len :
+    goal.mini-data-tables-impl-Program-a-part_word-returns-then-index-len-goal
+mini-data-tables-impl-Program-a-part_word-returns-then-index-len k =
+    rw k.end-self (stay λ m is found.
+      let missing = missing_part m.program (value_of m k.args.witness) (impl_of k.args.found.now)
+          k.args.index m.program.limits.max_type_depth found (grind usual) in
+      rw missing (grind usual))
+
+pub mini-data-tables-impl-Program-a-rows-loop-index-preserved :
+    goal.mini-data-tables-impl-Program-a-rows-loop-index-preserved-goal
+mini-data-tables-impl-Program-a-rows-loop-index-preserved k =
+    let (_, count, same, earlier) = k.loop-index.invariant in
+    let next = both_steps k.method_word.ensures.value k.part_word.ensures.value in
+    (grind usual, count, grind usual,
+     chain earlier next λ m is before (method, part) found rest remains.
+       let index = k.loop-index.index in
+       let n = row_count k.args.found.now in
+       let left : n - index ≡ suc (n - (index + 1)) = grind usual in
+       let got_method = (rw (k.in_ok-method_word.is, k.number.is) at method) found in
+       let got_part = (rw (k.in_ok-part_word.is, k.number.is) at part) found in
+       let a = chunk_of m k.in_ok-method_word.field-0 in
+       let b = chunk_of m k.in_ok-part_word.field-0 in
+       let more = before found (a ∷ b ∷ rest)
+           (rw (left, got_method, got_part) (grind usual)) in
+       rw (k.push-2.ensures.value, k.push.ensures.value, map-append, map-append, append_assoc, append_assoc)
+           (grind only more))
+
+pub mini-data-tables-impl-Program-a-rows-returns :
+    goal.mini-data-tables-impl-Program-a-rows-returns-goal
+mini-data-tables-impl-Program-a-rows-returns k =
+    let (_, count, _, earlier) = k.loop-index.invariant in
+    rw k.end-self (learn earlier λ m is through found.
+      let done : row_count k.args.found.now - k.loop-index.index ≡ 0 = grind usual in
+      through found [] (rw done) ∙ ap some (append-nil _))
+
+pub mini-data-tables-impl-Program-a-type_table-returns :
+    goal.mini-data-tables-impl-Program-a-type_table-returns-goal
+mini-data-tables-impl-Program-a-type_table-returns k =
+    rw k.end-self (learn k.layout.ensures.value λ m is layout.
+      let sized = extent_agrees m.program (value_of m k.args.it) in
+      elim k.after-match-layout.branch [
+        | inl w ↦ rw w.value-is (λ absent.
+            let (_, has, same) = rw w.in-Ok.is at layout in
+            rw (absent, sized, has, w.vec!from_array.ensures.value)
+              (grind only (same, w.vec!size.ensures.value, w.vec!align.ensures.value, w.vec!size.range,
+                w.vec!align.range, w.vec!word.ensures.value m, w.vec!word-in-Ok.ensures.value m)))
+        | inr (inl w) ↦ rw w.value-is (λ absent.
+            let definite : IsDefinite w.in-Err.field-0 = grind usual in
+            let has = (rw w.in-Err.is at layout) definite in
+            rw (absent, sized, has, w.vec!from_array-2.ensures.value))
+        | inr (inr w) ↦ rw w.value-is tt
+      ])
+
+table : (m : Meaning) (it : Concrete) (own : Datum)
+    → D.table_chunks m.program it ≡ some (map (chunk_of m) own.chunks)
+    → own.align ≡ 8
+    → (source : Mini.Source) (ids : List ℕ)
+    → GivesDatum m source ids (I.table_item it) own
+unfolding datum_of D.table_datum
+table m it own has align source ids same places present = record {
+  there = record { chunks = map (chunk_of m) own.chunks; align = 8; is_writable = false };
+  found = rw (same, has);
+  align = align;
+  size = refl;
+  bytes = refl;
+}
+
+pub mini-data-tables-impl-Program-a-table_datum-returns-in-Witness :
+    goal.mini-data-tables-impl-Program-a-table_datum-returns-in-Witness-goal
+mini-data-tables-impl-Program-a-table_datum-returns-in-Witness k =
+    let step = k.rows.ensures.value in
+    learn step λ m is rows.
+      let (id, args, witness, found) = rw k.in_ok-found.is at (k.impl_of-found.ensures.value m (step.at m is).0) in
+      let it = value_of m k.args.it in
+      let has : HasImpl m k.args.it k.in_ok-found.field-0 = rw witness found in
+      let chunks = (rw k.in_ok-rows.is at rows) has in
+      table m it (record { chunks = k.in_ok-rows.field-0; align = 8 })
+          (rw has (grind (lengths, chunks))) refl
+
+pub mini-data-tables-impl-Program-a-table_datum-returns :
+    goal.mini-data-tables-impl-Program-a-table_datum-returns-goal
+mini-data-tables-impl-Program-a-table_datum-returns k =
+    let step = k.type_table.ensures.value in
+    learn step λ m is chunks.
+      let it = value_of m k.args.it in
+      let absent : E.impl_of m.program it ≡ none = grind (usual, k.try_view.ensures.value m (step.at m is).0) in
+      table m it (record { chunks = k.in_ok-type_table.field-0; align = 8 })
+          ((rw k.in_ok-type_table.is at chunks) absent) refl

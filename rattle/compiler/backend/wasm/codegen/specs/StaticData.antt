@@ -1,0 +1,145 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use zero, ℕ, ◌+◌
+from Rattle.layout.specs.Handles use Agrees, Meaning
+from Rattle.layout.types use concrete-Concrete as Handle, error-Error as Error
+from Rattle.std.specs.Collections.Hashed use Set, has
+from Rattle.wasm32.specs.Data use chunk_of
+from Rattle.wasm32.types use mini-data-Chunk as Chunk
+from Rattle.wasm_theory.specs.Backend.Program use chunk_bytes
+use Rattle.wasm_theory.specs.Mini.Chunks as C
+use Rattle.wasm_theory.specs.Mini.Data as D
+use Rattle.wasm_theory.specs.Mini.Item as I
+use Rattle.wasm_theory.specs.Mini.Layouts as L
+from Rattle.wasm_theory.specs.Mini.Source use Source
+from Rattle.wasm_theory.specs.MiniProof.Data.Chunks use AllPlaced
+from RattleDenotation.Context use Context
+from RattleFunction.Proofs.Blocks use by_test
+from RattleGenerated.Prelude use Result
+from RattleLanguage.Options use bind
+from RattleLanguage.Proofs.Options use bind_found
+use RattleLanguage.Syntax as S
+from RattleLanguage.Types use Concrete, variants_of
+from RattleLemmas.Options use IfSome
+from RattleLinuxInputs.Inputs use constants_of
+from native.Bool use eqb, leb
+from native.List use get_elem?, length
+from std.Bool use Bool, false
+from std.List use List, map, [], ◌++◌, ◌∷◌
+from std.Option use Option, some, none, some-injective
+from std.Path use ◌≡◌
+
+-- An array in MIR names its type by a term. The Linux loader writes it inline.
+abbrev pub packed_array : ℕ → S.Ty → List S.Constant → S.Static
+packed_array id element items = record {
+  id = id;
+  terms = [ S.type_term (S.array element (length items)) ];
+  type = S.generic 0;
+  initial = S.aggregate_constant (S.generic 0) 0 (constants_of items);
+  writable = false;
+}
+
+abbrev pub direct : Option S.Static → Option S.Static
+direct (some it) = elim it.terms [
+  | S.type_term ty ∷ [] ↦ elim it.type [
+    | S.generic zero ↦ elim it.initial [
+      | S.aggregate_constant (S.generic zero) v fields ↦
+          some (record it { terms = []; type = ty; initial = S.aggregate_constant ty v fields })
+      | _ ↦ some it
+    ]
+    | _ ↦ some it
+  ]
+  | _ ↦ some it
+]
+direct o = o
+
+abbrev pub InContext : Meaning → List (Result Handle Error) → Set ℕ
+    → (Context → (ℕ → Bool) → I.Places → Type 0) → Type 0
+InContext m environment listed P =
+    (context : Context) → context.declarations ≡ m.program → Agrees m environment context.environment
+    → (test : ℕ → Bool) → ((id : ℕ) → has listed (eqb id) ≡ test id)
+    → (places : I.Places) → P context test places
+
+abbrev pub Lays : Meaning → I.Places → Option (List Chunk) → Option (List C.Chunk) → Type 0
+Lays m places result expected = IfSome result λ chunks.
+    AllPlaced places (map (chunk_of m) chunks) → expected ≡ some (map (chunk_of m) chunks)
+
+-- A top-level byte array can be copied in a single chunk. Its boundaries
+-- disappear when the data section is written.
+abbrev pub Initializer : Meaning → I.Places → Option (List Chunk) → Option (List C.Chunk) → Type 0
+Initializer m p result expected = IfSome result λ chunks.
+    let own = map (chunk_of m) chunks in
+    AllPlaced p own → (others : List C.Chunk) × (expected ≡ some others)
+      × (C.total own ≡ C.total others)
+      × ((source : Source) (ids : List ℕ) → chunk_bytes source ids p own ≡ chunk_bytes source ids p others)
+
+abbrev pub PiecesPlaced : I.Places → List C.Piece → Type 0
+PiecesPlaced _ [] = Unit
+PiecesPlaced p (first ∷ rest) = AllPlaced p first.1 × PiecesPlaced p rest
+
+abbrev pub field_chunks : Context → (ℕ → Bool) → I.Places → Concrete → ℕ → S.Constants → Option (List C.Chunk)
+field_chunks context test places wanted variant fields =
+    bind (L.arrangement context.declarations wanted) λ shape.
+      bind (get_elem? shape.offsets variant) λ offsets.
+        bind (bind (variants_of context.declarations wanted) λ all. get_elem? all variant)
+          λ types. bind (D.fields_of test places context offsets types fields) λ pieces.
+            bind (D.tag_pieces shape variant)
+              λ tag. C.lay 0 shape.extent.size (C.sorted (tag ++ pieces))
+
+pub split_chunks : (p : I.Places) (xs ys : List C.Chunk)
+    → AllPlaced p (xs ++ ys) → AllPlaced p xs × AllPlaced p ys
+split_chunks _ [] _ valid = (tt, valid)
+split_chunks p (C.literal _ ∷ xs) ys valid = split_chunks p xs ys valid
+split_chunks p (C.zeros _ ∷ xs) ys valid = split_chunks p xs ys valid
+split_chunks p (C.pointer _ _ ∷ xs) ys valid =
+    let (rest, last) = split_chunks p xs ys valid.1 in ((valid.0, rest), last)
+
+pub placed_split : (p : I.Places) (xs ys : List C.Piece)
+    → PiecesPlaced p (xs ++ ys) → PiecesPlaced p xs × PiecesPlaced p ys
+placed_split _ [] _ valid = (tt, valid)
+placed_split p (_ ∷ xs) ys valid =
+    let (rest, last) = placed_split p xs ys valid.1 in ((valid.0, rest), last)
+
+-- A discarded piece has no bytes, hence no pointers.
+placed_empty : (p : I.Places) (xs : List C.Chunk) → C.total xs ≡ 0 → AllPlaced p xs
+placed_empty _ [] _ = tt
+placed_empty p (C.literal _ ∷ xs) eq = placed_empty p xs (omega only eq)
+placed_empty p (C.zeros _ ∷ xs) eq = placed_empty p xs (omega only eq)
+placed_empty p (C.pointer _ _ ∷ _) eq = absurd (omega only eq)
+
+placed_insert : (p : I.Places) (x : C.Piece) (xs : List C.Piece)
+    → PiecesPlaced p (C.insert x xs) → PiecesPlaced p (x ∷ xs)
+placed_insert _ _ [] valid = valid
+placed_insert p x (y ∷ ys) valid =
+    by_test (leb x.0 y.0) (λ before. rw before at valid) λ after.
+      let (first, rest) = rw after at valid in
+      let (own, later) = placed_insert p x ys rest in
+      (own, (first, later))
+
+placed_sorted : (p : I.Places) (xs : List C.Piece)
+    → PiecesPlaced p (C.sorted xs) → PiecesPlaced p xs
+placed_sorted _ [] _ = tt
+placed_sorted p (x ∷ xs) valid =
+    by_test (eqb (C.total x.1) 0)
+      (λ empty. (placed_empty p x.1 (grind_qf only empty), placed_sorted p xs (rw empty at valid)))
+      λ present.
+        let (own, rest) = placed_insert p x (C.sorted xs) (rw present at valid) in
+        (own, placed_sorted p xs rest)
+
+placed_from : (p : I.Places) (start end : ℕ) (xs : List C.Piece) (chunks : List C.Chunk)
+    → C.lay start end xs ≡ some chunks → AllPlaced p chunks → PiecesPlaced p xs
+placed_from _ _ _ [] _ _ _ = tt
+placed_from p start end (x ∷ xs) chunks laid valid =
+    by_test (leb start x.0)
+      (λ fits.
+        let next = x.0 + C.total x.1 in
+        let (later, has, eq) = bind_found (C.lay next end xs) _ (rw fits at laid) in
+        let (own, rest) = split_chunks p x.1 later (rw (← some-injective _ _ eq) at valid) in
+        (own, placed_from p next end xs later has rest))
+      λ overlap. absurd (cc only (rw overlap at laid))
+
+pub placed_lay : (p : I.Places) (end : ℕ) (pieces : List C.Piece) (chunks : List C.Chunk)
+    → C.lay 0 end (C.sorted pieces) ≡ some chunks → AllPlaced p chunks → PiecesPlaced p pieces
+placed_lay p end pieces chunks laid valid =
+    placed_sorted p pieces (placed_from p 0 end (C.sorted pieces) chunks laid valid)

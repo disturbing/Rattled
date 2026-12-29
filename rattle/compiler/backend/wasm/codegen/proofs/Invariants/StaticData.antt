@@ -1,0 +1,46 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod StaticData ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.layout.specs.Handles use Meaning, value_of
+from Rattle.layout.specs.Interpreting use Learns
+from Rattle.mir.specs.Constants use add_constants, constant_of, constants_of as unpack
+from Rattle.wasm32.crate.given use loading-read_only_array-given, mini-data-elements-given, mini-data-repeatable-given
+from Rattle.wasm32.specs.Data use Unchanged, chunk_of
+from Rattle.wasm32.specs.StaticData use InContext
+use Rattle.wasm_theory.specs.Mini.Chunks as C
+use Rattle.wasm_theory.specs.Mini.Data as D
+use Rattle.wasm_theory.specs.Mini.Item as I
+from Rattle.wasm_theory.specs.MiniProof.Data.Chunks use AllPlaced
+from RattleLinuxInputs.Inputs use constants_of
+from std.List use List, map, ◌++◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub loading-read_only_array {𝓁} : loading-read_only_array-given {𝓁, 0}
+loading-read_only_array = record {
+  loop-it = λ at.
+    add_constants (unpack at.initial) (constants_of (map constant_of at.it-iterator))
+    ≡ constants_of (map constant_of at.args.items.now);
+}
+
+abbrev pub mini-data-elements {𝓁} : mini-data-elements-given {𝓁, 0}
+mini-data-elements = record {
+  loop-rest = λ at. Unchanged at.args.program.old at.program.old
+    × Learns at.args.program.old.types at.program.old.types λ m.
+      InContext m at.environment.now at.listed.now λ c test p.
+        let contents = D.elements_of test p c (value_of m at.element) in
+        let prefix = map (chunk_of m) at.found in
+        AllPlaced p prefix → (later : List C.Chunk)
+        → contents at.left (unpack at.rest) ≡ some later
+        → contents at.count (unpack at.fields.now) ≡ some (prefix ++ later);
+}
+
+abbrev pub mini-data-repeatable {𝓁} : mini-data-repeatable-given {𝓁, 0}
+mini-data-repeatable = record {
+  loop-chunk = λ at. (m : Meaning) (places : I.Places)
+      → AllPlaced places (map (chunk_of m) at.chunk-iterator)
+      → AllPlaced places (map (chunk_of m) at.args.chunks.now);
+}

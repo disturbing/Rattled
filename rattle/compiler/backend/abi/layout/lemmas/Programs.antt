@@ -6,7 +6,7 @@
 from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.layout.specs.Internal.Memos use FixedItems, Includes
 from Rattle.layout.specs.Internal.Owning use AreDistinct, KeepNoLayouts
-from Rattle.layout.specs.Sources use Declares
+from Rattle.layout.specs.Sources use Declares, as_thread_local
 from Rattle.layout.specs.Types.Item use Item
 from Rattle.mir.specs.Items use impl_of, type_definition_of
 from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
@@ -46,7 +46,7 @@ program_of items = record {
   types = λ id. bind (item_with items.1 id) λ item. as_type item.declaration;
   impls = λ id. bind (item_with items.1 id) λ item. as_impl item.declaration;
   any_trait = 0;
-  thread_locals = λ _. none;
+  thread_locals = λ id. bind (item_with items.1 id) λ item. as_thread_local item.declaration;
 }
 
 found_is_in : (items : List Item) (id : ℕ) (item : Item)
@@ -84,10 +84,12 @@ is_found items item distinct is_in = elim (split_option (item_with items item.id
 declares : (program : Declarations) (id : ℕ) (declaration : Declaration)
     → program.types id ≡ as_type declaration
     → program.impls id ≡ as_impl declaration
+    → program.thread_locals id ≡ as_thread_local declaration
     → Declares program id declaration
-declares _ _ (Declaration-variants.«Type» _) is _ = is
-declares _ _ (Declaration-variants.Impl _) _ is = is
-declares _ _ _ _ _ = tt
+declares _ _ (Declaration-variants.«Type» _) is _ _ = is
+declares _ _ (Declaration-variants.Impl _) _ is _ = is
+declares _ _ (Declaration-variants.ThreadLocal _) _ _ is = is
+declares _ _ _ _ _ _ = tt
 
 is_type : (declaration : Declaration) (definition : Syntax.TypeDefinition)
     → as_type declaration ≡ some definition
@@ -119,7 +121,7 @@ own_program items unshared distinct = record {
       λ item is_in.
         let found = is_found items.1 item distinct is_in in
         record {
-          declares = declares (program_of items) item.id item.declaration (rw found) (rw found);
+          declares = declares (program_of items) item.id item.declaration (rw found) (rw found) (rw found);
           root = λ root is _. absurd (cc only (unshared.each item is_in, is));
         });
   types = λ id definition has. elim (split_option (item_with items.1 id)) [

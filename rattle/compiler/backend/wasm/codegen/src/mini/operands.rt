@@ -4,6 +4,16 @@
 //! Locals, operands, places and callees, in a function whose generic arguments are known. The counterpart
 //! of `RattleMini.Operands`.
 
+ghost { from Rattle.layout.specs.Handles use value_of };
+ghost { from Rattle.layout.specs.Interpreting use Learns };
+ghost { from Rattle.mir.specs.Meaning use format_of };
+ghost { from Rattle.wasm32.specs.Data use Unchanged };
+ghost { from Rattle.wasm32.specs.Held use callee_of };
+ghost { from RattleDenotation.Expressions use method_of };
+ghost { from RattleIeee.Bits use nan_bits };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from std.Option use some };
+
 use crate::mini::arithmetic::extended_bits;
 use crate::mini::objects::{Object, bits_type, plus};
 use crate::mini::program::{Inside, Program, concrete};
@@ -25,12 +35,13 @@ pub fn is_among(it: Local, operands: &[Operand]) -> bool {
     operands.iter().any(|a| *a == Operand::Copy(it))
 }
 
-pub fn nan_bits(format: Format, bits: u128) -> bool {
-    let (digits, ones) = match format {
-        Format::Binary32 => (23, 0xff),
-        Format::Binary64 => (52, 0x7ff),
-    };
-    bits >> digits & ones == ones && bits & ((1u128 << digits) - 1) != 0
+pub fn nan_bits(format: Format, bits: u128) -> bool
+    ensures { result ≡ nan_bits (format_of format) bits }
+{
+    match format {
+        Format::Binary32 => bits % (1 << 31) / (1 << 23) == 0xff && bits % (1 << 23) != 0,
+        Format::Binary64 => bits % (1 << 63) / (1 << 52) == 0x7ff && bits % (1 << 52) != 0,
+    }
 }
 
 pub fn word_at(table: &Word, offset: u64) -> Word {
@@ -70,7 +81,13 @@ impl<'a> Program<'a> {
         witness: Concrete,
         trait_id: base::ItemId,
         index: u32,
-    ) -> Option<Callee> {
+    ) -> Option<Callee>
+        ensures same { Unchanged self.old self.new }
+        ensures value {
+            Learns self.old.types self.new.types λ m.
+              IfSome result λ it. method_of m.program (value_of m witness) trait_id index [] ≡ some (callee_of m it)
+        }
+    {
         if !self.types.owns(witness) {
             return None;
         }

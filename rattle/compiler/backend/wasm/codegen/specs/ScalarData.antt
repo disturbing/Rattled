@@ -1,0 +1,22 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ
+use Rattle.wasm_theory.specs.Mini.Chunks as C
+use Rattle.wasm_theory.specs.Mini.Data as D
+use Rattle.wasm_theory.specs.Mini.Item as I
+from RattleDenotation.Context use Context, concrete
+from RattleLanguage.Syntax use Ty
+from RattleLanguage.Target use x86_64
+from RattleLanguage.Types use scalar
+from std.Bool use Bool
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- Resolve the type of the constant before comparing it with the type of its destination.
+abbrev pub Spells : Ty → Ty → ℕ → List ℕ → Type 0
+Spells wanted own bits bytes = (listed : ℕ → Bool) (places : I.Places) (context : Context) (ty : Ty)
+    → context.declarations.target ≡ x86_64
+    → concrete context ty ≡ some (scalar own)
+    → D.scalar_chunks listed places context (scalar wanted) ty bits ≡ some [ C.literal bytes ]

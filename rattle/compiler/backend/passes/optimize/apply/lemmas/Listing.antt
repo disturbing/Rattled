@@ -12,7 +12,7 @@ from Rattle.codegen.specs.Lemmas.Closed.Lookups use
 from Rattle.codegen.specs.Lemmas.Lists use
     distinct_with, from_mapped, in_back, in_either, in_front, in_mapped, lookup_of, no_more,
     not_some, regroup, same_value, test_of
-from Rattle.codegen.specs.Program use as_impl, as_type, function_entry
+from Rattle.codegen.specs.Program use as_impl, as_thread_local, as_type, function_entry
 from Rattle.codegen.types use unit-Named as Named
 from Rattle.folded.specs.Lemmas.Listed use are_selected
 from Rattle.folded.specs.Listed use IsAmong
@@ -191,6 +191,9 @@ is_declared limits crates lists wanted has =
     by_kind it is_in (Kinds.Impl _) same =
         ap (λ (code : CrateCode). with_id code.impls it.id) (all_code_of crates)
         ∙ finds_declared as_impl _ lists.are_distinct it is_in (ap as_impl same)
+    by_kind it is_in (Kinds.ThreadLocal _) same =
+        ap (λ (code : CrateCode). with_id code.thread_locals it.id) (all_code_of crates)
+        ∙ finds_declared as_thread_local _ lists.are_distinct it is_in (ap as_thread_local same)
     by_kind _ _ _ _ = tt
 
 pub is_listed : {table : Map ℕ (Bor Declaration)} (limits : CompilationConfig) (crates : List Crate)

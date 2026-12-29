@@ -1,0 +1,173 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- An instance whose size is known has the same arrangement in Mini and in
+-- layout. In particular, pairing offsets and layouts loses no offsets.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from Rattle.layout.specs.Errors use to_maybe
+from Rattle.layout.specs.Handles use Meaning
+from Rattle.layout.specs.Shape use bytes_of, multiples, offsets_in, offsets_of, tags_in, types_in
+from Rattle.layout.specs.Types.Shape use Shape
+from Rattle.layout.types use concrete-Concrete as Handle, shape-Parts as Parts, variant-Variant as Variant
+from Rattle.wasm32.specs.TableData use InstanceShape
+use Rattle.wasm_theory.specs.Mini.Layouts as L
+use Rattle.wasm_theory.specs.Mini.Objects as O
+from Rattle.wasm_theory.specs.MiniProof.Objects.Layouts use arrangement_is
+from Rattle.wasm_theory.specs.MiniProof.Objects.Levels use
+    arrangement_is_within, arrangement_within, extent_is, extent_within
+from RattleLanguage.Layout use Layout, is_supported, shape_from
+from RattleLanguage.Layout.Rules use
+    Arrangement, Case, Extent, Plan, Slot, arrangement_of, case_of, cases_from, place_in_order
+from RattleLanguage.Layout.Shapes use Field, Shape as SemShape, tags_differ
+from RattleLanguage.Options use bind, pair_up, repeat, traverse
+from RattleLanguage.Proofs.Options use bind_found, only_if_found
+from RattleLanguage.Proofs.Usable.Arrangements use chosen_plan
+from RattleLanguage.Proofs.Usable.Fields use placed_extents
+from RattleLanguage.Syntax use Repr
+from RattleLanguage.Target use max_type_size
+from RattleLanguage.Types use Concrete, Declarations, GenericArgs, instance_of, variants_of
+from native.Bool use leb
+from native.List use get_elem?, length, lengths
+from std.Bool use ◌&&◌
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, none, some, some-injective
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- Restricting a type changes its niche but never changes its size.
+restrict_size : (d : Declarations) (valid : Option (ℕ × ℕ)) (extent : Extent)
+    → (L.restrict d valid extent).size ≡ extent.size
+restrict_size _ none _ = refl
+restrict_size _ (some _) _ = refl
+
+sized_instance : (d : Declarations) (id : ℕ) (args : GenericArgs) (size : ℕ)
+    → O.size d (instance_of id args) ≡ some size
+    → (it : Arrangement) × (L.arrangement d (instance_of id args) ≡ some it) × (it.extent.size ≡ size)
+unfolding O.size extent_within
+sized_instance d id args size sized =
+    let t = instance_of id args in
+    let within = arrangement_within d d.limits.max_type_depth t in
+    let (extent, has, is_size) = bind_found (L.extent d t) _ sized in
+    let (definition, _, finish) = bind_found (d.types id) _ (sym (extent_is d t) ∙ has) in
+    let valid = definition.repr.valid in
+    let (restricted, more, is_extent) = bind_found (bind (bind within λ it. L.if_small d it.extent)
+        λ plain. some (L.restrict d valid plain)) _ finish in
+    let (plain, small, is_restricted) = bind_found (bind within λ it. L.if_small d it.extent) _ more in
+    let (it, found, fits) = bind_found within _ small in
+    let (_, exact) = only_if_found (leb it.extent.size (max_type_size d.target)) it.extent fits in
+    let still : restricted.size ≡ extent.size = ap (λ (e : Extent). e.size) (some-injective _ _ is_extent) in
+    (it, arrangement_is_within d t ∙ found,
+      grind only (exact, restrict_size d valid plain, is_restricted, still, is_size))
+
+-- Each successful traversal preserves the number of fields, by variant.
+mod _ {A B : Type 0} (f : A → Option B) where
+  traverse_length : (xs : List A) (ys : List B)
+      → traverse f xs ≡ some ys → length ys ≡ length xs
+  traverse_length [] ys found = rw (← some-injective _ _ found) refl
+  traverse_length (x ∷ xs) ys found =
+      let (_, _, more) = bind_found (f x) _ found in
+      let (rest, has, same) = bind_found (traverse f xs) _ more in
+      rw (← some-injective _ _ same, traverse_length xs rest has) refl
+
+  traverse_counts : (xs : List (List A)) (ys : List (List B))
+      → traverse (traverse f) xs ≡ some ys → map length ys ≡ map length xs
+  traverse_counts [] ys found = rw (← some-injective _ _ found) refl
+  traverse_counts (x ∷ xs) ys found =
+      let (first, head, more) = bind_found (traverse f x) _ found in
+      let (rest, has, same) = bind_found (traverse (traverse f) xs) _ more in
+      rw (← some-injective _ _ same, traverse_length x first head, traverse_counts xs rest has) refl
+
+abbrev starts : Plan → Case → List ℕ
+starts plan it = map (λ (slot : Slot). slot.offset) (place_in_order it.order (plan.start it) it.extents)
+
+counts : (plan : Plan) (repr : Repr) (i : ℕ) (extents : List (List Extent))
+    → map length (map (starts plan) (cases_from repr i extents)) ≡ map length extents
+counts _ _ _ [] = refl
+counts plan repr i (first ∷ rest) =
+    let it = case_of repr i first in
+    let same : length (starts plan it) ≡ length first =
+      grind (lengths, placed_extents it.order first (plan.start it)) in
+    λ j. same j ∷ counts plan repr (i + 1) rest j
+
+arrangement_counts : (d : Declarations) (id : ℕ) (args : GenericArgs) (it : Arrangement)
+    (types : List (List Concrete))
+    → L.arrangement d (instance_of id args) ≡ some it
+    → variants_of d (instance_of id args) ≡ some types
+    → map length it.offsets ≡ map length types
+arrangement_counts d id args it types has declared =
+    let t = instance_of id args in
+    let found = sym (arrangement_is_within d t) ∙ has in
+    let (def, _, more) = bind_found (d.types id) _ found in
+    let fields = extent_within d d.limits.max_type_depth in
+    let (all, are, rest) = bind_found (variants_of d t) _ more in
+    let (extents, traversed, chosen) =
+      bind_found (traverse (traverse fields) all) _ rest in
+    let own = arrangement_of d.target def.repr extents in
+    let (_, same) = only_if_found
+      (tags_differ own.tags && is_supported d.target def.repr all (shape_from own [])) own chosen in
+    ap (λ (a : Arrangement). map length a.offsets) (sym same)
+    ∙ counts (chosen_plan d.target def.repr extents) def.repr 0 extents
+    ∙ traverse_counts fields all extents traversed
+    ∙ ap (map length) (some-injective _ _ (sym are ∙ declared))
+
+abbrev paired : List ℕ → List Layout → List Field
+paired = pair_up λ offset layout. record { offset = offset; layout = layout }
+
+paired_offsets : (xs : List ℕ) (ys : List Layout) → length xs ≡ length ys
+    → map (λ (f : Field). f.offset) (paired xs ys) ≡ xs
+paired_offsets [] _ _ = refl
+paired_offsets (_ ∷ _) [] same = absurd (omega only same)
+paired_offsets (x ∷ xs) (_ ∷ ys) same = λ i. x ∷ paired_offsets xs ys (omega only same) i
+
+shape_offsets : (xs : List (List ℕ)) (ys : List (List Layout)) → map length xs ≡ map length ys
+    → map (map λ (f : Field). f.offset) (pair_up paired xs ys) ≡ xs
+shape_offsets [] _ _ = refl
+shape_offsets (_ ∷ _) [] same = absurd (cc only same)
+shape_offsets (x ∷ xs) (y ∷ ys) same =
+    λ i. paired_offsets x y (cc only same) i ∷ shape_offsets xs ys (cc only same) i
+
+pub arranged : (m : Meaning) (t : Concrete) (shape : Shape) (size : ℕ)
+    → InstanceShape m t shape → O.size m.program t ≡ some size
+    → (a : Arrangement) × (L.arrangement m.program t ≡ some a)
+    × (a.extent.size ≡ size) × (a.offsets ≡ offsets_in shape.parts)
+    × (a.tag ≡ bytes_of shape.tag) × (a.tags ≡ tags_in shape.parts)
+    × (a.untagged ≡ to_maybe shape.untagged)
+arranged m t shape size ((id, args, named), has) sized =
+    let d = m.program in
+    let (it, found, exact) = sized_instance d id args size (ap (O.size d) (sym named) ∙ sized) in
+    let here = ap (L.arrangement d) named ∙ found in
+    let (types, layouts, fields, traversal, there) = arrangement_is d t it here in
+    let same = some-injective _ _ (sym has.found ∙ there) in
+    let lengths_match = arrangement_counts d id args it types found (ap (variants_of d) (sym named) ∙ fields)
+      ∙ sym (traverse_counts _ types layouts traversal) in
+    let offsets = has.matches.offsets ∙ ap offsets_of same ∙ shape_offsets it.offsets layouts lengths_match in
+    (it, here, exact, sym offsets,
+      sym (has.matches.tag ∙ ap (λ (s : SemShape). s.tag) same),
+      sym (has.matches.tags ∙ ap (λ (s : SemShape). s.tags) same),
+      sym (has.matches.untagged ∙ ap (λ (s : SemShape). s.untagged) same))
+
+elements : (size start count : ℕ) (ty : Handle)
+    → length (multiples size start count) ≡ length (repeat count ty)
+elements _ _ zero _ = refl
+elements size start (suc count) ty = rw (elements size (start + size) count ty) refl
+
+variant_types : (variants : List Variant) (variant : ℕ) (offsets : List ℕ)
+    → get_elem? (offsets_in (Parts.Variants variants)) variant ≡ some offsets
+    → (tys : List Handle) × (get_elem? (types_in (Parts.Variants variants)) variant ≡ some tys)
+        × (length offsets ≡ length tys)
+variant_types [] _ _ never = absurd (cc only never)
+variant_types (x ∷ _) zero offsets found = (map (λ f. f.ty) x.fields, refl, grind (lengths, found))
+variant_types (_ ∷ rest) (suc variant) offsets found = variant_types rest variant offsets found
+
+pub row_types : (shape : Shape) (variant : ℕ) (offsets : List ℕ)
+    → get_elem? (offsets_in shape.parts) variant ≡ some offsets
+    → (tys : List Handle) × (get_elem? (types_in shape.parts) variant ≡ some tys)
+        × (length offsets ≡ length tys)
+row_types shape variant offsets = by shape.parts variant
+  where
+    by : (parts : _) (v : ℕ) → get_elem? (offsets_in parts) v ≡ some offsets
+        → (tys : List Handle) × (get_elem? (types_in parts) v ≡ some tys) × (length offsets ≡ length tys)
+    by (Parts.Elements it) zero found =
+        (repeat it.count it.ty, refl, rw (← some-injective _ _ found) (elements it.size 0 it.count it.ty))
+    by (Parts.Elements _) (suc _) never = absurd (cc only never)
+    by (Parts.Variants variants) v found = variant_types variants v offsets found

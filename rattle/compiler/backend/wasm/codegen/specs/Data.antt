@@ -1,0 +1,98 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ
+from Rattle.layout.specs.Handles use Meaning
+from Rattle.layout.specs.Interpreting use IsMeaningOf, Known, Learns
+from Rattle.mir.specs.Items use static_of
+from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
+from Rattle.mir.types use item-Declaration as Declaration-variants
+from Rattle.std.specs.Collections.Hashed use Map, Set, has, lookup
+from Rattle.wasm32.specs.Held use item_of
+from Rattle.wasm32.types use mini-data-Chunk as Chunk, mini-data-Datum as Datum, mini-program-Program as Program
+from Rattle.wasm_theory.specs.Backend.Program use chunk_bytes, datum_of
+use Rattle.wasm_theory.specs.Mini.Chunks as C
+use Rattle.wasm_theory.specs.Mini.Item as I
+from Rattle.wasm_theory.specs.Mini.Program use is_among
+use Rattle.wasm_theory.specs.Mini.Source as Mini
+from RattleLanguage.Options use bind, is_some
+from RattleLanguage.Syntax use Static, StaticId
+from RattleLemmas.Quantifiers use All
+from RattleOwnership.References use RefValue
+from native.Bool use eqb
+from std.Bool use true
+from std.List use List, map
+from std.Option use Option, none, some
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+abbrev pub Unchanged : Program → Program → Type 0
+Unchanged old new = (new.places ≡ old.places)
+    × (new.statics ≡ old.statics) × (new.stack_bottom ≡ old.stack_bottom)
+
+-- Later interpretations also explain every earlier handle.
+pub stay : {a : Known} {P : Meaning → Type 0}
+    → ((m : Meaning) → IsMeaningOf m a → P m) → Learns a a P
+stay prove = record {
+  items = refl; owns = λ _ x. x; laid_out = λ _ x. x; shows = λ _ _ x. x;
+  sizes = λ _ _ x. x; shapes = λ _ _ x. x; at = λ m is. (is, prove m is);
+}
+
+pub learn : {a b : Known} {P Q : Meaning → Type 0}
+    → Learns a b P → ((m : Meaning) → IsMeaningOf m b → P m → Q m) → Learns a b Q
+learn x prove = record {
+  items = x.items; owns = x.owns; laid_out = x.laid_out; shows = x.shows;
+  sizes = x.sizes; shapes = x.shapes; at = λ m is. ((x.at m is).0, prove m is (x.at m is).1);
+}
+
+pub chain : {a b c : Known} {P Q R : Meaning → Type 0}
+    → Learns a b P → Learns b c Q → ((m : Meaning) → IsMeaningOf m c → P m → Q m → R m) → Learns a c R
+chain x y prove = record {
+  items = y.items ∙ x.items;
+  owns = λ t it. y.owns t (x.owns t it);
+  laid_out = λ t it. y.laid_out t (x.laid_out t it);
+  shows = λ t v it. y.shows t v (x.shows t v it);
+  sizes = λ t n it. y.sizes t n (x.sizes t n it);
+  shapes = λ t s it. y.shapes t s (x.shapes t s it);
+  at = λ m is.
+    let (before, q) = y.at m is in
+    let (first, p) = x.at m before in
+    (first, prove m is p q);
+}
+
+pub both_steps : {a b c : Known} {P Q : Meaning → Type 0}
+    → Learns a b P → Learns b c Q → Learns a c (λ m. P m × Q m)
+both_steps x y = chain x y λ _ _ p q. (p, q)
+
+abbrev pub chunk_of : Meaning → Chunk → C.Chunk
+chunk_of _ (Chunk.Literal bytes) = C.literal bytes
+chunk_of _ (Chunk.Zeros size) = C.zeros size
+chunk_of m (Chunk.Pointer item addend) = C.pointer (item_of m item) addend
+
+abbrev pub static_in : Declaration → Option Static
+static_in (Declaration-variants.Static it) = some (static_of it)
+static_in _ = none
+
+-- The program's statics are those of the source, and `ids` lists the same as `listed`.
+pub record HasStatics (statics : Map ℕ (RefValue Declaration)) (listed : Set ℕ) (source : Mini.Source)
+    (ids : List StaticId) : Type 0 where
+  pub found : (id : ℕ)
+      → source.statics id ≡ bind (lookup statics (eqb id)) λ it. static_in it.now
+  pub lists : (id : ℕ) → has listed (eqb id) ≡ is_among ids id
+
+-- The datum has the bytes that the AnTT backend's has, wherever things are. It may have other chunks.
+pub record IsDatum (m : Meaning) (source : Mini.Source) (ids : List StaticId) (places : I.Places) (item : I.Item)
+    (own : Datum) : Type 0 where
+  pub there : C.Datum
+  pub found : datum_of source ids places item ≡ some there
+  pub align : own.align ≡ there.align
+  pub size : C.total (map (chunk_of m) own.chunks) ≡ C.total there.chunks
+  pub bytes :
+      chunk_bytes source ids places (map (chunk_of m) own.chunks) ≡ chunk_bytes source ids places there.chunks
+
+-- For a program with these declarations, and any places that the items it points to have.
+abbrev pub GivesDatum : Meaning → Mini.Source → List StaticId → I.Item → Datum → Type 0
+GivesDatum m source ids item own =
+    source.declarations ≡ m.program
+    → (places : I.Places)
+    → All (λ it. is_some (places it) ≡ true) (C.needs_in (map (chunk_of m) own.chunks))
+    → IsDatum m source ids places item own

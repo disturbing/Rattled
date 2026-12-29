@@ -1,0 +1,45 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod References {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+from Rattle.layout.specs.Handles use value_of
+from Rattle.layout.specs.Lemmas.Lists use Traverses-end, Traverses-step
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from RattleLanguage.Types use lookup
+from std.Bool use true
+from std.List use map-append
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ◌≡◌
+
+pub mini-data-references-lookup_all-loop-index-preserved :
+    goal.mini-data-references-lookup_all-loop-index-preserved-goal
+mini-data-references-lookup_all-loop-index-preserved k m values agrees =
+    rw (k.push.ensures.value, map-append)
+      (Traverses-step (k.loop-index.invariant m values agrees)
+        (rw k.in-Some.is at k.next.ensures.value.lower)
+        (grind (usual, k.lookup.ensures.agrees m values agrees)))
+
+pub mini-data-references-lookup_all-returns : goal.mini-data-references-lookup_all-returns-goal
+mini-data-references-lookup_all-returns k m values agrees =
+    Traverses-end (k.loop-index.invariant m values agrees) (rw k.in-None.is at k.next.ensures.value.lower).0
+
+pub mini-data-references-reference-returns : goal.mini-data-references-reference-returns-goal
+mini-data-references-reference-returns k m is context same agrees test lists places =
+    elim k.match-it.branch [
+      | inl w ↦
+          let found = rw w.in_ok-generic_args.is at (w.lookup_all-generic_args.ensures.value m context.environment agrees) in
+          rw (w.value-is, w.in-Function.is, found) (w.points.ensures.value m is places)
+      | inr (inl w) ↦
+          let got : lookup context.environment w.in-Table.field-0 ≡ some (value_of m w.in_ok-witness.field-0) =
+              grind (usual, w.lookup.ensures.agrees m context.environment agrees) in
+          rw (w.value-is, w.in-Table.is, got) (w.points-in-Table.ensures.value m is places)
+      | inr (inr (inl w)) ↦
+          let listed : test w.in-Static.field-0 ≡ true =
+              grind (usual, lists w.in-Static.field-0, w.contains.ensures.value default_hasher) in
+          rw (w.value-is, w.in-Static.is, listed) (w.points-in-Static.ensures.value m is places)
+      | inr (inr (inr w)) ↦ rw w.value-is tt
+    ]

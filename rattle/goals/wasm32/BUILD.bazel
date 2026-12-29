@@ -12,7 +12,6 @@ rattle_library(
     unproved = [
         "bodies",
         "commands",
-        "data",
         "file",
         "input",
         "verdict",

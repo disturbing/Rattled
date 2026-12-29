@@ -1,0 +1,156 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod ChunkData {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+use Rattle.core.specs.Lemmas.Traits.Listing as listing
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, take_next
+from Rattle.core.specs.Traits.Clone use IsEquality, all_equal, same
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use popped, popped_none, usual
+from Rattle.layout.specs.Handles use Meaning
+use Rattle.wasm32.contracts {𝓁} as contracts
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.crate.proofs.Walking use reversed_push, top_is
+from Rattle.wasm32.specs.ChunkData use Inserting, Piece, finish, ordered, piece_of
+from Rattle.wasm32.specs.Data use chunk_of
+from Rattle.wasm32.specs.Reversed use reversed
+from Rattle.wasm32.types use mini-data-Chunk as Chunk, mini-words-Item as Item
+use Rattle.wasm_theory.specs.Mini.Chunks as C
+use Rattle.wasm_theory.specs.Mini.Data as D
+from RattleLanguage.Options use all
+from native.Bool use eqb, leb
+from native.List use drop, drop-length, get_elem?, length, take, take-length
+from std.Bool use true, false
+from std.List use List, [], append-nil, append_assoc, map, map-append, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub mini-data-chunks-is_zero-returns : goal.mini-data-chunks-is_zero-returns-goal
+mini-data-chunks-is_zero-returns known m = elim known.match-it.branch [
+  | inl way ↦
+      let tested = listing.all_pass {test = eqb 0} way.all.ensures.value
+        (listing.items way.iter.ensures.value) (grind usual) in
+      grind (usual, tested)
+  | inr others ↦ grind (usual, others)
+]
+
+same_chunk : IsEquality contracts.mini-data-Chunk-impl-Clone-members.is_clone
+same_chunk a b it = grind (usual, it)
+
+pub mini-data-chunks-repeated-loop-left-preserved : goal.mini-data-chunks-repeated-loop-left-preserved-goal
+mini-data-chunks-repeated-loop-left-preserved known m =
+    let (clones, relation, appended) = known.extend_from_slice.ensures.value in
+    let equal = all_equal same_chunk _ _ relation in
+    let step : known.loop-left.left ≡ suc known.left.result = grind usual in
+    let copies = ap (λ n. C.copies n (map (chunk_of m) known.args.chunks)) step in
+    grind (usual, equal, appended, copies, map-append, append_assoc, known.loop-left.invariant m)
+
+pub mini-data-chunks-repeated-returns : goal.mini-data-chunks-repeated-returns-goal
+mini-data-chunks-repeated-returns known m = grind (usual, append-nil, known.loop-left.invariant m)
+
+pub mini-data-chunks-digits-loop-left-preserved : goal.mini-data-chunks-digits-loop-left-preserved-goal
+mini-data-chunks-digits-loop-left-preserved known =
+    let step : known.loop-left.left ≡ suc known.left.result = grind usual in
+    let digits = ap (λ n. D.digits n known.loop-left.n) step in
+    grind (usual, append_assoc, digits, known.loop-left.invariant)
+
+pub mini-data-chunks-digits-returns : goal.mini-data-chunks-digits-returns-goal
+mini-data-chunks-digits-returns known = grind (usual, append-nil)
+
+-- Insertion starts at the top of the stack. As we look further down,
+-- we split one more piece from the part still to be searched.
+pub mini-data-chunks-insert_piece-loop-i-init : goal.mini-data-chunks-insert_piece-loop-i-init-goal
+mini-data-chunks-insert_piece-loop-i-init known = (grind usual, λ m.
+    rw (known.len-i.ensures.value, take-length known.args.kept.old, drop-length known.args.kept.old) refl)
+
+search_further : (m : Meaning) (it next : Piece) (kept : List Piece) (i : ℕ)
+    → Inserting m it kept (i + 1) → get_elem? kept i ≡ some next → next.0 < it.0
+    → Inserting m it kept i
+search_further m it next kept i before found less =
+    let first = top_is (take_next kept i found) in
+    let others = drop_next kept i found in
+    let cmp : leb it.0 next.0 ≡ false = grind less in
+    before ∙ rw (first, others, cmp, map-append, append_assoc) refl
+
+pub mini-data-chunks-insert_piece-loop-i-preserved : goal.mini-data-chunks-insert_piece-loop-i-preserved-goal
+mini-data-chunks-insert_piece-loop-i-preserved known =
+    (grind (usual, known.loop-i.invariant.0), λ m.
+      search_further m known.args.it known.element-value.value known.args.kept.old known.i.result
+        (rw (let step : known.i.result + 1 ≡ known.loop-i.i = grind usual in step) (known.loop-i.invariant.1 m))
+        (grind usual) known.if-it-deref.is)
+
+reverse_join : (xs ys : List Piece) → reversed (xs ++ ys) ≡ reversed ys ++ reversed xs
+reverse_join [] ys = sym (append-nil (reversed ys))
+reverse_join (x ∷ rest) ys = rw (reverse_join rest ys, append_assoc) refl
+
+pub mini-data-chunks-insert_piece-returns : goal.mini-data-chunks-insert_piece-returns-goal
+mini-data-chunks-insert_piece-returns known m =
+    let kept = known.args.kept.old in
+    let it = known.args.it in
+    let i = known.loop-i.i in
+    let done : C.insert (piece_of m it) (ordered m (take i kept))
+        ≡ piece_of m it ∷ ordered m (take i kept) =
+      elim known.after-loop-i.branch [
+        | inl way ↦
+            let other = way.element-value.value in
+            let found : get_elem? kept (i - 1) ≡ some other = grind usual in
+            let step : i - 1 + 1 ≡ i = grind usual in
+            let first = top_is (rw step at (take_next kept (i - 1) found)) in
+            let cmp : leb it.0 other.0 ≡ true = grind usual in
+            rw (first, cmp) refl
+        | inr way ↦ rw way.loop-i-test.is refl
+      ] in
+    rw (known.insert.ensures.value, reverse_join, map-append, map-append, append_assoc,
+      known.loop-i.invariant.1 m, done) refl
+
+-- The suffix is sorted once. Popping the last unsorted piece extends it
+-- exactly as the innermost remaining call of C.sorted does.
+finish_nil : (xs : List C.Piece) → finish xs [] ≡ C.sorted xs
+finish_nil [] = refl
+finish_nil (x ∷ xs) = rw (finish_nil xs) refl
+
+finish_push : (xs : List C.Piece) (x : C.Piece) (kept : List C.Piece)
+    → finish (xs ++ [ x ]) kept ≡ finish xs (finish [ x ] kept)
+finish_push [] x kept = refl
+finish_push (a ∷ xs) x kept = rw (finish_push xs x kept) refl
+
+pub mini-data-chunks-sorted-loop-pieces-init : goal.mini-data-chunks-sorted-loop-pieces-init-goal
+mini-data-chunks-sorted-loop-pieces-init known m =
+    rw known.new-kept.ensures.value (finish_nil (map (piece_of m) known.args.pieces))
+
+pub mini-data-chunks-sorted-loop-pieces-preserved : goal.mini-data-chunks-sorted-loop-pieces-preserved-goal
+mini-data-chunks-sorted-loop-pieces-preserved known m =
+    let it = known.in-Some.field-0 in
+    let old = known.loop-pieces in
+    let whole = popped old.pieces (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest in
+    let step : ordered m known.if-exact_total-ne0.kept ≡ finish [ piece_of m it ] (ordered m old.kept) =
+      elim known.if-exact_total-ne0.branch [
+        | inl way ↦ grind (usual, known.exact_total.ensures.value m, way.insert_piece.ensures.value m)
+        | inr way ↦ grind (usual, known.exact_total.ensures.value m)
+      ] in
+    rw step (rw (whole, map-append, finish_push) at (old.invariant m))
+
+pub mini-data-chunks-lay-loop-kept-preserved : goal.mini-data-chunks-lay-loop-kept-preserved-goal
+mini-data-chunks-lay-loop-kept-preserved known m later after =
+    let old = known.loop-kept in
+    let first = known.in-Some.field-0 in
+    let top = top_is (popped old.kept (sym known.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest) in
+    let more = C.zeros (first.0 - old.from) ∷ (map (chunk_of m) first.1 ++ later) in
+    let from : known.in_ok-from.field-0 ≡ first.0 + C.total (map (chunk_of m) first.1) =
+      grind (usual, known.exact_total.ensures.value m) in
+    let laid : C.lay old.from known.args.end (ordered m old.kept) ≡ some more =
+      rw top (grind only (known.if-offset-from.is, from, after)) in
+    grind only (old.invariant m more laid, known.append.ensures.elements, known.push.ensures.value,
+        map-append, append_assoc)
+
+pub mini-data-chunks-lay-returns : goal.mini-data-chunks-lay-returns-goal
+mini-data-chunks-lay-returns known m =
+    let old = known.loop-kept in
+    let last = [ C.zeros (known.args.end - old.from) ] in
+    let (empty, _) = popped_none old.kept (sym known.in-None.is ∙ known.pop.ensures.last) known.pop.ensures.rest in
+    let laid : C.lay old.from known.args.end (ordered m old.kept) ≡ some last =
+      rw empty (grind only known.if-end-from.is) in
+    grind only (old.invariant m last laid, known.push-2.ensures.value, map-append)

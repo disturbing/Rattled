@@ -4,12 +4,19 @@
 //! A program, as the front end gives it, and the items that its code names. The counterpart of `RattleMini.Source`,
 //! and of `Layouts`, whose work the `layout` crate does.
 
-ghost { from Rattle.layout.specs.Handles use Meaning, value_of };
-ghost { from Rattle.layout.specs.Interpreting use IsMeaningOf };
+ghost { from Rattle.layout.specs.Handles use Agrees, Meaning, value_of };
+ghost { from Rattle.layout.specs.Interpreting use IsMeaningOf, Learns };
+ghost { from Rattle.layout.specs.Shape use as_extent };
+ghost { from Rattle.mir.specs.Items use impl_of };
 ghost { from Rattle.mir.specs.Meaning use ty_of };
+ghost { from Rattle.wasm32.specs.Data use Unchanged };
+ghost { from Rattle.wasm32.specs.TableData use InstanceShape };
 ghost { from Rattle.wasm32.specs.Placed use number_in };
 ghost { use Rattle.wasm_theory.specs.Mini.Data as D };
-ghost { from RattleLanguage.Types use scalar };
+ghost { use Rattle.wasm_theory.specs.Mini.Layouts as L };
+ghost { use Rattle.wasm_theory.specs.Mini.Objects as O };
+ghost { from RattleDenotation.Context use Context, concrete };
+ghost { from RattleLanguage.Types use GenericArgs, part_of, scalar, witness_of };
 ghost { from RattleLemmas.Options use IfSome };
 ghost { from std.Option use some };
 
@@ -104,12 +111,31 @@ impl<'a> Program<'a> {
 
     // A handle from another table has no layout, no parts and no arguments.
 
-    pub fn layout_of(&mut self, ty: Concrete) -> Option<layout::Layout> {
-        if self.types.owns(ty) { self.types.layout(ty).ok() } else { None }
+    pub fn layout_of(&mut self, ty: Concrete) -> Option<layout::Layout>
+        ensures value {
+            Learns self.old.types self.new.types λ m.
+              IfSome result λ own. L.extent m.program (value_of m ty) ≡ some (as_extent own)
+        }
+        ensures same { Unchanged self.old self.new }
+    {
+        if !self.types.owns(ty) {
+            return None;
+        }
+        self.types.layout(ty).ok()
     }
 
-    pub fn part_of(&mut self, witness: Concrete, index: u32) -> Option<Concrete> {
-        if self.types.owns(witness) { self.types.part(witness, index).ok() } else { None }
+    pub fn part_of(&mut self, witness: Concrete, index: u32) -> Option<Concrete>
+        ensures value {
+            Learns self.old.types self.new.types λ m.
+              IfSome result λ it.
+                part_of m.program m.program.limits.max_type_depth (value_of m witness) index ≡ some (value_of m it)
+        }
+        ensures same { Unchanged self.old self.new }
+    {
+        if !self.types.owns(witness) {
+            return None;
+        }
+        self.types.part(witness, index).ok()
     }
 
     pub fn argument_of(&self, witness: Concrete, index: u32) -> Option<Concrete> {
@@ -132,12 +158,37 @@ impl<'a> Program<'a> {
         }
     }
 
-    pub fn size(&mut self, ty: Concrete) -> Option<u64> {
+    pub fn size(&mut self, ty: Concrete) -> Option<u64>
+        ensures value {
+            Learns self.old.types self.new.types λ m.
+              IfSome result λ own. O.size m.program (value_of m ty) ≡ some own
+        }
+        ensures same { Unchanged self.old self.new }
+    {
         Some(self.layout_of(ty)?.size())
     }
 
-    pub fn alignment(&mut self, ty: Concrete) -> Option<u64> {
+    pub fn alignment(&mut self, ty: Concrete) -> Option<u64>
+        ensures value {
+            Learns self.old.types self.new.types λ m.
+              IfSome result λ own. O.alignment m.program (value_of m ty) ≡ some own
+        }
+        ensures same { Unchanged self.old self.new }
+    {
         Some(self.layout_of(ty)?.align())
+    }
+
+    /// Once arrays and vectors have been handled, only instances can have a shape.
+    pub fn instance_shape(&self, ty: Concrete) -> Option<&layout::Shape>
+        ensures {
+            (m : Meaning) → IsMeaningOf m self.now.types
+            → IfSome result λ own. InstanceShape m (value_of m ty) own.now
+        }
+    {
+        let View::Instance(_) = self.types.try_view(ty)? else {
+            return None;
+        };
+        self.types.try_shape(ty)
     }
 
     /// A field's offset and type.
@@ -154,7 +205,13 @@ impl<'a> Program<'a> {
         self.types.try_shape(ty)?.field(variant, index)
     }
 
-    pub fn impl_of(&self, witness: Concrete) -> Option<Impl<'a>> {
+    pub fn impl_of(&self, witness: Concrete) -> Option<Impl<'a>>
+        ensures {
+            (m : Meaning) → IsMeaningOf m self.now.types
+            → IfSome result λ it. (id : ℕ) × (args : GenericArgs)
+              × (value_of m witness ≡ witness_of id args) × (m.program.impls id ≡ some (impl_of it))
+        }
+    {
         let Some(View::Witness(id)) = self.types.try_view(witness) else {
             return None;
         };
@@ -165,6 +222,12 @@ impl<'a> Program<'a> {
     }
 }
 
-pub fn concrete(environment: &Environment, ty: Ty) -> Option<Concrete> {
+pub fn concrete(environment: &Environment, ty: Ty) -> Option<Concrete>
+    ensures {
+        (m : Meaning) (context : Context) → context.declarations ≡ m.program
+        → Agrees m environment.now context.environment
+        → IfSome result λ it. concrete context (ty_of ty) ≡ some (value_of m it)
+    }
+{
     environment.resolve(ty).ok()
 }
