@@ -1156,7 +1156,7 @@ class Riding(unittest.TestCase):
     def pull(self, number, **other):
         return {"number": number, "title": "", "head": "c0ffee", "draft": False, "base": "main", "from": "o/r", "labels": [],
                 "files": ["rattle/a.rt"], "check": "success", "reviewed": False, "has_left": False, "acknowledges": False,
-                "is_cut": False} | other
+                "is_cut": False, "may_write": True} | other
 
     TRUSTED = train.trusted_base("### Trusted base → `X`\n\n```\nrattle/logic/**\nlib/**/specs/**\none.sh\n```\n")
 
@@ -1168,6 +1168,31 @@ class Riding(unittest.TestCase):
         self.assertEqual([it["number"] for it in riders], [1, 7, 9])
         self.assertEqual([it["number"] for it in waiting], [2, 3, 4, 5, 6, 8, 10])
         self.assertEqual([it["number"] for it in train.board(pulls, "o/r", 3, False, self.TRUSTED)[0]], [10])
+
+    CHANGES = (["rattle/a.rt"], [".github/scripts/train.py"], [".github/AI_REVIEWER_RULES.md"], [train.LIST])
+
+    def test_a_change_of_ci_rides(self):
+        for files in self.CHANGES:
+            self.assertIsNone(train.why_not(self.pull(1, files=files), "o/r", self.TRUSTED), files)
+        for files in [[".github/workflows/ci.yml"], ["a", ".github/workflows/new.yml"]]:
+            self.assertIn("changes a workflow", train.why_not(self.pull(1, files=files), "o/r", self.TRUSTED), files)
+
+    def test_a_change_of_ci_that_acknowledges_itself_waits_for_a_review(self):
+        # The contract guard wants that line for each file in .github.
+        pull = self.pull(1, files=[".github/scripts/train.py"], acknowledges=True)
+        self.assertIn("has to put the label", train.why_not(pull, "o/r", self.TRUSTED))
+        self.assertIsNone(train.why_not(pull | {"labels": [train.REVIEWED], "reviewed": True}, "o/r", self.TRUSTED))
+
+    def test_a_fork_waits_for_a_person_whatever_else_holds(self):
+        for files in self.CHANGES:
+            for whence in ["else/r", None]:
+                pull = self.pull(1, files=files, labels=[train.REVIEWED, train.FIXES], reviewed=True, **{"from": whence})
+                self.assertIn("comes from a fork", train.why_not(pull, "o/r", self.TRUSTED))
+
+    def test_an_author_who_may_not_write_waits_for_a_person_whatever_else_holds(self):
+        for files in self.CHANGES:
+            pull = self.pull(1, files=files, labels=[train.REVIEWED, train.FIXES], reviewed=True, may_write=False)
+            self.assertIn("may write to this repository", train.why_not(pull, "o/r", self.TRUSTED))
 
     def test_the_trusted_base_is_what_the_rules_list(self):
         for path, is_trusted in {"rattle/logic/a/b.rt": True, "lib/specs/a": True, "lib/x/y/specs/a": True, "one.sh": True,
@@ -1191,7 +1216,7 @@ class Riding(unittest.TestCase):
         riders, _ = train.board([self.pull(1), self.pull(2, **touches, **ok), self.pull(3, acknowledges=True, **ok)], "o/r", 3, True, self.TRUSTED)
         self.assertEqual([it["asks"] for it in riders], [False, True, True])
 
-    def ready(self, events=(), told="other", messages=("a", "b"), files=(("a", None), ("b", "c")), started=("t1", "t3"), **pull):
+    def ready(self, events=(), told="other", messages=("a", "b"), files=(("a", None), ("b", "c")), started=("t1", "t3"), may="none", **pull):
         """What `ready` makes of GitHub's answers for one pull request."""
         answers = {
             "/check-runs": [{"at": "2", "is": "failure"}, {"at": "1", "is": "success"}],
@@ -1199,13 +1224,17 @@ class Riding(unittest.TestCase):
             "/comments": ["\n\n".join(train.letter({"after": [], "failures": {}}, told, "main", "run"))],
             "/files": files, "/commits?": messages, "/pulls?": [7], "/ci.yml/runs": started,
         }
-        one = {"head": {"sha": "h", "ref": "a/b", "repo": None}, "title": "t", "draft": False, "base": {"ref": "main"}, "labels": [],
+        one = {"head": {"sha": "h", "ref": "a/b", "repo": None}, "number": 7, "user": {"login": "me[bot]"}, "title": "t", "draft": False, "base": {"ref": "main"}, "labels": [],
                "changed_files": 2, "commits": 2} | pull
         self.asked = []
 
         def gh(*words):
             address = words[1] if words[0] == "--paginate" else words[0]
             self.asked.append(address)
+            if address.endswith("/permission"):
+                if may is None:
+                    raise train.Stop("Not Found (HTTP 404)")
+                return json.dumps({"permission": may, "role_name": "other"})
             return next(("\n".join(json.dumps(it) for it in listed) for part, listed in answers.items() if part in address), json.dumps(one))
 
         return next(iter(train.ready("o/r", gh)))
@@ -1226,6 +1255,20 @@ class Riding(unittest.TestCase):
         self.assertFalse(self.ready([ok], started=[])["reviewed"], "nobody knows when it was pushed")
         self.assertFalse(self.ready([ok, forced])["reviewed"], "back to a commit from before the review")
         self.assertTrue(self.ready([ok, forced, ("labeled", "t4", train.REVIEWED)])["reviewed"])
+
+    def test_github_says_who_may_write(self):
+        here = {"sha": "h", "ref": "a/b", "repo": {"full_name": "o/r"}}
+        for may, wanted in [("admin", True), ("write", True), ("read", False), ("none", False)]:
+            self.assertEqual(self.ready(may=may, head=here)["may_write"], wanted, may)
+        self.assertIn("repos/o/r/collaborators/me%5Bbot%5D/permission", self.asked)
+        log = io.StringIO()
+        with contextlib.redirect_stderr(log):
+            self.assertFalse(self.ready(may=None, head=here)["may_write"], "GitHub knows nobody of this name")
+        self.assertIn("::warning::Nobody knows", log.getvalue())
+        self.assertFalse(self.ready(may="admin", head=here, user=None)["may_write"], "an account that is gone")
+        # A maintainer's fork is a fork.
+        for repo in [None, {"full_name": "me/r"}]:
+            self.assertFalse(self.ready(may="admin", head=here | {"repo": repo})["may_write"])
 
     def test_who_acknowledges_a_contract_needs_a_person(self):
         self.assertTrue(self.ready(messages=["a", "b\n\nContract-Change: 0123456789abcdef because"])["acknowledges"])
@@ -1397,6 +1440,52 @@ class Telling(Tree):
 
 class Trial(Tree):
     """A trial with stand-ins for the compiler and for Bazel."""
+
+    def test_a_rider_is_judged_by_the_scripts_of_main(self):
+        run = "#!/bin/bash\nset -e\necho {} >> rattle/build/ran\ncat " + train.LIST + " >> rattle/build/ran\n"
+        run += "echo '{{\"complete\": true, \"failures\": []}}' > \"$(dirname \"$2\")/report.json\"\n"
+        scripts = ("toolchain.py", "affected.py", "list-tests.sh", "run-bazel.sh")
+        self.write({
+            ".gitignore": "rattle/build\n",
+            train.LIST: "listed by main\n",
+            ".github/scripts/toolchain.py": "print('old')",
+            ".github/scripts/affected.py": "import sys; [open(it, 'w').write('q') for it in sys.argv[1:3]]",
+            ".github/scripts/list-tests.sh": "#!/bin/bash\necho //picked:test\n",
+            ".github/scripts/run-bazel.sh": run.format("main"),
+        })
+        for path in (self.root / ".github/scripts").glob("*.sh"):
+            path.chmod(0o755)
+        main = self.commit({"text": "old"})
+        bad = "#!/bin/bash\necho rider >> rattle/build/ran\nexit 1\n"
+        changes = [{f".github/scripts/{it}": bad for it in scripts} | {".github/scripts/json.py": "raise SystemExit('rider')", train.LIST: "listed by one\n"},
+                   {"text": "new"}]
+        heads = []
+        for files in changes:
+            self.git("checkout", "--quiet", "-B", "p", main)
+            heads.append(self.commit(files))
+        # One that takes away all of it, and puts a link in its place.
+        self.git("checkout", "--quiet", "-B", "p", main)
+        self.git("rm", "--quiet", "-r", ".github")
+        (self.root / ".github").symlink_to("rattle")
+        heads.append(self.commit({}))
+        self.write({"rattle/build/seed/manifest.json": '{"compiler_key": "old"}', "rattle/build/seed/rattle": "published"})
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        here = os.getcwd()
+        os.chdir(self.root)
+        self.addCleanup(os.chdir, here)
+        ran = self.root / "rattle/build/ran"
+        machine = train.Machine(main, Path(outside.name), deadline=1e9, clock=lambda: 0)
+        with contextlib.redirect_stdout(io.StringIO()), unittest.mock.patch.dict(os.environ):
+            os.environ.pop("GITHUB_STEP_SUMMARY", None)
+            for numbers, listed in [([0], "one"), ([1], "main"), ([2], "main"), ([0, 1], "one")]:
+                riders = [{"number": it, "head": heads[it]} for it in numbers]
+                self.assertEqual(machine(riders, None), {}, numbers)
+                self.assertEqual(set(ran.read_text().splitlines()), {"main", f"listed by {listed}"}, numbers)
+                ran.unlink()
+                self.assertFalse((self.root / ".github/scripts/json.py").exists(), "what a rider added is gone")
+                self.assertEqual(self.git("diff", "--name-only", main, "--", ".github"), train.LIST if listed == "one" else "")
+                self.assertEqual((self.root / "text").read_text(), "new" if 1 in numbers else "old", "the rest is the group's")
 
     def test_it_picks_the_compiler_and_the_tests(self):
         script = "#!/bin/bash\nset -e\n"
