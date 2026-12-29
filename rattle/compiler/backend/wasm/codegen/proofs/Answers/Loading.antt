@@ -3,45 +3,16 @@
 
 from RattleGenerated.Prelude use ThisTarget
 mod Loading {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ℕ
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 from Rattle.mir.specs.Constants use add_constant, add_constants, constant_of, constants_of as unpack
-from Rattle.mir.specs.Meaning use ty_of
-from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
-from Rattle.mir.types use ty-Ty as Ty, item-Declaration as Kind
 use Rattle.wasm32.crate.needs {𝓁} as goal
-from Rattle.wasm32.specs.Data use static_in
-from Rattle.wasm_theory.specs.Backend.Loading use no_inputs
 use Rattle.wasm_theory.specs.Mini.Data as D
 use RattleLanguage.Syntax as S
 from RattleLanguage.Syntax use no_constants, next_constant
-from RattleLinuxInputs.Inputs use constants_of, input_statics
+from RattleLinuxInputs.Inputs use constants_of
 from native.List use length-map
-from std.List use List, map, [], ◌∷◌
-from std.Logic use ◌≢◌
-from std.Option use some
+from std.List use map
 from std.Path use ap, refl, ◌≡◌
-
--- There is no MIR type for an inline array. In particular, even the first
--- loader static cannot be represented by a syntactically equal declaration.
-not_array : (t : Ty) → ty_of t ≢ S.array (S.int S.u8) 0
-not_array Ty.Unit e = cc
-not_array Ty.Bool e = cc
-not_array Ty.Usize e = cc
-not_array Ty.Isize e = cc
-not_array Ty.RawPointer e = cc
-not_array Ty.NonNull e = cc
-not_array (Ty.Int _) e = cc
-not_array (Ty.Float _) e = cc
-not_array (Ty.MaybeNan _) e = cc
-not_array (Ty.Term _) e = cc
-
-pub unrepresentable : (xs : List (ℕ × Declaration))
-    → map (λ it. static_in it.1) xs ≢ map some (input_statics no_inputs)
-unrepresentable [] e = cc
-unrepresentable ((_, Kind.Static it) ∷ rest) e =
-    not_array it.ty (cc only e)
-unrepresentable (_ ∷ _) e = cc
 
 push : (xs : S.Constants) (x : S.Constant) (ys : S.Constants)
     → add_constants (add_constant xs x) ys ≡ add_constants xs (next_constant x ys)
@@ -56,6 +27,10 @@ pub loading-read_only_array-loop-it-preserved : goal.loading-read_only_array-loo
 loading-read_only_array-loop-it-preserved k =
     grind (usual, push (unpack k.loop-it.initial) (constant_of k.in-Some.field-0.now)
       (constants_of (map constant_of k.borrow-next.new)))
+
+pub loading-read_only_array-returns-clause-written : goal.loading-read_only_array-returns-clause-written-goal
+loading-read_only_array-returns-clause-written k =
+    grind (usual, end (unpack k.loop-it.initial), length-map k.args.items.now constant_of)
 
 pub loading-read_only_array-returns : goal.loading-read_only_array-returns-goal
 loading-read_only_array-returns k =

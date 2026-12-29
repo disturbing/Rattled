@@ -9,10 +9,10 @@ from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 from Rattle.layout.specs.Handles use Meaning, value_of
 from Rattle.mir.specs.Constants use byte_constants, constant_of, constants_of, element_of
-from Rattle.mir.specs.Items use static_of, type_definition_of
+from Rattle.mir.specs.Items use type_definition_of, written_static_of
 from Rattle.mir.specs.Meaning use ty_of
 use Rattle.wasm32.crate.needs {𝓁} as goal
-from Rattle.wasm32.specs.Data use both_steps, chain, chunk_of, learn, stay
+from Rattle.wasm32.specs.Data use as_data, both_steps, chain, chunk_of, learn, stay
 from Rattle.wasm32.specs.StaticData use Initializer, Lays, split_chunks
 from Rattle.wasm32.types use mini-data-Chunk as Chunk
 from Rattle.wasm_theory.specs.Backend.Program use are_bytes, chunk_bytes, datum_of
@@ -193,16 +193,18 @@ mini-data-initializer-returns k =
     learn k.chunks_of.ensures.value λ m _ laid c same agrees test lists p.
       exact_initializer m p k.chunks_of.result _ (laid c same agrees test lists p)
 
-pub mini-data-impl-Program-a-static_datum-returns : goal.mini-data-impl-Program-a-static_datum-returns-goal
-unfolding datum_of D.static_datum O.alignment
-mini-data-impl-Program-a-static_datum-returns k =
+pub mini-data-impl-Program-a-static_datum-returns-clause-written :
+    goal.mini-data-impl-Program-a-static_datum-returns-clause-written-goal
+unfolding D.static_datum O.alignment
+mini-data-impl-Program-a-static_datum-returns-clause-written k =
     let steps = both_steps k.closed_environment-environment.ensures.value k.alignment-align.ensures.value in
     chain steps k.initializer-chunks.ensures.value λ m is (environment, aligned) chunks source ids statics same p valid.
-      let item = static_of k.in-Static.field-0 in
-      let lookup : source.statics k.args.id ≡ some item =
+      let item = written_static_of k.in-Static.field-0 in
+      let lookup : datum_of source ids p (I.static_item k.args.id)
+          ≡ D.static_datum source.declarations (is_among ids) p item =
         let has = rw k.in_ok-get.is at (k.get.ensures.value default_hasher) in
         let test : id_eq.eq k.args.id ≡ eqb k.args.id = fun_ext λ n. grind_qf only in
-        rw (statics.found k.args.id, ← test, ← has, ← k.get-declaration.ensures.value, k.in-Static.is) in
+        rw (statics.found k.args.id p, ← test, ← has, ← k.get-declaration.ensures.value, k.in-Static.is) in
       let (c, closed, declared, agrees) = rw k.in_ok-environment.is at environment in
       let has = rw k.in_ok-ty.is at (k.concrete-ty.ensures.value m c declared agrees) in
       let (extent, there, align) = bind_found (L.extent m.program (value_of m k.in_ok-ty.field-0)) _
@@ -212,8 +214,13 @@ mini-data-impl-Program-a-static_datum-returns k =
         (placed p result valid) in
       record {
         there = record { chunks = others; align = extent.align; is_writable = item.writable };
-        found = rw (lookup, same) (grind only (closed, has, there, initial));
+        found = lookup ∙ rw same (grind only (closed, has, there, initial));
         align = grind only align;
         size = size;
         bytes = bytes source ids;
       }
+
+pub mini-data-impl-Program-a-static_datum-returns : goal.mini-data-impl-Program-a-static_datum-returns-goal
+mini-data-impl-Program-a-static_datum-returns k =
+    learn (mini-data-impl-Program-a-static_datum-returns-clause-written k) λ _ _ written s ids h.
+      written s ids (as_data h)

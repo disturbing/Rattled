@@ -39,7 +39,7 @@ from Rattle.lower.specs.Lemmas.Machines use
 from Rattle.lower.specs.Statics use generics
 from Rattle.lower.types use statics-Evaluator as Evaluator
 from Rattle.mir.specs.Constants use add_constant, add_constants, constant_of, constants_of
-from Rattle.mir.specs.Items use generics_of, static_of
+from Rattle.mir.specs.Items use generics_of, written_static_of
 from Rattle.mir.specs.Meaning use term_of, ty_of
 from Rattle.mir.specs.Types.Items.ItemStatic use Static
 from Rattle.mir.types use ty-Ty as Ty
@@ -178,7 +178,7 @@ statics-impl-Context-a-static_item_in-returns-clause-declares known =
         declarations = known.declare.ensures.declarations;
       };
       is_static =
-          is_static_of knowledge f (static_of declared) (rw known.as_list.ensures.value has_terms)
+          is_static_of knowledge f (written_static_of declared) (rw known.as_list.ensures.value has_terms)
             (entry_is_erased s f _ f.result _ erased
               (rw known.result.ensures.value at known.ty-ty.ensures.value))
             (holds_of_first _ (constant_of known.in_ok-initial.field-0)

@@ -12,7 +12,7 @@ from Rattle.base.specs.Text use Text
 from Rattle.codegen.specs.Crate use Crate
 from Rattle.codegen.specs.Program use as_impl, as_static, as_thread_local, as_type
 from Rattle.codegen.types use unit-Named as Named
-from Rattle.mir.specs.Items use impl_of, static_of, thread_local_of, type_definition_of
+from Rattle.mir.specs.Items use impl_of, written_static_of, thread_local_of, type_definition_of
 from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
 from Rattle.mir.specs.Types.Items.ItemFunction use Function
 from Rattle.mir.types use item-Declaration as Kinds
@@ -55,7 +55,7 @@ definition_of name (Kinds.Impl it) = record {
 definition_of name (Kinds.Static it) = record {
   name = name;
   type = constructor "Static";
-  body = quote_static (static_of it);
+  body = quote_static (written_static_of it);
 }
 definition_of name (Kinds.ThreadLocal it) = record {
   name = name;

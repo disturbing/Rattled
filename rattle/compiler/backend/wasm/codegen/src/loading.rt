@@ -7,8 +7,9 @@
 ghost { from Prim.Native.Nat use ℕ };
 ghost { from Rattle.mir.specs.Constants use constant_of };
 ghost { from Rattle.mir.specs.Meaning use ty_of };
-ghost { from Rattle.wasm32.specs.Data use static_in };
-ghost { from Rattle.wasm32.specs.StaticData use direct, packed_array };
+ghost { from Rattle.wasm32.specs.Arrays use expanded };
+ghost { from Rattle.wasm32.specs.Data use static_in, written_in };
+ghost { from Rattle.wasm32.specs.StaticData use packed_array };
 ghost { from Rattle.wasm_theory.specs.Backend.Loading use input_ids, no_inputs };
 ghost { use Rattle.wasm_theory.specs.Mini.Data as D };
 ghost { use Rattle.wasm_theory.specs.Mini.Item as I };
@@ -30,7 +31,10 @@ const POINTERS: u64 = 2002;
 
 #[total]
 fn read_only_array(id: u64, element: Ty, items: &[Constant<'_>]) -> PackedDeclaration
-    ensures { static_in result ≡ some (packed_array id (ty_of element) (map constant_of items.now)) }
+    ensures written { written_in result ≡ some (packed_array id (ty_of element) (map constant_of items.now)) }
+    ensures value {
+        static_in result ≡ some (expanded (packed_array id (ty_of element) (map constant_of items.now)))
+    }
 {
     let mut initial = ConstantBuf::new();
     for it in items {
@@ -52,10 +56,10 @@ fn read_only_array(id: u64, element: Ty, items: &[Constant<'_>]) -> PackedDeclar
 #[total]
 pub fn input_statics() -> Vec<(ItemId, PackedDeclaration)>
     ensures ids { map (λ it. it.0) result ≡ input_ids }
-    ensures statics { map (λ it. direct (static_in it.1)) result ≡ map some (input_statics no_inputs) }
+    ensures statics { map (λ it. static_in it.1) result ≡ map some (input_statics no_inputs) }
     ensures data {
         (d : Declarations) (test : ℕ → Bool) (p : I.Places)
-        → map (λ it. bind (static_in it.1) (D.static_datum d test p)) result
+        → map (λ it. bind (written_in it.1) (D.static_datum d test p)) result
           ≡ map (D.static_datum d test p) (input_statics no_inputs)
     }
 {

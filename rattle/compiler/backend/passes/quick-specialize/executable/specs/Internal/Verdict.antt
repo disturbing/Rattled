@@ -18,7 +18,7 @@ from Rattle.codegen.specs.Internal.Sides use HasSame, heads_in, led_to_by
 from Rattle.codegen.specs.Program use code_of, program_of
 from Rattle.codegen.types use unit-Named as Named
 from Rattle.mir.specs.Bodies use body_of
-from Rattle.mir.specs.Items use function_of, impl_of, static_of, thread_local_of, type_definition_of
+from Rattle.mir.specs.Items use function_of, impl_of, written_static_of, thread_local_of, type_definition_of
 from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
 from Rattle.mir.specs.Types.Items.ItemFunction use Function as Written-Function
 from Rattle.mir.types use item-Declaration as Kinds
@@ -72,7 +72,7 @@ pub record IsPlain (main : Written-Function) : Type 0 where
 abbrev pub in_declaration : Declaration → List ℕ
 in_declaration (Kinds.«Type» it) = in_type_definition (type_definition_of it)
 in_declaration (Kinds.Impl it) = in_impl (impl_of it)
-in_declaration (Kinds.Static it) = in_static (static_of it)
+in_declaration (Kinds.Static it) = in_static (written_static_of it)
 in_declaration (Kinds.ThreadLocal it) = in_thread_local (thread_local_of it)
 
 abbrev pub always_stays : Declaration → Bool

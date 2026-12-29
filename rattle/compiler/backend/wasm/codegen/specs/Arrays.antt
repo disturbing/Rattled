@@ -1,0 +1,103 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- An array with its type written out has exactly the same Mini datum as
+-- the packed declaration, including failure for a missing place or layout.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.mir.specs.Items use expand_array, flat, independent
+use Rattle.wasm_theory.specs.Mini.Chunks as C
+use Rattle.wasm_theory.specs.Mini.Data as D
+use Rattle.wasm_theory.specs.Mini.Item as I
+from RattleDenotation.Context use Context, concrete
+from RattleDenotation.Expressions use scalar_value
+from RattleFunction.Proofs.Blocks use by_test
+from RattleLanguage.Layout use layout_of
+from RattleLanguage.Options use bind
+from RattleLanguage.Value use Value
+from RattleLanguage.Proofs.Bytes use same_type_iff
+from RattleLanguage.Proofs.Usable.Lists use split_option
+from RattleLanguage.Syntax use
+    Constant, Constants, Static, Term, Ty, aggregate_constant, array, function_constant, generic,
+    int, next_constant, no_constants, scalar_constant, static_constant, type_term
+from RattleLanguage.Types use Concrete, Declarations, Environment, array_of, maybe_uninit_of, scalar
+from native.Bool use eqb
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, some
+from std.Path use ap, refl, ◌≡◌
+
+abbrev pub expanded : Static → Static
+expanded it = expand_array it.id it.writable it.terms it.type it.initial
+
+mod _ (d : Declarations) (test : ℕ → Bool) (p : I.Places) where
+  abbrev context : Environment → Context
+  context env = record { declarations = d; environment = env }
+
+  mod _ (env : Environment) where
+    same_type : (t : Ty) → independent t ≡ true
+        → concrete (context []) t ≡ concrete (context env) t
+    same_type (generic _) never = absurd (cc only never)
+    same_type (array t n) free = rw (same_type t free)
+    same_type (Ty.simd t n) free = rw (same_type t free)
+    same_type (Ty.maybe_uninit t) free = rw (same_type t free)
+    same_type _ _ = refl
+
+    number : (ty : Ty) (bits : ℕ) → independent ty ≡ true
+        → scalar_value (context []) ty bits ≡ scalar_value (context env) ty bits
+    number ty bits free = rw (same_type ty free)
+
+    literal : (own : Concrete) (ty : Ty) (bits : ℕ) → independent ty ≡ true
+        → D.scalar_chunks test p (context []) own ty bits
+          ≡ D.scalar_chunks test p (context env) own ty bits
+    literal (maybe_uninit_of _) ty bits free = rw (same_type ty free)
+    literal (scalar (int _)) ty bits free = rw (same_type ty free)
+    literal (scalar t) ty bits free =
+        ap (λ (value : Option Value). bind (layout_of d (scalar t)) λ layout.
+          bind (bind value (layout.encode 0)) λ bytes.
+            bind (D.spelled layout.size bytes) λ numbers. some [ C.literal numbers ])
+          (number ty bits free)
+    literal _ _ _ _ = refl
+
+    elements : (element : Concrete) (n : ℕ) (fields : Constants) → flat fields ≡ true
+        → D.elements_of test p (context []) element n fields
+          ≡ D.elements_of test p (context env) element n fields
+    elements _ _ no_constants _ = refl
+    elements _ zero (next_constant _ _) _ = refl
+    elements t (suc n) (next_constant (scalar_constant ty bits) xs) free =
+        rw (literal t ty bits (grind_qf only free), elements t n xs (grind_qf only free))
+    elements t (suc n) (next_constant (static_constant _ _) xs) free = rw (elements t n xs free)
+    elements t (suc n) (next_constant (function_constant _ []) xs) free = rw (elements t n xs free)
+    elements _ (suc _) (next_constant _ _) never = absurd (cc only never)
+
+  array_datum : (id : ℕ) (w : Bool) (ty : Ty) (n v : ℕ) (fields : Constants)
+      → flat fields ≡ true
+      → let t = array ty n in
+        D.static_datum d test p
+          (record { id = id; terms = []; type = t; initial = aggregate_constant t v fields; writable = w })
+        ≡ D.static_datum d test p
+          (record { id = id; terms = [ type_term t ]; type = generic 0;
+            initial = aggregate_constant (generic 0) v fields; writable = w })
+  unfolding D.static_datum
+  array_datum id w ty n v fields free = elim (split_option (concrete (context []) ty)) [
+    | inl missing ↦ rw missing
+    | inr (t, has) ↦
+        let own = array_of t n in
+        rw (has, (same_type_iff own own).1 refl)
+          (by_test (eqb v 0) (λ ok. rw (ok, elements [ some own ] t n fields free))
+            λ bad. rw bad)
+  ]
+
+  same : (id : ℕ) (w : Bool) (terms : List Term) (ty : Ty) (initial : Constant)
+      → D.static_datum d test p (expand_array id w terms ty initial)
+        ≡ D.static_datum d test p
+          (record { id = id; terms = terms; type = ty; initial = initial; writable = w })
+  same id w (type_term (array t n) ∷ []) (generic zero)
+      (aggregate_constant (generic zero) v fields) =
+      by_test (flat fields)
+        (λ free. rw free (array_datum id w t n v fields free)) λ other. rw other
+  same _ _ _ _ _ = refl
+
+  pub same_datum : (it : Static) → D.static_datum d test p (expanded it) ≡ D.static_datum d test p it
+  same_datum it = same it.id it.writable it.terms it.type it.initial

@@ -7,7 +7,7 @@ from Prim.Native.Nat use ℕ
 from Rattle.mir.specs.Bodies use body_of, statement_of
 from Rattle.mir.specs.Constants use constant_of
 from Rattle.mir.specs.Items use
-    enter, static_of, thread_local_of, type_definition_of, written_function_of
+    enter, written_static_of, thread_local_of, type_definition_of, written_function_of
 from Rattle.mir.specs.Meaning use
     function_ref_of, generic_arg_of, intrinsic_of, mask_of, operand_of, place_of, project,
     rvalue_of, term_of, ty_of, vector_op_of
@@ -239,7 +239,7 @@ of_type_definition it =
     before (gather in_term (map term_of it.generics.terms)) (of_variants it.variants)
 
 pub of_static : (it : Static)
-    → in_static (static_of it)
+    → in_static (written_static_of it)
       ≡ gather in_term (map term_of it.terms) ++ in_constant (constant_of it.initial)
 of_static it = λ i.
     before (gather in_term (map term_of it.terms)) (of_type it.ty) i

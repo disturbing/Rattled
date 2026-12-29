@@ -1,7 +1,7 @@
 -- Copyright 2026 d-rattle contributors
 -- SPDX-License-Identifier: Apache-2.0
 
-from Prim.Native.Nat use zero, ℕ, ◌+◌
+from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.layout.specs.Handles use Agrees, Meaning
 from Rattle.layout.types use concrete-Concrete as Handle, error-Error as Error
 from Rattle.std.specs.Collections.Hashed use Set, has
@@ -39,20 +39,6 @@ packed_array id element items = record {
   initial = S.aggregate_constant (S.generic 0) 0 (constants_of items);
   writable = false;
 }
-
-abbrev pub direct : Option S.Static → Option S.Static
-direct (some it) = elim it.terms [
-  | S.type_term ty ∷ [] ↦ elim it.type [
-    | S.generic zero ↦ elim it.initial [
-      | S.aggregate_constant (S.generic zero) v fields ↦
-          some (record it { terms = []; type = ty; initial = S.aggregate_constant ty v fields })
-      | _ ↦ some it
-    ]
-    | _ ↦ some it
-  ]
-  | _ ↦ some it
-]
-direct o = o
 
 abbrev pub InContext : Meaning → List (Result Handle Error) → Set ℕ
     → (Context → (ℕ → Bool) → I.Places → Type 0) → Type 0

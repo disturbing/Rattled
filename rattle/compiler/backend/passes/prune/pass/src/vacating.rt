@@ -9,7 +9,7 @@ mod room;
 pub use check::add_statics as add_pointed_statics;
 pub use room::room_of;
 
-ghost { from Rattle.mir.specs.Items use static_of };
+ghost { from Rattle.mir.specs.Items use written_static_of };
 ghost { from Rattle.pruned.specs.Vacated use Vacates };
 ghost { from Rattle.pruning.specs.Shown use IsStatic, Writes, WritesAll };
 ghost { from Rattle.pruning.specs.Walk use is_gone };

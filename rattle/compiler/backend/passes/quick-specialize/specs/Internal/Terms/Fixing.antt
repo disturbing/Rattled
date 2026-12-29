@@ -69,7 +69,7 @@ IsValueFor _ (Held.Number n) it = (it.ty ≡ Ty.Usize) × (it.bits ≡ n)
 IsValueFor read (Held.Static id) it =
     (item : Static) × IsIn (id, a_static (Declaration-variants.Static item)) read
     × (item.id ≡ id)
-    × HoldsConstant (Items.static_of item) (ty_of it.ty) it.bits
+    × HoldsConstant (Items.written_static_of item) (ty_of it.ty) it.bits
 
 abbrev pub MayAddStatic : (old new : List (ℕ × Seen)) → Type 0
 MayAddStatic old new =

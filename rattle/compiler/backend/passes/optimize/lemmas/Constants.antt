@@ -4,7 +4,7 @@
 -- Where a witness's constant is, and what a body that fetches it needs.
 
 from Prim.Native.Nat use ℕ
-from Rattle.mir.specs.Items use static_of
+from Rattle.mir.specs.Items use written_static_of
 from Rattle.mir.specs.Meaning use ty_of
 from Rattle.mir.specs.Types.Items.ItemStatic use Static as Declared
 from Rattle.mir.types use ty-Ty as Written
@@ -102,8 +102,8 @@ plain_anywhere _ _ _ _ = refl
 pub knows_more :
     {old new : Map ℕ (Maybe Scalar)} (statics : List Static) (item : Declared)
     (value : Maybe Scalar)
-    → IsIn (static_of item) statics
-    → IfSome value (λ it. HoldsConstant (static_of item) (ty_of it.ty) it.bits)
+    → IsIn (written_static_of item) statics
+    → IfSome value (λ it. HoldsConstant (written_static_of item) (ty_of it.ty) it.bits)
     → ((id : ℕ) → get eqb new id ≡ cond (eqb item.id id) (Some value) (get eqb old id))
     → AreKnown old statics
     → AreKnown new statics
@@ -119,10 +119,10 @@ knows_more {old} statics item value is_in holds updates known = record {
     by_test id found true is p =
         let has_id : item.id ≡ id = grind_qf only is in
         let same : value ≡ found = cc only p in
-        ((static_of item, is_in, has_id),
+        ((written_static_of item, is_in, has_id),
           if_some found
             (λ _ it. record {
-              item = static_of item;
+              item = written_static_of item;
               is_listed = is_in;
               has_id = has_id;
               holds = it;

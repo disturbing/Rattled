@@ -371,7 +371,7 @@ fetches _ context _ _ (Held.Number n) _ is_x86 _ (small, (is_word, same_bits)) _
 fetches _ _ _ _ (Held.Static id) value _ has (_, (item, listed, has_id, holds)) same =
     as_scalar id _ value.bits
       (record {
-        item = Items.static_of item;
+        item = Items.written_static_of item;
         is_listed = has id _ listed _ refl;
         has_id = has_id;
         holds = holds;

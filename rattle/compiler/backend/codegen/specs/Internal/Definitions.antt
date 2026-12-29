@@ -15,7 +15,7 @@ from Rattle.layout.specs.Internal.Functions use answers_of
 from Rattle.layout.specs.Types.Layouts use Layouts
 from Rattle.layout.specs.Types.LayoutsShapeId use ShapeId
 from Rattle.link.specs.Link use definitions_of
-from Rattle.mir.specs.Items use function_of, generics_of, impl_of, static_of, type_definition_of
+from Rattle.mir.specs.Items use function_of, generics_of, impl_of, written_static_of, type_definition_of
 from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
 from Rattle.mir.specs.Types.Items.ItemFunction use Function
 from Rattle.mir.specs.Types.Items.ItemGenerics use Generics
@@ -258,7 +258,7 @@ abbrev pub DefinesDeclaration : (id : ℕ) → Layouts → Declaration → List 
 DefinesDeclaration id layouts (Kinds.«Type» it) whole =
     HasTypeRecipe id (type_definition_of it) layouts whole
 DefinesDeclaration id _ (Kinds.Impl it) whole = HasImplRecipe id (impl_of it) whole
-DefinesDeclaration _ layouts (Kinds.Static it) whole = HasStatic (static_of it) layouts whole
+DefinesDeclaration _ layouts (Kinds.Static it) whole = HasStatic (written_static_of it) layouts whole
 DefinesDeclaration id layouts (Kinds.ThreadLocal it) whole =
     (contents : Contents) × IsRoomFor it.ty layouts contents
     × Defines whole (Symbols.ThreadLocal id) contents

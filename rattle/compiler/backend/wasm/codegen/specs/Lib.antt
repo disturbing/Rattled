@@ -2,6 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 pub mod Allows
+pub mod Arrays
 pub mod Checking
 pub mod ChunkData
 pub mod Data
