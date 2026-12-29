@@ -7,7 +7,6 @@ mod FieldData {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
-from Rattle.layout.specs.Errors use to_maybe
 from Rattle.layout.specs.Handles use Meaning, value_of
 from Rattle.layout.specs.Shape use at_field, field_count_of, offsets_in, types_in
 from Rattle.layout.specs.Types.Shape use Shape
@@ -15,7 +14,7 @@ from Rattle.layout.types use concrete-Concrete as Handle
 from Rattle.mir.specs.Constants use constant_of, constants_of
 use Rattle.wasm32.crate.needs {𝓁} as goal
 from Rattle.wasm32.specs.ChunkData use piece_of
-from Rattle.wasm32.specs.Data use chain, chunk_of, learn, stay
+from Rattle.wasm32.specs.Data use chunk_of
 from Rattle.wasm32.specs.Fields use Prefix, Row, TagPieces
 from Rattle.wasm32.specs.Shapes use arranged, row_types
 from Rattle.wasm32.specs.StaticData use Lays, field_chunks, placed_lay, placed_split
@@ -29,14 +28,13 @@ use Rattle.wasm_theory.specs.Mini.Layouts as L
 use Rattle.wasm_theory.specs.Mini.Objects as O
 from Rattle.wasm_theory.specs.MiniProof.Data.Chunks use AllPlaced
 from RattleDenotation.Context use Context
-from RattleLanguage.Options use bind
 from RattleLanguage.Proofs.Options use bind_found
 from RattleLanguage.Proofs.Usable.Lists use map_at
 from RattleLanguage.Syntax use Constant, Constants, next_constant, no_constants
 from RattleLanguage.Types use Concrete, Declarations, variants_of
-from native.List use drop, drop-length, get_elem?, length, length-map
+from native.List use drop, drop-length, get_elem?, length-map
 from std.Bool use Bool
-from std.List use List, [], append-nil, append_assoc, map, map-append, ◌++◌, ◌∷◌
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
 from std.Option use Option, none, some, some-injective
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
@@ -121,41 +119,42 @@ finish m {places} {size} {pieces} prefix (some chunks) empty end laid = λ place
     let filled = prefix.finish known [] (rw (empty, no_offsets, no_types) refl) in
     filled ∙ rw append-nil laid
 
-pub mini-data-fields-fields-loop-rest-init : goal.mini-data-fields-fields-loop-rest-init-goal
-mini-data-fields-fields-loop-rest-init k =
-    ((refl, refl, refl), stay λ m is context same env test listed places sized.
-      let has = rw k.in_ok-shape.is at (k.instance_shape-shape.ensures.value m is) in
-      let tag = rw k.in_ok-pieces.is at (k.tag_pieces-pieces.ensures.value m) in
-      let counted = sym (rw k.in_ok-count.is at k.field_count-count.ensures.value) in
-      rw k.clone-rest.ensures.value
-        (start m (value_of m k.args.wanted) k.args.variant k.in_ok-count.field-0 k.args.size
+pub mini-data-fields-begin_fields-returns : goal.mini-data-fields-begin_fields-returns-goal
+mini-data-fields-begin_fields-returns k m is context same test places sized =
+    let has = rw k.in_ok-shape.is at (k.instance_shape-shape.ensures.value m is) in
+    let tag = rw k.in_ok-pieces.is at (k.tag_pieces-pieces.ensures.value m) in
+    let counted = sym (rw k.in_ok-count.is at k.field_count-count.ensures.value) in
+    k.next_field.ensures.value m is context same test places _ record {
+      all = constants_of k.args.fields.now;
+      sized = sized;
+      prefix = rw k.clone.ensures.value
+        (start m (value_of m k.args.own) k.args.variant k.in_ok-count.field-0 k.args.size
           k.in_ok-shape.field-0.now (map (piece_of m) k.in_ok-pieces.field-0) context test places
-          (constants_of k.args.fields.now) same has sized counted tag))
+          (constants_of k.args.fields.now) same has sized counted tag);
+      is = refl;
+    }
 
-pub mini-data-fields-fields-loop-rest-preserved : goal.mini-data-fields-fields-loop-rest-preserved-goal
-mini-data-fields-fields-loop-rest-preserved k =
-    let old = k.loop-rest in
-    let step = k.chunks_of-chunks.ensures.value in
+pub mini-data-fields-next_field-returns-else-next : goal.mini-data-fields-next_field-returns-else-next-goal
+mini-data-fields-next_field-returns-else-next k m is context same test places whole before =
+    let last = rw k.in-None.is at k.next-it.ensures.value.lower in
+    rw before.is at (finish m before.prefix (some k.in_ok-lay.field-0) last.0 k.if-index-count.is
+      (rw k.in_ok-lay.is at (k.lay.ensures.value m)))
+
+pub mini-data-fields-next_field-returns : goal.mini-data-fields-next_field-returns-goal
+mini-data-fields-next_field-returns k m is context same test places whole before = λ one visited.
+    let it = k.args.instance in
     let (offset, ty) = k.in_ok-offset.field-0 in
-    let count = k.in_ok-count.field-0 in
-    let incremented : k.in_ok-index.field-0 ≡ old.index + 1 = grind usual in
-    (grind (usual, old.invariant.0),
-      chain old.invariant.1 step λ m is before visited context same env test listed places sized.
-        let prefix = before context same env test listed places sized in
-        let has = rw k.in_ok-instance_shape.is at (k.instance_shape.ensures.value m (step.at m is).0) in
-        let (pos, kind) = at_index m context.declarations (value_of m k.args.wanted) k.args.variant count k.args.size
-            prefix.row k.in_ok-instance_shape.field-0.now old.index offset ty same has sized
-            (sym (rw k.in_ok-offset.is at k.field-offset.ensures.offset))
-            (sym (rw k.in_ok-offset.is at k.field-offset.ensures.ty)) in
-        let first = rw k.in_ok-chunks.is at (visited context same env test listed places) in
-        let next = rw k.in-Some.is at k.next.ensures.value.lower in
-        rw (incremented, k.push.ensures.value, map-append)
-          (extend prefix (constant_of k.in-Some.field-0) (constants_of k.borrow-next.new)
-            offset (value_of m ty) (map (chunk_of m) k.in_ok-chunks.field-0) next pos kind first))
-
-pub mini-data-fields-fields-returns : goal.mini-data-fields-fields-returns-goal
-mini-data-fields-fields-returns k =
-    rw k.end-program (learn k.loop-rest.invariant.1 λ m is before context same env test listed places sized.
-      let prefix = before context same env test listed places sized in
-      let last = rw k.in-None.is at k.next.ensures.value.lower in
-      finish m prefix k.lay.result last.0 k.if-index-count.is (k.lay.ensures.value m))
+    let incremented : k.in_ok-index.field-0 ≡ it.index + 1 = grind usual in
+    let has = rw k.in_ok-instance_shape.is at (k.instance_shape.ensures.value m is) in
+    let (pos, kind) = at_index m context.declarations (value_of m it.own) it.variant it.count it.size
+        before.prefix.row k.in_ok-instance_shape.field-0.now it.index offset ty same has before.sized
+        (sym (rw k.in_ok-offset.is at k.field-offset.ensures.offset))
+        (sym (rw k.in_ok-offset.is at k.field-offset.ensures.ty)) in
+    let next = rw k.in-Some.is at k.next-it.ensures.value.lower in
+    record {
+      all = before.all;
+      sized = before.sized;
+      prefix = rw incremented (extend before.prefix (constant_of k.in-Some.field-0) (constants_of k.borrow-next.new)
+        offset (value_of m ty) one next pos kind visited);
+      is = before.is;
+    }

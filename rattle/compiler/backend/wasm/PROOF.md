@@ -305,8 +305,10 @@ needn't give the same.
   - as in `RattleMini.Data`: `chunks_of`, `static_datum`
   - otherwise: `is_same` (`if_same`)
   - otherwise: `repeatable` (a discarded element of a repeat needs no places)
+  - otherwise: `begin` (`chunks_of`, up to the first constant inside)
   - otherwise: `aggregate` (the aggregate case of `chunks_of`)
-  - otherwise: `elements` (`elements_of`)
+  - otherwise: `go_on` (`chunks_of`, from one constant inside to the next)
+  - otherwise: `next_element` (`elements_of`, up to the next element)
   - otherwise: `byte_array` (`elements_of` for bytes, joined into one literal)
   - otherwise: `initializer` (`chunks_of`, allowing that join)
 - [x] **`mini/data/chunks.rt`**
@@ -317,7 +319,8 @@ needn't give the same.
   - otherwise: `insert_piece` (`insert` with the list reversed)
 - [x] **`mini/data/fields.rt`**
   - as in `RattleMini.Data`: `tag_pieces`
-  - otherwise: `fields` (`fields_of` with the tag and padding)
+  - otherwise: `begin_fields` (`fields_of` with the tag and padding, up to the first field)
+  - otherwise: `next_field` (the same, up to the next field)
 - [x] **`mini/data/references.rt`**
   - as in `RattleMini.Data`: `points`
   - otherwise: `lookup_all` (`traverse` of `lookup`)

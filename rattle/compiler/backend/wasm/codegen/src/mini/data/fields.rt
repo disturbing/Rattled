@@ -4,24 +4,25 @@
 //! The tag, fields and padding of an instance.
 
 ghost { from Rattle.layout.specs.Handles use Meaning, value_of };
-ghost { from Rattle.layout.specs.Interpreting use Learns };
+ghost { from Rattle.layout.specs.Interpreting use IsMeaningOf };
 ghost { from Rattle.mir.specs.Constants use constants_of };
 ghost { from Rattle.wasm32.specs.ChunkData use piece_of };
-ghost { from Rattle.wasm32.specs.Data use Unchanged };
 ghost { from Rattle.wasm32.specs.Fields use TagPieces };
-ghost { from Rattle.wasm32.specs.StaticData use InContext, Lays, field_chunks };
+ghost { from Rattle.wasm32.specs.Nesting use Gives, InInstance };
+ghost { from Rattle.wasm32.specs.StaticData use field_chunks };
+ghost { use Rattle.wasm_theory.specs.Mini.Chunks as C };
+ghost { use Rattle.wasm_theory.specs.Mini.Item as I };
 ghost { use Rattle.wasm_theory.specs.Mini.Objects as O };
+ghost { from RattleDenotation.Context use Context };
 ghost { from RattleLemmas.Options use IfSome };
 ghost { from std.List use map };
 ghost { from std.Option use some };
 
-use base::ItemId;
 use crate::mini::data::chunks::{digits, lay};
-use crate::mini::data::{Chunk, Chunks, Piece, chunks_of};
+use crate::mini::data::{Chunk, Laid, Laying, Piece};
 use crate::mini::program::Program;
-use layout::{Concrete, Environment, Shape};
+use layout::{Concrete, Shape};
 use mir::Constants;
-use std::collections::HashSet;
 
 fn tag_pieces(shape: &Shape, variant: u32) -> Option<Vec<Piece>>
     ensures {
@@ -39,36 +40,55 @@ fn tag_pieces(shape: &Shape, variant: u32) -> Option<Vec<Piece>>
     None
 }
 
-pub fn fields(
-    program: &mut Program<'_>,
-    listed: &HashSet<ItemId>,
-    environment: &Environment,
-    wanted: Concrete,
+/// An instance that is laid out, up to the fields in `rest`. `index` is the first one's.
+#[derive(Drop)]
+pub struct Instance<'k> {
+    own: Concrete,
     variant: u32,
-    fields: &Constants<'_>,
     size: u64,
-) -> Option<Chunks>
-    ensures value {
-        Learns program.old.types program.new.types λ m.
-          InContext m environment.now listed.now λ context test places.
-            O.size m.program (value_of m wanted) ≡ some size →
-            Lays m places result (field_chunks context test places (value_of m wanted) variant (constants_of fields.now))
+    count: u64,
+    index: u64,
+    rest: Constants<'k>,
+    pub(crate) pieces: Vec<Piece>,
+}
+
+pub fn begin_fields<'k>(
+    program: &Program<'_>,
+    own: Concrete,
+    variant: u32,
+    fields: &Constants<'k>,
+    size: u64,
+) -> Option<Laid<'k>>
+    ensures {
+        (m : Meaning) → IsMeaningOf m program.now.types
+        → (context : Context) → context.declarations ≡ m.program
+        → (test : ℕ → Bool) (places : I.Places) → O.size m.program (value_of m own) ≡ some size
+        → Gives m context test places result
+            (field_chunks context test places (value_of m own) variant (constants_of fields.now))
     }
-    ensures same { Unchanged program.old program.new }
 {
-    let shape = program.instance_shape(wanted)?;
+    let shape = program.instance_shape(own)?;
     let count = shape.field_count(variant)?;
-    let mut pieces = tag_pieces(shape, variant)?;
-    let mut rest = fields.clone();
-    let mut index = 0;
-    while let Some(it) = rest.next() {
-        let (offset, ty) = program.instance_shape(wanted)?.field(variant, index)?;
-        let chunks = chunks_of(program, listed, environment, ty, &it)?;
-        pieces.push((offset, chunks));
-        index = index.checked_add(1)?;
+    let pieces = tag_pieces(shape, variant)?;
+    next_field(program, Instance { own, variant, size, count, index: 0, rest: fields.clone(), pieces })
+}
+
+pub fn next_field<'k>(program: &Program<'_>, mut instance: Instance<'k>) -> Option<Laid<'k>>
+    ensures {
+        (m : Meaning) → IsMeaningOf m program.now.types
+        → (context : Context) → context.declarations ≡ m.program
+        → (test : ℕ → Bool) (places : I.Places) (whole : Option (List C.Chunk))
+        → InInstance m context test places instance (map (piece_of m) instance.pieces) whole
+        → Gives m context test places result whole
     }
-    if index != count {
-        return None;
-    }
-    lay(size, pieces)
+{
+    let Some(it) = instance.rest.next() else {
+        if instance.index != instance.count {
+            return None;
+        }
+        return Some(Laid::Whole(lay(instance.size, instance.pieces)?));
+    };
+    let (offset, ty) = program.instance_shape(instance.own)?.field(instance.variant, instance.index)?;
+    instance.index = instance.index.checked_add(1)?;
+    Some(Laid::Needs(ty, it, Laying::Field(instance, offset)))
 }

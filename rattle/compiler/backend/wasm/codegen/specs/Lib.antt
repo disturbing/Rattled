@@ -17,6 +17,7 @@ pub from Held use fields as mini-words-Word-fields
 pub mod Joining
 pub mod Looking
 pub mod Meant
+pub mod Nesting
 pub mod Noted
 pub mod Placed
 pub mod Pushed

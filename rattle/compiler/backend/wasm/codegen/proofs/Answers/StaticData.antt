@@ -6,12 +6,13 @@ mod StaticData {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌
 from Rattle.base.contracts {𝓁} use item-ItemId-impl-PartialEq-members as id_eq
 from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher
-from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use popped, popped_none, usual
 from Rattle.layout.specs.Handles use Meaning, value_of
-from Rattle.mir.specs.Constants use byte_constants, constant_of, constants_of, element_of
+from Rattle.mir.specs.Constants use byte_constants, element_of
 from Rattle.mir.specs.Items use type_definition_of, static_of
 from Rattle.mir.specs.Meaning use ty_of
 use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.crate.proofs.Walking use reversed_push, top_is
 from Rattle.wasm32.specs.Data use both_steps, chain, chunk_of, learn, stay
 from Rattle.wasm32.specs.StaticData use Initializer, Lays, split_chunks
 from Rattle.wasm32.types use mini-data-Chunk as Chunk
@@ -29,16 +30,16 @@ from RattleFunction.Proofs.Blocks use by_test
 from RattleLanguage.Options use all, is_some
 from RattleLanguage.Proofs.Bytes use same_type_iff
 from RattleLanguage.Proofs.Options use bind_found
-from RattleLanguage.Syntax use Constant, Constants, Ty, aggregate_constant, int, next_constant, no_constants, repeat_constant, u8
-from RattleLanguage.Types use Concrete, instance_of, scalar
-from RattleLemmas.Options use IfSome
+from RattleLanguage.Syntax use Constant, Constants, Ty, int, repeat_constant, u8
+from RattleLanguage.Types use Concrete, scalar
 from RattleLemmas.Quantifiers use All
 from native.Bool use eqb, ltb
 from native.List use get_elem?-eq-get_or, length
 from std.Bool use Bool, true
+from std.Logic use inl, inr
 from std.List use List, [], append-nil, append_assoc, map, map-append, ◌++◌, ◌∷◌
 from std.Option use Option, none, some
-from std.Path use fun_ext, ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use fun_ext, ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- The dependencies of a literal or a run of zeros are empty.
 placed : (p : I.Places) (xs : List C.Chunk)
@@ -63,73 +64,115 @@ placed_repeated p (suc n) xs _ valid =
     by_test (all C.is_zero xs) (placed_zeros p xs)
       λ some_bytes. (split_chunks p xs (C.copies n xs) (rw some_bytes at valid)).0
 
-repeat_gives : (m : Meaning) (c : Context) (test : ℕ → Bool) (p : I.Places)
-    (wanted element : Concrete) (ty : Ty) (count : ℕ) (it : Constant)
-    (one : List C.Chunk) (result : Option (List Chunk))
+repeat_gives : (c : Context) (test : ℕ → Bool) (p : I.Places) (wanted element : Concrete) (ty : Ty)
+    (count : ℕ) (it : Constant) (one : List C.Chunk)
     → concrete c ty ≡ some wanted
     → D.as_elements wanted ≡ some (element, count)
     → (AllPlaced p one → D.chunks_of test p c element it ≡ some one)
-    → (count ≡ 0 → AllPlaced p one)
-    → IfSome result (λ chunks. C.repeated count one ≡ map (chunk_of m) chunks)
-    → Lays m p result (D.chunks_of test p c wanted (repeat_constant ty count it))
-repeat_gives _ _ _ _ _ _ _ _ _ _ none _ _ _ _ _ = tt
-repeat_gives m c test p wanted element ty count it one (some chunks) same array got empty copies = λ valid.
+    → (count ≡ 0 → AllPlaced p one) → AllPlaced p (C.repeated count one)
+    → D.chunks_of test p c wanted (repeat_constant ty count it) ≡ some (C.repeated count one)
+repeat_gives c test p wanted element ty count it one same array got empty valid =
     let fits : eqb count count ≡ true = grind_qf in
-    let inner = got (placed_repeated p count one empty (rw copies valid)) in
-    rw (same, (same_type_iff wanted wanted).1 refl, array, fits, inner, copies)
+    let inner = got (placed_repeated p count one empty valid) in
+    rw (same, (same_type_iff wanted wanted).1 refl, array, fits, inner) refl
 
-pub mini-data-chunks_of-returns-in-Repeat : goal.mini-data-chunks_of-returns-in-Repeat-goal
-mini-data-chunks_of-returns-in-Repeat k =
-    let step = k.chunks_of-chunks.ensures.value in
-    learn step λ m is inner c same agrees test lists p.
-      let array = rw k.in_ok-own.is at (k.as_elements-own.ensures.value m (step.at m is).0) in
-      let got = rw (k.in_ok-chunks.is, k.get.ensures.value) at (inner c same agrees test lists p) in
-      let empty = rw k.in_ok-repeatable.is at k.repeatable.ensures.value in
+pub mini-data-begin-returns-in-Repeat : goal.mini-data-begin-returns-in-Repeat-goal
+mini-data-begin-returns-in-Repeat k =
+    rw k.end-program (stay λ m is c same agrees test lists p one got empty valid.
+      let array = rw k.in_ok-own.is at (k.as_elements-own.ensures.value m is) in
       rw k.in-Repeat.is (
-        repeat_gives m c test p (value_of m k.args.wanted) (value_of m k.in_ok-own.field-0.0)
-          (ty_of k.in-Repeat.field-0) k.in-Repeat.field-1 (element_of k.in-Repeat.field-2)
-          (map (chunk_of m) k.in_ok-chunks.field-0) _
+        repeat_gives c test p (value_of m k.args.wanted) (value_of m k.in_ok-own.field-0.0)
+          (ty_of k.in-Repeat.field-0) k.in-Repeat.field-1 (element_of k.in-Repeat.field-2) one
           (rw k.in_ok-is_same.is at (k.is_same.ensures.value m c same agrees))
-          (rw k.if-count-length.is array) got (λ zero_count. grind (usual, empty zero_count m p))
-          (k.repeated.ensures.value m))
+          (rw k.if-count-length.is array) (rw k.get.ensures.value at got) empty valid))
+
+pub mini-data-go_on-returns-in-Repeat : goal.mini-data-go_on-returns-in-Repeat-goal
+mini-data-go_on-returns-in-Repeat k m is c same test p inner whole waits got = λ valid.
+    let copies = rw k.in_ok-repeated.is at (k.repeated.ensures.value m) in
+    let empty = rw k.in_ok-repeatable.is at k.repeatable.ensures.value in
+    (rw k.in-Repeat.is at waits) (map (chunk_of m) k.args.chunks) got (λ none. grind (usual, empty none m p))
+      (rw (← copies) at valid) ∙ ap some copies
+
+pub mini-data-go_on-returns-in-Element : goal.mini-data-go_on-returns-in-Element-goal
+mini-data-go_on-returns-in-Element k m is c same test p inner whole waits got =
+    k.next_element.ensures.value m c test p whole (rw (k.append.ensures.elements, map-append)
+      ((rw k.in-Element.is at waits) (map (chunk_of m) k.args.chunks) got))
+
+pub mini-data-go_on-returns-in-Field : goal.mini-data-go_on-returns-in-Field-goal
+mini-data-go_on-returns-in-Field k m is c same test p inner whole waits got =
+    let filled = (rw k.in-Field.is at waits) (map (chunk_of m) k.args.chunks) got in
+    k.next_field.ensures.value m is c same test p whole record {
+      all = filled.all;
+      sized = filled.sized;
+      prefix = rw (k.push.ensures.value, map-append) filled.prefix;
+      is = filled.is;
+    }
+
+pub mini-data-next_element-returns-else-next : goal.mini-data-next_element-returns-else-next-goal
+mini-data-next_element-returns-else-next k m c test p whole before = λ valid.
+    let last = (rw k.in-None.is at k.next-it.ensures.value.lower).0 in
+    rw append-nil at (before valid [] (rw (last, k.if-left-ne0.is) refl))
+
+pub mini-data-next_element-returns : goal.mini-data-next_element-returns-goal
+mini-data-next_element-returns k m c test p whole before = λ one visited valid later rest.
+    let (front, last) = split_chunks p (map (chunk_of m) k.args.array.found) one valid in
+    let step = rw k.in-Some.is at k.next-it.ensures.value.lower in
+    let number : k.args.array.left ≡ suc k.in_ok-left.field-0 = grind usual in
+    rw append_assoc (before front (one ++ later) (rw (step, number, visited last, rest) refl))
+
+pub mini-data-chunks_of-loop-laid-init : goal.mini-data-chunks_of-loop-laid-init-goal
+mini-data-chunks_of-loop-laid-init k =
+    (k.begin-laid.ensures.same, learn k.begin-laid.ensures.value λ m is first c same agrees test lists p.
+      (_, rw k.in_ok-laid.is at (first c same agrees test lists p), rw k.new-around.ensures.value refl))
+
+pub mini-data-chunks_of-loop-laid-preserved : goal.mini-data-chunks_of-loop-laid-preserved-goal
+mini-data-chunks_of-loop-laid-preserved k = elim k.match-laid.branch [
+  | inl way ↦
+      let (unchanged, earlier) = k.loop-laid.invariant in
+      (rw way.program-is (grind (usual, unchanged, way.begin-laid-in-Needs.ensures.same)),
+        rw (way.program-is, way.around-is, way.value-is, way.push.ensures.value, reversed_push)
+          (chain earlier way.begin-laid-in-Needs.ensures.value λ m is before first c same agrees test lists p.
+            let (between, waits, others) = before c same agrees test lists p in
+            (_, rw way.in_ok-laid-2.is at (first c same agrees test lists p),
+              (between, rw way.in-Needs.is at waits, others))))
+  | inr way ↦
+      let (unchanged, earlier) = k.loop-laid.invariant in
+      let top = top_is (popped k.loop-laid.around
+        (sym way.in-Some.is ∙ way.pop-outer.ensures.last) way.pop-outer.ensures.rest) in
+      (rw way.program-is unchanged,
+        rw (way.program-is, way.around-is, way.value-is)
+          (learn earlier λ m is before c same agrees test lists p.
+            let (inner, laid, others) = before c same agrees test lists p in
+            let (between, waits, rest) = rw top at others in
+            (between, rw way.in_ok-laid-3.is at (way.go_on-laid.ensures.value m is c same test p inner between waits
+              (rw way.in-Whole.is at laid)), rest)))
+]
+
+pub mini-data-chunks_of-returns-else-pop : goal.mini-data-chunks_of-returns-else-pop-goal
+mini-data-chunks_of-returns-else-pop k =
+    let (empty, _) = popped_none k.loop-laid.around
+      (sym k.in-None.is ∙ k.pop-outer.ensures.last) k.pop-outer.ensures.rest in
+    rw k.end-program (learn k.loop-laid.invariant.1 λ m is before c same agrees test lists p.
+      let (between, laid, others) = before c same agrees test lists p in
+      let whole = rw empty at others in
+      rw whole at (rw k.in-Whole.is at laid))
 
 pub mini-data-aggregate-returns-in-Some-2 : goal.mini-data-aggregate-returns-in-Some-2-goal
 mini-data-aggregate-returns-in-Some-2 k =
     let step = k.size-size.ensures.value in
-    rw k.end-program (learn step λ m is sized c same agrees test lists p.
+    rw k.end-program (learn step λ m is sized c same agrees test p.
       let was = (step.at m is).0 in
       let (args, own) = rw (k.in_ok-try_view.is, k.in-Instance.is) at (k.try_view.ensures.value m was) in
       let def = type_definition_of k.in-Type.field-0 in
       let declared = rw (k.in_ok-declaration.is, k.in-Type.is) at (k.declaration.ensures.value m was) in
       let yes = rw k.in_ok-is_same.is at (k.is_same.ensures.value m c same agrees) in
       let limits : def.repr.valid ≡ some k.in-Some-valid.field-0 = grind usual in
-      let ok = k.restricted.ensures.value m is c same agrees test p (ty_of k.args.ty) yes
-        k.in-Instance.field-0 args def own declared limits (rw k.in_ok-size.is at sized) in
+      let ok = rw k.in_ok-chunks.is at (k.restricted-chunks.ensures.value m is c same agrees test p (ty_of k.args.ty) yes
+        k.in-Instance.field-0 args def own declared limits (rw k.in_ok-size.is at sized)) in
       let t = value_of m k.args.wanted in
       let restricted : D.is_restricted test p c t ≡ true = rw (own, same, declared, limits) in
       let fields : D.as_elements t ≡ none = rw own in
       rw (yes, (same_type_iff t t).1 refl, fields, restricted) (grind only ok))
-
-pub mini-data-elements-loop-rest-preserved : goal.mini-data-elements-loop-rest-preserved-goal
-mini-data-elements-loop-rest-preserved k =
-    let (unchanged, earlier) = k.loop-rest.invariant in
-    (grind usual, chain earlier k.chunks_of-one.ensures.value λ m is before one c same agrees test lists p.
-      let a = map (chunk_of m) k.loop-rest.found in
-      let b = map (chunk_of m) k.in_ok-one.field-0 in
-      let step = rw k.in-Some.is at k.next.ensures.value.lower in
-      let number : k.loop-rest.left ≡ suc k.in_ok-left.field-0 = grind usual in
-      let written = rw k.in_ok-one.is at (one c same agrees test lists p) in
-      rw (k.append.ensures.elements, map-append) (λ valid later tail.
-        let (front, last) = split_chunks p a b valid in
-        rw append_assoc (before c same agrees test lists p front (b ++ later)
-          (rw (step, number, written last, tail)))))
-
-pub mini-data-elements-returns : goal.mini-data-elements-returns-goal
-mini-data-elements-returns k =
-    rw k.end-program (learn k.loop-rest.invariant.1 λ m is before c same agrees test lists p valid.
-      let end = (rw k.in-None.is at k.next.ensures.value.lower).0 in
-      let full = before c same agrees test lists p valid [] (rw (end, k.if-left-ne0.is)) in
-      rw append-nil at full)
 
 -- Mini expands a byte array to a list of one-byte literals.
 abbrev singles : List ℕ → List C.Chunk
