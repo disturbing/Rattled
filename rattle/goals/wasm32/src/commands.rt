@@ -58,6 +58,5 @@ pub fn simple(
     ensures fits { IfSome result SpreadsFit }
     ensures continues { Continues program.old program.new }
 {
-    todo!("commands");
     Inside { program, environment, plan }.simple(statement)
 }

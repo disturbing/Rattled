@@ -1,0 +1,339 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Simple {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+from Rattle.layout.specs.Handles use Meaning
+from Rattle.mir.specs.Meaning use operand_of
+from Rattle.mir.types use rvalue-Operand as Operand
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.specs.Commands use HasPlaces, KeepsNumbers, both_steps, chain, learn, plan_of, stay, writer_of
+from Rattle.wasm32.specs.Held use number_of, word_of
+from Rattle.wasm32.specs.Placed use number_in
+from Rattle.wasm32.types use mini-program-Places as Places, mini-simple-Part as Part
+use Rattle.wasm_theory.specs.Mini.Frames as F
+use Rattle.wasm_theory.specs.Mini.Item as I
+use Rattle.wasm_theory.specs.Mini.Objects as O
+use Rattle.wasm_theory.specs.Mini.Operands as P
+use Rattle.wasm_theory.specs.Mini.Simple as S
+use Rattle.wasm_theory.specs.Mini.Statements.Scalars as Scalars
+from RattleDenotation.Context use Context
+from RattleLanguage.Proofs.Usable.Lists use split_option
+from std.List use List, [], append-nil, append_assoc, map, map-append, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+operand_writers : (m : Meaning) (c : Context) (plan : F.Plan) (places : I.Places) (xs : List Operand)
+    → map (writer_of m c plan places) (map Part.Operand xs)
+      ≡ map (P.write c plan places) (map operand_of xs)
+operand_writers _ _ _ _ [] = refl
+operand_writers m c plan places (x ∷ xs) = grind (operand_writers m c plan places xs)
+
+-- Places sufficient after a second lookup are sufficient for the first one as well.
+earlier : {m : Meaning} {old new : Places} {places : I.Places}
+    → KeepsNumbers old new → HasPlaces m new places → HasPlaces m old places
+earlier {old = old} keeps has item noted = has item (elim (split_option (number_in old item)) [
+  | inl absent ↦ absurd (grind only (noted, absent))
+  | inr (n, there) ↦ grind only (keeps item n there)
+])
+
+pub mini-simple-operands_of-loop-item-preserved : goal.mini-simple-operands_of-loop-item-preserved-goal
+mini-simple-operands_of-loop-item-preserved k = grind (usual, append_assoc)
+
+pub mini-simple-operands_of-returns : goal.mini-simple-operands_of-returns-goal
+mini-simple-operands_of-returns k = grind (usual, append-nil)
+
+pub mini-simple-as_parts-loop-item-preserved : goal.mini-simple-as_parts-loop-item-preserved-goal
+mini-simple-as_parts-loop-item-preserved k = grind (usual, append_assoc)
+
+pub mini-simple-as_parts-returns : goal.mini-simple-as_parts-returns-goal
+mini-simple-as_parts-returns k = grind (usual, append-nil)
+
+pub mini-simple-impl-Inside-c-a-read_numbers-loop-it-preserved : goal.mini-simple-impl-Inside-c-a-read_numbers-loop-it-preserved-goal
+mini-simple-impl-Inside-c-a-read_numbers-loop-it-preserved k m is c places d a later rest =
+    let value = k.read.ensures.value m is c places d a in
+    let step = k.loop-it.invariant m is c places d a (number_of m k.in_ok-read.field-0 ∷ later) (grind usual) in
+    grind (usual, map-append (number_of m), append_assoc)
+
+pub mini-simple-impl-Inside-c-a-read_numbers-returns : goal.mini-simple-impl-Inside-c-a-read_numbers-returns-goal
+mini-simple-impl-Inside-c-a-read_numbers-returns k m is c places d a =
+    grind (usual, k.loop-it.invariant m is c places d a [] (grind usual), append-nil)
+
+pub mini-simple-impl-Inside-c-a-read_words-loop-it-preserved : goal.mini-simple-impl-Inside-c-a-read_words-loop-it-preserved-goal
+mini-simple-impl-Inside-c-a-read_words-loop-it-preserved k m is c places d a later rest =
+    let value = k.read_word.ensures.value m is c places d a in
+    let step = k.loop-it.invariant m is c places d a (word_of m k.in_ok-read_word.field-0 ∷ later) (grind usual) in
+    grind (usual, map-append (word_of m), append_assoc)
+
+pub mini-simple-impl-Inside-c-a-read_words-returns : goal.mini-simple-impl-Inside-c-a-read_words-returns-goal
+mini-simple-impl-Inside-c-a-read_words-returns k m is c places d a =
+    grind (usual, k.loop-it.invariant m is c places d a [] (grind usual), append-nil)
+
+pub mini-simple-impl-Inside-c-a-run_intrinsic-returns-then-len-ge1 : goal.mini-simple-impl-Inside-c-a-run_intrinsic-returns-then-len-ge1-goal
+unfolding S.run_intrinsic P.unless_among
+mini-simple-impl-Inside-c-a-run_intrinsic-returns-then-len-ge1 k =
+    let step = k.build.ensures.value in
+    (learn step.0 (λ m is p c places d a.
+      let was = (step.0.at m is).0 in
+      grind (usual, p c places d a, k.type_of-own.ensures.value m was c places d a,
+        k.as_int-ty.ensures.value m was, k.read_numbers-numbers.ensures.value m was c places d a,
+        k.wide-first.ensures.value m)), step.1)
+
+pub mini-simple-impl-Inside-c-a-run_intrinsic-returns-then-len-eq3 : goal.mini-simple-impl-Inside-c-a-run_intrinsic-returns-then-len-eq3-goal
+unfolding S.run_intrinsic
+mini-simple-impl-Inside-c-a-run_intrinsic-returns-then-len-eq3 k =
+    let first = k.write-first.ensures.value.0 in
+    let second = k.write-second.ensures.value.0 in
+    (chain first second (λ m is p q c places d a.
+      let was = (first.at m (second.at m is).0).0 in
+      grind (usual, p c places d a, q c places d (grind), k.read_word-word.ensures.value m was c places d a)), grind)
+
+pub mini-simple-impl-Inside-c-a-run_intrinsic-returns-then-len-eq1 : goal.mini-simple-impl-Inside-c-a-run_intrinsic-returns-then-len-eq1-goal
+unfolding S.run_intrinsic P.unless_among
+mini-simple-impl-Inside-c-a-run_intrinsic-returns-then-len-eq1 k =
+    let step = k.fill_array.ensures.value in
+    (learn step.0 (λ m is p c places d a. grind (usual, p c places d a)), step.1)
+
+pub mini-simple-impl-Inside-c-a-run_intrinsic-returns-then-len-eq1-2 : goal.mini-simple-impl-Inside-c-a-run_intrinsic-returns-then-len-eq1-2-goal
+unfolding S.run_intrinsic
+mini-simple-impl-Inside-c-a-run_intrinsic-returns-then-len-eq1-2 k =
+    let step = k.write.ensures.value in
+    (learn step.0 (λ m is p c places d a. grind (usual, p c places d a)), step.1)
+
+pub mini-simple-impl-Inside-c-a-run_intrinsic-returns-then-len-eq1-3 : goal.mini-simple-impl-Inside-c-a-run_intrinsic-returns-then-len-eq1-3-goal
+unfolding S.run_intrinsic
+mini-simple-impl-Inside-c-a-run_intrinsic-returns-then-len-eq1-3 k =
+    let old = k.size.ensures.value in
+    let new = k.size-then-len-eq1.ensures.value in
+    let write = k.write-then-len-eq1.ensures.value.0 in
+    (chain (both_steps old new) write (λ m is sizes p c places d a.
+      let was = (old.at m (new.at m (write.at m is).0).0).0 in
+      grind (usual, p c places d a, k.concrete-old.ensures.value m was c places d a)), grind)
+
+pub mini-simple-impl-Inside-c-a-run_intrinsic-returns-then-len-eq1-4 : goal.mini-simple-impl-Inside-c-a-run_intrinsic-returns-then-len-eq1-4-goal
+unfolding S.run_intrinsic
+mini-simple-impl-Inside-c-a-run_intrinsic-returns-then-len-eq1-4 k =
+    rw k.end-self (stay (λ m is c places d a.
+      grind (usual, k.read-it.ensures.value m is c places d a, k.set.ensures.value m is)), grind)
+
+pub mini-simple-impl-Inside-c-a-run_intrinsic-returns-in-Prefetch : goal.mini-simple-impl-Inside-c-a-run_intrinsic-returns-in-Prefetch-goal
+unfolding S.run_intrinsic
+mini-simple-impl-Inside-c-a-run_intrinsic-returns-in-Prefetch k =
+    rw k.end-self (stay (λ m is c places d a. grind usual), grind)
+
+pub mini-simple-impl-Inside-c-a-run_intrinsic-returns-in-FunnelShl : goal.mini-simple-impl-Inside-c-a-run_intrinsic-returns-in-FunnelShl-goal
+unfolding S.run_intrinsic Scalars.computed
+mini-simple-impl-Inside-c-a-run_intrinsic-returns-in-FunnelShl k =
+    let step = k.computed_intrinsic-it.ensures.value in
+    rw k.end-self (learn step.0 (λ m is p c places d a.
+      grind (usual, p c places d a, k.set-in-FunnelShl.ensures.value m is)), step.1)
+
+pub mini-simple-impl-Inside-c-a-evaluate-returns-in-Operand : goal.mini-simple-impl-Inside-c-a-evaluate-returns-in-Operand-goal
+unfolding S.evaluate
+mini-simple-impl-Inside-c-a-evaluate-returns-in-Operand k =
+    let step = k.write.ensures.value in
+    (learn step.0 (λ m is p c places d a _.
+      grind (usual, p c places d a)), grind)
+
+pub mini-simple-impl-Inside-c-a-evaluate-returns-in-Construct : goal.mini-simple-impl-Inside-c-a-evaluate-returns-in-Construct-goal
+unfolding S.evaluate P.unless_among
+mini-simple-impl-Inside-c-a-evaluate-returns-in-Construct k =
+    let step = k.build.ensures.value in
+    (learn step.0 (λ m is p c places d a _.
+      grind (usual, p c places d a,
+        operand_writers m c (plan_of m k.args.self.old.plan.now) places k.in-Construct.field-2)), grind)
+
+pub mini-simple-impl-Inside-c-a-evaluate-returns-in-Intrinsic : goal.mini-simple-impl-Inside-c-a-evaluate-returns-in-Intrinsic-goal
+unfolding S.evaluate
+mini-simple-impl-Inside-c-a-evaluate-returns-in-Intrinsic k =
+    let step = k.run_intrinsic.ensures.value in
+    (learn step.0 (λ m is p c places d a _.
+      grind (usual, p c places d a)), grind)
+
+pub mini-simple-impl-Inside-c-a-evaluate-returns-in-ChooseBits : goal.mini-simple-impl-Inside-c-a-evaluate-returns-in-ChooseBits-goal
+unfolding S.evaluate
+mini-simple-impl-Inside-c-a-evaluate-returns-in-ChooseBits k =
+    let step = k.move_object.ensures.value in
+    rw k.end-self (learn step (λ m is p c places d a _.
+      grind (usual, k.source-from.ensures.value m (step.at m is).0 c places d a)), grind)
+
+pub mini-simple-impl-Inside-c-a-evaluate-returns-in-Extract : goal.mini-simple-impl-Inside-c-a-evaluate-returns-in-Extract-goal
+unfolding S.evaluate P.unless_among
+mini-simple-impl-Inside-c-a-evaluate-returns-in-Extract k =
+    let first = k.field-from.ensures.value in
+    let second = k.move_object-in-Extract.ensures.value in
+    rw k.end-self (chain first second (λ m is p q c places d a _.
+      let was = (first.at m (second.at m is).0).0 in
+      grind (usual, k.source-whole.ensures.value m was c places d a)), grind)
+
+pub mini-simple-impl-Inside-c-a-evaluate-returns-in-VariantOf : goal.mini-simple-impl-Inside-c-a-evaluate-returns-in-VariantOf-goal
+unfolding S.evaluate
+mini-simple-impl-Inside-c-a-evaluate-returns-in-VariantOf k =
+    let step = k.get_variant-word.ensures.value in
+    rw k.end-self (learn step (λ m is p c places d a _.
+      grind (usual, k.source-from-in-VariantOf.ensures.value m (step.at m is).0 c places d a,
+        k.set_word.ensures.value m is c places d a)), grind)
+
+pub mini-simple-impl-Inside-c-a-evaluate-returns-in-SizeOf : goal.mini-simple-impl-Inside-c-a-evaluate-returns-in-SizeOf-goal
+unfolding S.evaluate
+mini-simple-impl-Inside-c-a-evaluate-returns-in-SizeOf k =
+    let step = k.size-n.ensures.value in
+    rw k.end-self (learn step (λ m is p c places d a _.
+      grind (usual, k.concrete-own.ensures.value m (step.at m is).0 c places d a,
+        k.set_number.ensures.value m is c places d a)), grind)
+
+pub mini-simple-impl-Inside-c-a-evaluate-returns-in-AlignOf : goal.mini-simple-impl-Inside-c-a-evaluate-returns-in-AlignOf-goal
+unfolding S.evaluate
+mini-simple-impl-Inside-c-a-evaluate-returns-in-AlignOf k =
+    let step = k.alignment-n.ensures.value in
+    rw k.end-self (learn step (λ m is p c places d a _.
+      grind (usual, k.concrete-own-in-AlignOf.ensures.value m (step.at m is).0 c places d a,
+        k.set_number-in-AlignOf.ensures.value m is c places d a)), grind)
+
+pub mini-simple-impl-Inside-c-a-evaluate-returns-in-Load : goal.mini-simple-impl-Inside-c-a-evaluate-returns-in-Load-goal
+unfolding S.evaluate
+mini-simple-impl-Inside-c-a-evaluate-returns-in-Load k =
+    let first = k.sized_place-from.ensures.value.0 in
+    let second = k.move_object-in-Load.ensures.value in
+    rw k.end-self (chain first second (λ m is p q c places d a _.
+      grind (usual, p c places d a)), grind)
+
+pub mini-simple-impl-Inside-c-a-evaluate-returns-in-AddressOf : goal.mini-simple-impl-Inside-c-a-evaluate-returns-in-AddressOf-goal
+unfolding S.evaluate
+mini-simple-impl-Inside-c-a-evaluate-returns-in-AddressOf k =
+    let step = k.place-found.ensures.value in
+    rw k.end-self (learn step.0 (λ m is p c places d a _.
+      grind (usual, p c places d a, k.set_word-in-AddressOf.ensures.value m is c places d (grind))), grind)
+
+pub mini-simple-impl-Inside-c-a-evaluate-returns-in-VariantAt : goal.mini-simple-impl-Inside-c-a-evaluate-returns-in-VariantAt-goal
+unfolding S.evaluate
+mini-simple-impl-Inside-c-a-evaluate-returns-in-VariantAt k =
+    let first = k.place-from.ensures.value.0 in
+    let second = k.get_variant-word-in-VariantAt.ensures.value in
+    rw k.end-self (chain first second (λ m is p q c places d a _.
+      grind (usual, p c places d a, k.set_word-in-VariantAt.ensures.value m is c places d (grind))), grind)
+
+pub mini-simple-impl-Inside-c-a-evaluate-returns-in-SizeFrom : goal.mini-simple-impl-Inside-c-a-evaluate-returns-in-SizeFrom-goal
+unfolding S.evaluate
+mini-simple-impl-Inside-c-a-evaluate-returns-in-SizeFrom k =
+    let step = k.table-it.ensures.value in
+    rw k.end-self (learn step.0 (λ m is p c places d a has.
+      grind (usual, p c places d a has, k.word_at.ensures.value m,
+        k.set_word-in-SizeFrom.ensures.value m is c places d (grind))), step.1)
+
+pub mini-simple-impl-Inside-c-a-evaluate-returns-in-AlignFrom : goal.mini-simple-impl-Inside-c-a-evaluate-returns-in-AlignFrom-goal
+unfolding S.evaluate
+mini-simple-impl-Inside-c-a-evaluate-returns-in-AlignFrom k =
+    let step = k.table-it-in-AlignFrom.ensures.value in
+    rw k.end-self (learn step.0 (λ m is p c places d a has.
+      grind (usual, p c places d a has, k.word_at-in-AlignFrom.ensures.value m,
+        k.set_word-in-AlignFrom.ensures.value m is c places d (grind))), step.1)
+
+pub mini-simple-impl-Inside-c-a-evaluate-returns-in-FunctionPointer : goal.mini-simple-impl-Inside-c-a-evaluate-returns-in-FunctionPointer-goal
+unfolding S.evaluate
+mini-simple-impl-Inside-c-a-evaluate-returns-in-FunctionPointer k =
+    let step = k.callee_pointer-word.ensures.value in
+    rw k.end-self (learn step.0 (λ m is p c places d a has.
+      grind (usual, p c places d a has,
+        k.set_word-in-FunctionPointer.ensures.value m is c places d (grind))), step.1)
+
+pub mini-simple-impl-Inside-c-a-evaluate-returns-in-TablePointer : goal.mini-simple-impl-Inside-c-a-evaluate-returns-in-TablePointer-goal
+unfolding S.evaluate
+mini-simple-impl-Inside-c-a-evaluate-returns-in-TablePointer k =
+    let step = k.table-word.ensures.value in
+    rw k.end-self (learn step.0 (λ m is p c places d a has.
+      grind (usual, p c places d a has,
+        k.set_word-in-TablePointer.ensures.value m is c places d (grind))), step.1)
+
+pub mini-simple-impl-Inside-c-a-evaluate-returns-in-ConstValue : goal.mini-simple-impl-Inside-c-a-evaluate-returns-in-ConstValue-goal
+unfolding S.evaluate
+mini-simple-impl-Inside-c-a-evaluate-returns-in-ConstValue k =
+    rw k.end-self (stay (λ m is c places d a _.
+      grind (usual, k.lookup.ensures.agrees m c.environment a, k.as_const-n.ensures.value m is,
+        k.set_number-in-ConstValue.ensures.value m is c places d a)), grind)
+
+pub mini-simple-impl-Inside-c-a-evaluate-returns-in-IsSame : goal.mini-simple-impl-Inside-c-a-evaluate-returns-in-IsSame-goal
+unfolding S.evaluate
+mini-simple-impl-Inside-c-a-evaluate-returns-in-IsSame k =
+    let first = k.table-first.ensures.value in
+    let second = k.table-second.ensures.value in
+    rw k.end-self (chain first.0 second.0 (λ m is p q c places d a has.
+      let before = earlier {m = m} {old = k.borrow-table-in-IsSame.new.program.old.places}
+          {new = k.borrow-table-in-IsSame-2.new.program.old.places} {places = places} second.1.0.0 has in
+      grind (usual, p c places d a before, q c places d (grind) has,
+        k.set_word-in-IsSame.ensures.value m is c places d (grind))),
+      ((λ it n was. second.1.0.0 it n (first.1.0.0 it n was), grind, grind), grind))
+
+pub mini-simple-impl-Inside-c-a-evaluate-returns-in-StaticPointer : goal.mini-simple-impl-Inside-c-a-evaluate-returns-in-StaticPointer-goal
+unfolding S.evaluate
+mini-simple-impl-Inside-c-a-evaluate-returns-in-StaticPointer k =
+    let step = k.item_address-word.ensures in
+    rw k.end-self (rw step.same (stay (λ m is c places d a has.
+      grind (usual, step.value m c (plan_of m k.args.self.old.plan.now) places has,
+        k.set_word-in-StaticPointer.ensures.value m (grind) c places d a))), (step.continues, grind))
+
+pub mini-simple-impl-Inside-c-a-evaluate-returns-in-ThreadLocalPointer : goal.mini-simple-impl-Inside-c-a-evaluate-returns-in-ThreadLocalPointer-goal
+unfolding S.evaluate
+mini-simple-impl-Inside-c-a-evaluate-returns-in-ThreadLocalPointer k =
+    let step = k.item_address-it.ensures in
+    rw k.end-self (rw step.same (stay (λ m is c places d a has.
+      grind (usual, step.value m c (plan_of m k.args.self.old.plan.now) places has,
+        k.set_word-in-ThreadLocalPointer.ensures.value m (grind) c places d a))), (step.continues, grind))
+
+pub mini-simple-impl-Inside-c-a-evaluate-returns-in-Unary : goal.mini-simple-impl-Inside-c-a-evaluate-returns-in-Unary-goal
+unfolding S.evaluate
+mini-simple-impl-Inside-c-a-evaluate-returns-in-Unary k =
+    let step = k.computed-it.ensures.value in
+    rw k.end-self (learn step.0 (λ m is p c places d a _.
+      grind (usual, p c places d a, k.set.ensures.value m is)), grind)
+
+pub mini-simple-impl-Inside-c-a-statement_command-returns-in-Assign : goal.mini-simple-impl-Inside-c-a-statement_command-returns-in-Assign-goal
+unfolding S.simple
+mini-simple-impl-Inside-c-a-statement_command-returns-in-Assign k =
+    let step = k.evaluate.ensures.value in
+    (learn step.0 (λ m is p c places d a has.
+      grind (usual, k.local-to.ensures.value m (step.0.at m is).0 c places d a, p c places d a has)), step.1)
+
+pub mini-simple-impl-Inside-c-a-statement_command-returns-in-Store : goal.mini-simple-impl-Inside-c-a-statement_command-returns-in-Store-goal
+unfolding S.simple
+mini-simple-impl-Inside-c-a-statement_command-returns-in-Store k =
+    let first = k.sized_place-to.ensures.value.0 in
+    let second = k.write.ensures.value.0 in
+    (chain first second (λ m is p q c places d a _.
+      grind (usual, p c places d a, q c places d (grind))), grind)
+
+pub mini-simple-impl-Inside-c-a-statement_command-returns-in-Vector : goal.mini-simple-impl-Inside-c-a-statement_command-returns-in-Vector-goal
+unfolding S.simple
+mini-simple-impl-Inside-c-a-statement_command-returns-in-Vector k =
+    let step = k.vector.ensures.value in
+    (learn step.0 (λ m is p c places d a _.
+      grind (usual, k.local-to-in-Vector.ensures.value m (step.0.at m is).0 c places d a, p c places d a)), grind)
+
+pub mini-simple-impl-Inside-c-a-statement_command-returns-in-Bulk : goal.mini-simple-impl-Inside-c-a-statement_command-returns-in-Bulk-goal
+unfolding S.simple
+mini-simple-impl-Inside-c-a-statement_command-returns-in-Bulk k =
+    rw k.end-self (stay (λ m is c places d a _.
+      grind (usual, k.local-to-in-Bulk.ensures.value m is c places d a,
+        k.read_words-words.ensures.value m is c places d a, k.run_bulk.ensures.value m is c places d a)), grind)
+
+pub mini-simple-impl-Inside-c-a-statement_command-returns-in-ByTable : goal.mini-simple-impl-Inside-c-a-statement_command-returns-in-ByTable-goal
+unfolding S.simple
+mini-simple-impl-Inside-c-a-statement_command-returns-in-ByTable k =
+    rw k.end-self (stay (λ m is c places d a _.
+      grind (usual, k.local-to-in-Known.ensures.value m is c places d a,
+        k.lookup.ensures.agrees m c.environment a, k.constant_of.ensures.value m is,
+        k.set_number.ensures.value m is c places d a)), grind)
+
+pub mini-simple-impl-Inside-c-a-statement_command-returns-in-ByStatic : goal.mini-simple-impl-Inside-c-a-statement_command-returns-in-ByStatic-goal
+unfolding S.simple
+mini-simple-impl-Inside-c-a-statement_command-returns-in-ByStatic k =
+    let address = k.item_address-address.ensures in
+    let move = k.move_object.ensures in
+    rw k.end-self (rw (← address.same) (learn move.value (λ m is p c places d a has.
+      let was = rw address.same at (move.value.at m is).0 in
+      grind (usual, k.local-to-in-Known.ensures.value m was c places d a,
+        k.lookup.ensures.agrees m c.environment a, k.constant_of.ensures.value m was,
+        address.value m c (plan_of m k.args.self.old.plan.now) places (rw (← move.same.0) has)))),
+      grind (address.continues, move.same))

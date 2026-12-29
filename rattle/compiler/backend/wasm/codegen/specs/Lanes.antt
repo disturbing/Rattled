@@ -1,0 +1,27 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A reader is either the ordinary operand reader or one lane's view of the same locals.
+
+from Prim.Native.Nat use ℕ
+from Rattle.wasm32.types use mini-scalars-Reader as Reader
+from Rattle.wasm_theory.specs.Mini.Frames use Plan
+from Rattle.wasm_theory.specs.Mini.Item use Places
+from Rattle.wasm_theory.specs.Mini.Numbers use Number
+use Rattle.wasm_theory.specs.Mini.Operands as P
+use Rattle.wasm_theory.specs.Mini.Statements.Vectors as V
+from RattleDenotation.Context use Context
+from RattleLanguage.Syntax use Local, VectorOp, all_ones_if, each_lane, top_bits
+from std.Option use Option, none
+
+mod _ (context : Context) (plan : Plan) (places : Places) where
+  abbrev pub reader_of : Reader → P.Reader
+  reader_of Reader.Whole = P.reader context plan places
+  reader_of (Reader.Lane lane target) = V.lane_reader context plan places target lane
+
+  abbrev pub compute_lane : Local → VectorOp → ℕ → Option Number
+  compute_lane target (each_lane value) lane = V.in_lane context plan places target lane value
+  compute_lane target (all_ones_if test) lane = V.all_ones context plan places target lane test
+  compute_lane target (VectorOp.select (top_bits mask) a b) lane =
+      V.selected context plan places target lane mask a b
+  compute_lane _ _ _ = none

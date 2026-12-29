@@ -1,0 +1,70 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod HeldConstants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+from Rattle.layout.specs.Interpreting use argument_of
+from Rattle.mir.specs.Meaning use impl_constant_of
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from RattleDenotation.Constants use constant_in, constant_of
+from RattleLemmas.Proofs.Lists.Maps use get_elem?-map
+from RattleLanguage.Types use Concrete, Declarations, GenericArgs, from_args, next_arg, no_args, witness_of
+from native.Bool use eqb
+from native.List use get_elem?
+from std.Bool use true
+from std.Option use none-ne-some, some
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+-- Layout's argument access goes through an environment, where each argument is present.
+at_argument : (id : ℕ) (args : GenericArgs) (parameter : ℕ) (it : Concrete)
+    → argument_of (witness_of id args) parameter ≡ some it
+    → get_elem? (from_args args) parameter ≡ some it
+at_argument id args parameter it found =
+    grind_qf only (found, get_elem?-map some (from_args args) parameter)
+
+forward : (program : Declarations) (args : GenericArgs) (parameter trait index : ℕ) (it : Concrete)
+    → get_elem? (from_args args) parameter ≡ some it
+    → constant_in program args parameter trait index ≡ constant_of program it trait index
+forward _ no_args _ _ _ it found = absurd (none-ne-some it found)
+forward _ (next_arg _ _) zero _ _ _ found = grind_qf only found
+forward program (next_arg _ rest) (suc n) trait index it found =
+    forward program rest n trait index it found
+
+pub mini-simple-impl-Program-a-constant_of-returns-in-InStatic :
+    goal.mini-simple-impl-Program-a-constant_of-returns-in-InStatic-goal
+mini-simple-impl-Program-a-constant_of-returns-in-InStatic k m is =
+    let (id, args, witness, found) = rw k.in_ok-found.is at (k.impl_of-found.ensures.value m is) in
+    let test : eqb k.in_ok-found.field-0.trait_id k.loop-found.trait_id ≡ true = grind usual in
+    k.loop-found.invariant m is ∙
+      rw (witness, found, test,
+          get_elem?-map impl_constant_of k.in_ok-found.field-0.constants k.loop-found.index,
+          ← k.constant_at.ensures.value, k.in_ok-constant_at.is, k.in-InStatic.is)
+
+pub mini-simple-impl-Program-a-constant_of-returns-in-ConstParameter :
+    goal.mini-simple-impl-Program-a-constant_of-returns-in-ConstParameter-goal
+mini-simple-impl-Program-a-constant_of-returns-in-ConstParameter k m is =
+    let (id, args, witness, found) = rw k.in_ok-found.is at (k.impl_of-found.ensures.value m is) in
+    let test : eqb k.in_ok-found.field-0.trait_id k.loop-found.trait_id ≡ true = grind usual in
+    let has = at_argument id args k.in-ConstParameter.field-0 _
+      (rw (k.in_ok-it.is, witness) at (k.argument_of-it.ensures.value m is)) in
+    let value = rw k.in_ok-as_const.is at (k.as_const.ensures.value m is) in
+    k.loop-found.invariant m is ∙
+      rw (witness, found, test,
+          get_elem?-map impl_constant_of k.in_ok-found.field-0.constants k.loop-found.index,
+          ← k.constant_at.ensures.value, k.in_ok-constant_at.is, k.in-ConstParameter.is, has, value)
+
+pub mini-simple-impl-Program-a-constant_of-loop-found-preserved :
+    goal.mini-simple-impl-Program-a-constant_of-loop-found-preserved-goal
+mini-simple-impl-Program-a-constant_of-loop-found-preserved k m is =
+    let (id, args, witness, found) = rw k.in_ok-found.is at (k.impl_of-found.ensures.value m is) in
+    let test : eqb k.in_ok-found.field-0.trait_id k.loop-found.trait_id ≡ true = grind usual in
+    let has = at_argument id args k.in-Forwarded.field-0 _
+      (rw (k.in_ok-witness.is, witness) at (k.argument_of-witness.ensures.value m is)) in
+    k.loop-found.invariant m is ∙
+      rw (witness, found, test,
+          get_elem?-map impl_constant_of k.in_ok-found.field-0.constants k.loop-found.index,
+          ← k.constant_at.ensures.value, k.in_ok-constant_at.is, k.in-Forwarded.is)
+        (forward m.program args k.in-Forwarded.field-0 k.in-Forwarded.field-1 k.in-Forwarded.field-2 _ has)

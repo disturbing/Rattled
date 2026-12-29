@@ -4,23 +4,31 @@
 //! Values in memory. The counterpart of `RattleMini.Objects`.
 
 ghost { from Rattle.layout.specs.Handles use Meaning, value_of };
-ghost { from Rattle.layout.specs.Interpreting use IsMeaningOf };
+ghost { from Rattle.layout.specs.Interpreting use IsMeaningOf, IsViewOf, Learns };
+ghost { from Rattle.layout.specs.Shape use tags_in };
 ghost { from Rattle.mir.specs.Meaning use format_of, int_ty_of };
+ghost { from Rattle.wasm32.specs.Commands use Unchanged };
 ghost { from Rattle.wasm32.specs.Held use command_of, number_of, width_of, word_of };
 ghost { from Rattle.wasm32.specs.Looking use RunsFit };
 ghost { from Rattle.wasm32.specs.Meant use object_of };
+ghost { from Rattle.wasm32.specs.ObjectLayout use SameTags, together };
 ghost { use Rattle.wasm_theory.specs.Backend.Words as B };
 ghost { use Rattle.wasm_theory.specs.Mini.Objects as O };
+ghost { from RattleLanguage.Layout.Rules use Arrangement };
+ghost { from RattleLanguage.Options use bind };
+ghost { from RattleLanguage.Types use Concrete as TypeValue };
 ghost { from RattleLanguage.Value use bits_type };
 ghost { from RattleLemmas.Options use IfSome };
-ghost { from std.Option use map as option_map, some };
+ghost { from native.List use get_elem? as at_index };
+ghost { from std.List use map, reverse };
+ghost { from std.Option use map as option_map, none, some };
 
 use crate::mini::arithmetic::with_sign;
 use crate::mini::program::Program;
 use crate::mini::words::{
     Binary, Command, Number, Unary, Width, Word, binary, both, choose, load, of_word, unary,
 };
-use layout::Concrete;
+use layout::{Concrete, View};
 use mir::{Format, IntTy, Ty};
 
 #[partial]
@@ -143,8 +151,24 @@ fn look_up(word: &Word, runs: &[Run], default: u64) -> Word
     found
 }
 
+/// Booleans, pointers and floats count as unsigned integers. A missing view must
+/// be handled separately, since only a known non-number permits skipping a write.
+pub fn integer_of(view: View) -> Option<IntTy>
+    ensures {
+        (m : Meaning) (ty : TypeValue) → IsViewOf m ty view
+        → option_map int_ty_of result ≡ O.as_integer ty
+    }
+{
+    match view {
+        View::Scalar(Ty::Int(own)) => Some(own),
+        View::Scalar(Ty::Bool) => Some(IntTy::U8),
+        View::Scalar(Ty::RawPointer | Ty::NonNull) => Some(IntTy::U64),
+        View::Scalar(Ty::Float(format) | Ty::MaybeNan(format)) => Some(bits_type(format)),
+        _ => None,
+    }
+}
+
 impl<'a> Program<'a> {
-    /// Booleans, pointers and floats count as unsigned integers.
     pub fn as_integer(&self, ty: Concrete) -> Option<IntTy>
         ensures {
             (m : Meaning)
@@ -152,13 +176,7 @@ impl<'a> Program<'a> {
             → IfSome result λ own. O.as_integer (value_of m ty) ≡ some (int_ty_of own)
         }
     {
-        match self.scalar(ty)? {
-            Ty::Int(own) => Some(own),
-            Ty::Bool => Some(IntTy::U8),
-            Ty::RawPointer | Ty::NonNull => Some(IntTy::U64),
-            Ty::Float(format) | Ty::MaybeNan(format) => Some(bits_type(format)),
-            _ => None,
-        }
+        integer_of(self.types.try_view(ty)?)
     }
 
     pub fn get(&self, from: &Object) -> Option<Number>
@@ -182,82 +200,166 @@ impl<'a> Program<'a> {
         Some(store_integer(self.as_integer(to.ty)?, &to.address, it))
     }
 
-    pub fn move_object(&mut self, to: &Object, from: &Object) -> Option<Command> {
+    pub fn move_object(&mut self, to: &Object, from: &Object) -> Option<Command>
+        ensures value {
+            Learns self.old.types self.new.types λ m.
+              IfSome result λ own. O.move m.program (object_of m to.now) (object_of m from.now)
+                ≡ some (command_of m own)
+        }
+        ensures same { Unchanged self.old self.new }
+    {
         let bytes = self.size(to.ty)?;
         Some(Command::Copy(bytes, to.address.clone(), from.address.clone()))
     }
 
-    pub fn field(&mut self, it: &Object, variant: u32, index: u64) -> Option<Object> {
+    pub fn field(&mut self, it: &Object, variant: u32, index: u64) -> Option<Object>
+        ensures value {
+            Learns self.old.types self.new.types λ m.
+              IfSome result λ own. O.field m.program (object_of m it.now) variant index
+                ≡ some (object_of m own)
+        }
+        ensures same { Unchanged self.old self.new }
+    {
         self.size(it.ty)?;
         let (offset, ty) = self.find_field(it.ty, variant, index)?;
         Some(Object { address: plus(&it.address, offset), ty })
     }
 
     /// The place of the same type that is this many of them further on.
-    pub fn advance(&mut self, it: &Object, count: &Word) -> Option<Object> {
+    pub fn advance(&mut self, it: &Object, count: &Word) -> Option<Object>
+        ensures value {
+            Learns self.old.types self.new.types λ m.
+              IfSome result λ own. O.advance m.program (object_of m it.now) (word_of m count.now)
+                ≡ some (object_of m own)
+        }
+        ensures same { Unchanged self.old self.new }
+    {
         let bytes = self.size(it.ty)?;
         let address = binary(Binary::Add, &it.address, &times(count, bytes));
         Some(Object { address, ty: it.ty })
     }
 
-    pub fn element(&mut self, it: &Object, index: &Word) -> Option<Object> {
+    pub fn element(&mut self, it: &Object, index: &Word) -> Option<Object>
+        ensures value {
+            Learns self.old.types self.new.types λ m.
+              IfSome result λ own. O.element m.program (object_of m it.now) (word_of m index.now)
+                ≡ some (object_of m own)
+        }
+        ensures same { Unchanged self.old self.new }
+    {
         self.size(it.ty)?;
         let (ty, _) = self.as_elements(it.ty)?;
         self.advance(&Object { address: it.address.clone(), ty }, index)
     }
 
-    /// Entries that count up from one another, with `runs` and `add_entry` there.
-    fn runs(&self, ty: Concrete) -> Option<(Vec<Run>, u64)> {
-        let shape = self.types.try_shape(ty)?;
-        let mut found: Vec<Run> = Vec::new();
-        for variant in 0..shape.variant_count() {
-            let Some(tag) = shape.tag_of_variant(variant) else {
-                continue;
-            };
-            if let Some(last) = found.last_mut() {
-                if last.0.checked_add(last.2) == Some(tag) && last.1.saturating_add(last.2) == variant as u64 {
-                    last.2 = last.2.saturating_add(1);
-                    continue;
-                }
-            }
-            found.push((tag, variant as u64, 1));
+    pub fn get_variant(&mut self, it: &Object) -> Option<Word>
+        ensures value {
+            Learns self.old.types self.new.types λ m.
+              IfSome result λ own. O.get_variant m.program (object_of m it.now) ≡ some (word_of m own)
         }
-        Some((found, shape.untagged().unwrap_or(0) as u64))
-    }
-
-    pub fn get_variant(&mut self, it: &Object) -> Option<Word> {
+        ensures same { Unchanged self.old self.new }
+    {
         self.size(it.ty)?;
         if self.as_elements(it.ty).is_some() {
             return Some(Word::Number(0));
         }
-        let (runs, default) = self.runs(it.ty)?;
-        let tag = self.types.try_shape(it.ty)?.tag();
-        let word = if tag.size() == 0 {
-            Word::Number(0)
-        } else {
-            load(width_for(tag.size())?, &plus(&it.address, tag.offset()))
-        };
-        Some(look_up(&word, &runs, default))
+        let shape = self.instance_shape(it.ty)?;
+        read_variant(shape, &it.address)
     }
 
-    pub fn set_tag(&mut self, it: &Object, variant: u32) -> Option<Command> {
+    pub fn set_tag(&mut self, it: &Object, variant: u32) -> Option<Command>
+        ensures value {
+            Learns self.old.types self.new.types λ m.
+              IfSome result λ own. O.set_tag m.program (object_of m it.now) variant
+                ≡ some (command_of m own)
+        }
+        ensures same { Unchanged self.old self.new }
+    {
         if self.as_elements(it.ty).is_some() {
             return Some(Command::Skip);
         }
         self.size(it.ty)?;
-        let shape = self.types.try_shape(it.ty)?;
-        let (Some(number), tag) = (shape.tag_of_variant(variant), shape.tag()) else {
-            return Some(Command::Skip);
-        };
-        if tag.size() == 0 {
-            return Some(Command::Skip);
-        }
-        let w = width_for(tag.size())?;
-        Some(Command::Store(w, plus(&it.address, tag.offset()), Word::Number(number)))
+        let shape = self.instance_shape(it.ty)?;
+        write_tag(shape, &it.address, variant)
     }
 }
 
-pub fn all(commands: Vec<Command>) -> Command {
+/// The last run in the buffer is the first one in the table.
+fn add_entry(found: &mut Vec<Run>, tag: u64, variant: u32)
+    ensures value {
+        RunsFit (reverse found.old) → reverse found.new ≡ O.add_entry tag variant (reverse found.old)
+    }
+{
+    if let Some((key, answer, count)) = found.pop() {
+        if tag.checked_add(1) == Some(key) && variant as u64 + 1 == answer {
+            found.push((tag, variant as u64, count.saturating_add(1)));
+            return;
+        }
+        found.push((key, answer, count));
+    }
+    found.push((tag, variant as u64, 1));
+}
+
+/// Read backwards to join adjacent tags in the same order as Mini.Objects.runs.
+fn runs(shape: &layout::Shape) -> Vec<Run>
+    ensures value { result ≡ O.runs 0 (tags_in shape.now.parts) }
+    ensures fits { RunsFit result }
+{
+    let mut found = Vec::new();
+    let mut variant = shape.variant_count();
+    while variant != 0 {
+        variant -= 1;
+        if let Some(tag) = shape.tag_of_variant(variant) {
+            add_entry(&mut found, tag, variant);
+        }
+    }
+    found.reverse();
+    found
+}
+
+fn read_variant(shape: &layout::Shape, address: &Word) -> Option<Word>
+    ensures {
+        (m : Meaning) (there : Arrangement) → SameTags shape.now there
+        → IfSome result λ own.
+            bind (O.read_tag there (word_of m address.now))
+                (λ word. O.look_up word (O.runs 0 there.tags)
+                    (elim there.untagged [ some variant ↦ variant | none ↦ 0 ]))
+              ≡ some (word_of m own)
+    }
+{
+    let runs = runs(shape);
+    let default = shape.untagged().unwrap_or(0) as u64;
+    let tag = shape.tag();
+    let word = if tag.size() == 0 {
+        Word::Number(0)
+    } else {
+        load(width_for(tag.size())?, &plus(address, tag.offset()))
+    };
+    Some(look_up(&word, &runs, default))
+}
+
+fn write_tag(shape: &layout::Shape, address: &Word, variant: u32) -> Option<Command>
+    ensures {
+        (m : Meaning) (there : Arrangement) → SameTags shape.now there
+        → IfSome result λ own.
+            O.write_tag there (word_of m address.now) (bind (at_index there.tags variant) λ tag. tag)
+              ≡ some (command_of m own)
+    }
+{
+    let Some(number) = shape.tag_of_variant(variant) else {
+        return Some(Command::Skip);
+    };
+    let tag = shape.tag();
+    if tag.size() == 0 {
+        return Some(Command::Skip);
+    }
+    let w = width_for(tag.size())?;
+    Some(Command::Store(w, plus(address, tag.offset()), Word::Number(number)))
+}
+
+pub fn all(commands: Vec<Command>) -> Command
+    ensures { (m : Meaning) → command_of m result ≡ together (map (command_of m) commands) }
+{
     let mut found = Command::Skip;
     for it in commands.into_iter().rev() {
         found = both(it, found);

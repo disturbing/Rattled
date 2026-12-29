@@ -6,6 +6,7 @@ mod Objects {𝓁} ⦃this_target : ThisTarget⦄ where
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 use Rattle.wasm32.crate.needs {𝓁} as goal
 from Rattle.wasm32.crate.proofs.Looking use last_run, runs_give
+from Rattle.layout.specs.Handles use value_of
 from Rattle.wasm32.specs.Held use word_of
 from Rattle.wasm32.specs.Looking use looked_up
 use Rattle.wasm_theory.specs.Mini.Objects as O
@@ -53,7 +54,9 @@ mini-objects-look_up-returns known m fits =
 -- ---- By the type of a place
 
 pub mini-objects-impl-Program-a-as_integer-returns : goal.mini-objects-impl-Program-a-as_integer-returns-goal
-mini-objects-impl-Program-a-as_integer-returns known m is = grind (usual, known.scalar.ensures.value m is)
+mini-objects-impl-Program-a-as_integer-returns known m is =
+    let view = rw known.in_ok-try_view.is at (known.try_view.ensures.value m is) in
+    grind (usual, known.integer_of.ensures.value m (value_of m known.args.ty) view)
 
 pub mini-objects-impl-Program-a-get-returns : goal.mini-objects-impl-Program-a-get-returns-goal
 unfolding O.get

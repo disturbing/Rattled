@@ -1,0 +1,29 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Lanes ⦃this_target : ThisTarget⦄ where
+from Rattle.mir.specs.Meaning use operand_of, vector_op_of
+from Rattle.wasm32.crate.given use mini-scalars-impl-Inside-c-a-vector-given
+from Rattle.wasm32.specs.Commands use Writes, writer_of
+from Rattle.wasm32.specs.Held use word_of
+from Rattle.wasm32.specs.Lanes use compute_lane
+from Rattle.wasm_theory.specs.Mini.Numbers use Number
+use Rattle.wasm_theory.specs.Mini.Objects as O
+use Rattle.wasm_theory.specs.Mini.Statements.Vectors as V
+from std.List use List, map
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub mini-scalars-impl-Inside-c-a-vector {𝓁} : mini-scalars-impl-Inside-c-a-vector-given {𝓁, 0}
+mini-scalars-impl-Inside-c-a-vector = record {
+  numbers = λ at.
+      Writes at.args.self.old at.self.old λ m c plan places.
+        (xs : List Number)
+        × (V.each_of at.lane (compute_lane c plan places at.target (vector_op_of at.op.now)) ≡ some xs)
+        × (map (writer_of m c plan places) at.parts ≡ map (λ x to. O.set to x) xs);
+  flags = λ at.
+      Writes at.args.self.old at.self.old λ m c plan places.
+        V.each_of at.lane (λ lane. V.top_bit c plan places at.target lane (operand_of at.a.now))
+        ≡ some (map (word_of m) at.flags);
+}

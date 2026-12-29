@@ -10,9 +10,9 @@ wasm32` needs `--unproved`, and no step that makes or checks a proof takes the t
 
 ## What is trusted until then
 
-- **The parts of `codegen` still unchecked [below](#in-this-order)**. Steps 1–3 and 6 establish agreement for
-  the encoder, helpers, word operations and instruction selection. For whole programs, `tests/compare.py` computes
-  `backend` with `antt nf` and compares the bytes. A match says nothing about another program.
+- **The parts of `codegen` still unchecked [below](#in-this-order)**. Steps 1–4 and 6 establish agreement for
+  the encoder, helpers, word operations, simple commands and instruction selection. For whole programs,
+  `tests/compare.py` computes `backend` with `antt nf` and compares the bytes. A match says nothing about another program.
 - **`input` and `compiler/cli/rattle/src/build/wasm.rt`**, which pick the passes that run before, and refuse programs.
 - **The compiler itself,** as in any `--unproved` build: the front end, and the passes as they were run.
 - **What by77er's proof trusts too:** the model of WebAssembly, the runtime that runs the module, and the host
@@ -42,8 +42,9 @@ gives the claim for the module, and a verdict can write one.
 
 ## In this order
 
-Each step needs only those before it. "Same" in step 1 to 9 means: for all arguments, the Rattle function gives what the
-AnTT function gives, or `None` where that gives `none`.
+Each step needs only those before it. In steps 1 to 9, "same" means that for all arguments the Rattle function gives
+what the AnTT function gives, or `None` where that gives `none`. Step 4 proves agreement on success only, since
+`layout` can give up on a type that the AnTT backend can still lay out.
 
 - [ ] 0. **`codegen` never panics, and ends.** The first is done: the crate is `#![never_panics]`, as `arm64_macos` is,
       and all its goals are proved. So `write_executable` in `build/whole.rt`, which is `#[never_panics]` and calls this
@@ -54,8 +55,10 @@ AnTT function gives, or `None` where that gives `none`.
       says, and leaves".
 - [x] 2. `helpers.rt`: the same three functions, for any numbers that the module gives its names.
 - [x] 3. `mini/words.rt`, `mini/terms.rt`, `mini/arithmetic.rt`: the same words, on numbers below their bounds.
-- [ ] 4. `mini/program.rt`, `mini/operands.rt`, `mini/objects.rt`, `mini/scalars.rt`, `mini/simple.rt`: the same
-      commands. This rests on what `compiler/backend/abi/layout` already ensures about types and layouts.
+- [x] 4. `mini/program.rt`, `mini/operands.rt`, `mini/objects.rt`, `mini/scalars.rt`, `mini/simple.rt`: the same
+      commands. When `Inside::simple` gives a command, it agrees with `RattleMini.Simple.simple` for any placement of the
+      noted items. It keeps their numbers and checks that all addresses are noted and all spread sizes fit. A failed
+      layout gives `None`. Which statements compile is still covered by tests.
 - [ ] 5. `mini/frames.rt`, `mini/calls.rt`, `calls.rt`: the same frames and call numbers.
 - [x] 6. `selecting.rt`, `words.rt`: the same instructions for a word and for a command.
 - [ ] 7. `bodies.rt`, `bodies/functions.rt`: the same function, for the homes that `Choice` says, or a stub where it says none.
@@ -198,8 +201,8 @@ tokens of AnTT's nested code (`IsCode` in `codegen/specs/Same.antt`).
   directions.
 - **What asks for a type says less.** `scalar`, `as_elements`, `as_integer`, `as_int`, `get` and `set` in `mini` ensure
   that what they give is what AnTT gives, for every `Meaning` of the program's types. Where they give `None`, they ensure
-  nothing yet: `try_view` gives it for a handle from another table too, and its contract doesn't say so. Step 4 needs the
-  other direction wherever `None` isn't passed on.
+  nothing, since `try_view` can fail for a handle from another table. For example, to skip a constant write, step 4
+  first requires a view and then uses `integer_of` to show that the destination holds no number.
 
 ## What the last theorem still has to discharge
 
@@ -304,35 +307,33 @@ needn't give the same.
   - as in `WasmBackend.Bodies`: `padded`
   - as in `RattleMini.Control`: `round_up`, `storage_at`, `most`, `homes_from`, `body_needs`, `plan_for`
   - otherwise: `size_or_zero` (`extent`, or 0); `alignment_or_zero` (`extent`, or 0)
-  - proved: `spare_depth`, `padded`, `round_up`, `storage_at`, `most`, where no sum reaches 2^64. The others need what
-    `mini/program.rt` says of sizes, so they come with it (step 4).
-- [ ] **`mini/objects.rt`**
-  - as in `RattleMini.Objects`: `plus`, `times`, `width_for`, `load_integer`, `store_integer`, `minus`, `look_up`, `as_integer`, `get`, `set`, `field`, `advance`, `element`, `runs`, `get_variant`, `set_tag`
-  - as in `Wasm.Valid`: `all`
-  - otherwise: `bits_type` (`bits_type` of `RattleLanguage`); `move_object` (`move`)
-  - proved: `plus`, `times`, `width_for`, `bits_type`, `load_integer`, `store_integer`, `minus`; `look_up`, if the runs fit;
-    `as_integer`, `get`, `set`, where they give something
+  - proved: `home`, and `spare_depth`, `padded`, `round_up`, `storage_at`, `most` where no sum reaches 2^64.
+- [x] **`mini/objects.rt`**
+  - as in `RattleMini.Objects`: `plus`, `times`, `width_for`, `load_integer`, `store_integer`, `minus`, `look_up`, `as_integer`, `get`, `set`, `field`, `advance`, `element`, `add_entry`, `runs`, `get_variant`, `write_tag`, `set_tag`
+  - otherwise: `bits_type` (`bits_type` of `RattleLanguage`); `move_object` (`move`); `integer_of` (`as_integer` on a known view); `read_variant` (`read_tag` followed by `look_up`); `all` (the sequence of commands in `write_fields`)
 - [ ] **`mini/operands.rt`**
-  - as in `WasmBackend.Sinking`: `is_among`
+  - otherwise: `is_among` (`any` with `is_local` in `RattleMini.Operands`)
   - as in `RattleMini.Operands`: `word_at`, `code_behind`, `constant_number`, `item_address`, `local`, `source`, `type_of`, `read`, `read_word`, `write`, `place`, `table`, `known_callee`, `callee_pointer`, `callee_code`
   - otherwise: `constant_of` (`constant_number`); `nan_bits` (`nan_bits` of `RattleLanguage.Floats`); `method_of` (`method_of` of `RattleLanguage.Types`); `concrete` (`concrete` of `RattleDenotation.Context`); `read_known` (`read_known` of `RattleDenotation.Expressions`)
+  - proved: all used for simple statements. `code_behind` and `callee_code` remain for calls.
 - [ ] **`mini/program.rt`**
   - as in `RattleMini.Index`: `find`
   - as in `RattleMini.Data`: `as_elements`
   - as in `RattleMini.Objects`: `size`, `alignment`
   - as in `RattleMini.Layouts`: `find_field`
   - otherwise: `new` (a constructor); `note` (none: it numbers the items that a function names); `take_noted` (none: the same); `scalar` (the pattern `scalar ty`); `layout_of` (`layout_of` of `RattleLanguage`); `part_of` (`part_of` there); `argument_of` (`argument_of` there); `arguments_of` (the pattern `instance_of _ arguments`); `environment_of` (`Context` of a function's terms); `impl_of` (`impl_of` of `RattleLanguage.Types`); `concrete` (`concrete` of `RattleDenotation.Context`)
-  - proved: `find`; `scalar`, `as_elements`, where they give something
-- [ ] **`mini/scalars.rt`**
+  - otherwise: `instance_shape` (the shape of an instance)
+  - proved: `find`, `note`, and, on success, `scalar`, `as_elements`, `layout_of`, `size`, `alignment`, `instance_shape`, `find_field`, `argument_of`, `impl_of` and `concrete`
+- [x] **`mini/scalars.rt`**
   - as in `RattleMini.Statements.Scalars`: `by_sign`, `without_sign`, `negated`, `absolute`, `apply_unary`, `apply_binary`, `as_int`, `resized`, `on_words`, `funneled`, `computed_intrinsic`, `computed`
   - as in `RattleMini.Statements.Vectors`: `as_bits`, `lane_of`, `top_bit`, `lane_number`, `convert`, `vector`
   - otherwise: `sign_bit` (`2 ^ (width - 1)`); `reader_type` (`Reader.type`); `reader_number` (`Reader.number`)
-  - proved: `sign_bit`, `by_sign`, `without_sign`, `negated`, `absolute`, `apply_unary`, `apply_binary`, `as_bits`; `as_int`,
-    where it gives something
-- [ ] **`mini/simple.rt`**
+- [x] **`mini/simple.rt`**
   - as in `RattleMini.Simple`: `run_bulk`, `set_word`, `sized_place`, `run_intrinsic`, `evaluate`, `simple`
   - as in `RattleMini.Objects`: `build`, `fill_array`
-  - otherwise: `as_const` (the pattern `a_const n`); `constant_of` (`const_value` in `evaluate`); `set_number` (`set`)
+  - otherwise: `as_const` (the pattern `a_const n`); `constant_of` (`constant_of` in `RattleDenotation.Constants`); `constant_at` (the indexed entry); `set_number` (`set`)
+  - otherwise: `operands_of` (the same list); `as_parts` (operand writers); `write_part` (one step of `write_fields`); `read_numbers` (traverse with `read`); `read_words` (traverse with `read_word`)
+  - otherwise: `statement_command` (`simple`); `check_command` (`CommandNoted` and `SpreadsFit`); `check_word` (`WordNoted`)
 - [x] **`mini/terms.rt`**
   - as in `RattleMini.Arithmetic.Terms`: `is_zero`, `unless_zero`, `zero_with`, `plus`, `minus`, `times`, `both`, `either`, `differ`, `pick`, `opposite`, `pair`, `sum`, `difference`, `product`, `picked`, `are_equal`, `is_before`, `shifted_left`, `shifted_right`, `by_halves`, `product_is_long`
   - otherwise: `zero` (`number 0`); `all_ones` (the same); `half_of` (a half of `by_halves`); `is_nonzero` (in `product_is_long`)
