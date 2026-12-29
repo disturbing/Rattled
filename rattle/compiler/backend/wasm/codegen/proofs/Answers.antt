@@ -11,6 +11,7 @@ pub mod Last
 pub mod Leb
 pub mod Library
 pub mod Listing
+pub mod Loading
 pub mod Mini
 pub mod Resuming
 pub mod Runs

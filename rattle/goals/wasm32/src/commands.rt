@@ -1,22 +1,63 @@
 // Copyright 2026 d-rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The commands for simple statements: assignments, stores, places, constants, tags and tables. Step 4 of `PROOF.md`.
+//! The command of a simple statement: assignments, stores, bulk copies and the constants of traits. The last piece of step 4 of
+//! `PROOF.md`.
 //!
-//! Goes into `mini/{program,operands,objects,scalars,simple}.rt` of `compiler/backend/wasm/codegen`. Uses no other part.
+//! Goes into `mini/simple.rt` of `compiler/backend/wasm/codegen`: `simple` of `Inside`, with `evaluate` and `run_intrinsic`, gives what
+//! the function of the same name in `RattleMini.Simple` gives. Uses `places`, `tags`, `trait_constants`, `operands`, `callees`, `scalars`,
+//! `building` and `vectors`, by their contracts alone. What is left is mostly one case for each kind of value.
 //!
-//! Each function gives what the function of the same name in `RattleMini.{Operands,Objects,Simple}` and
-//! `RattleMini.Statements.{Scalars,Floats,Vectors}` gives, or `None` where that gives `none`. For `simple`, which is for:
-//! for any meaning `m` of the types' handles and any context that agrees with the environment, `Some(it)` means
-//! `simple context plan places statement ≡ some (command_of m it)`. Each command names only items that the function has
-//! noted (`CommandNoted`), and each `Spread` in it fits (`SpreadsFit`), as `command_code`'s contract asks.
+//! **Where `layout` gives up, this gives `None`,** and the whole function is refused: see `lib.rt`. So today's code has to change
+//! where it tries another way or takes 0 for a size then.
 //!
-//! Where `layout` gives up, the whole function is refused: see `lib.rt`.
+//! **A body that gives up is no solution,** though `None` meets the contract: whoever reviews this has to see that only the line
+//! with `todo!` went, and that `codegen` refuses no more than before, but where `layout` gives up. See `lib.rt`.
 //!
-//! **Work on it has begun,** by the author of the steps before it: a flag for when `layout` gives up, and the first
-//! specs. The branch is `work/wasm32-mini-proof`. Nothing on it is checked yet.
-//! Scope: rattle/compiler/backend/wasm/codegen/src/mini/program.rt, rattle/compiler/backend/wasm/codegen/src/mini/operands.rt, rattle/compiler/backend/wasm/codegen/src/mini/objects.rt, rattle/compiler/backend/wasm/codegen/src/mini/scalars.rt, rattle/compiler/backend/wasm/codegen/src/mini/simple.rt
-#[total]
-pub fn tested() {
-    todo!("//compiler/backend/wasm/codegen:wasm32_test")
+//! Not `#[total]`, as nothing proves that `layout` ends (`#[partial]` there). `#[unconfined]` is only here since a loop reads
+//! `#[never_panics]` with it alone: the function does no IO.
+//! Scope: rattle/compiler/backend/wasm/codegen/src/mini/simple.rt, rattle/compiler/backend/wasm/codegen/proofs/Answers/Mini/Simple.antt
+//! Size: medium
+
+ghost { from Rattle.layout.specs.Interpreting use Learns, OwnsAll };
+ghost { from Rattle.mir.specs.Bodies use statement_of };
+ghost { from Rattle.wasm32.specs.Held use command_of };
+ghost { from Rattle.wasm32.specs.Noted use CommandNoted };
+ghost { from Rattle.wasm32.specs.Walk use SpreadsFit };
+ghost { from Rattle.wasm32_goal.specs.Parts use Continues, HasPlaces, IsContext, OwnsHomes, plan_of };
+ghost { use Rattle.wasm_theory.specs.Mini.Item as I };
+ghost { use Rattle.wasm_theory.specs.Mini.Simple as S };
+ghost { from RattleDenotation.Context use Context };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from std.Option use some };
+
+use layout::Environment;
+use mir::Statement;
+use wasm32::{Command, Inside, Plan, Program};
+
+/// `simple` of `Inside { program, environment, plan }`.
+#[never_panics]
+#[unconfined]
+pub fn simple(
+    program: &mut Program<'_>,
+    environment: &Environment,
+    plan: &Plan,
+    statement: &Statement<'_>,
+) -> Option<Command>
+    requires { OwnsAll program.old.types environment.now }
+    requires { OwnsHomes program.old.types plan.now }
+    ensures value {
+        Learns program.old.types program.new.types λ m.
+          (context : Context) (places : I.Places)
+          → IsContext m environment.now context
+          → HasPlaces m program.new.places places
+          → IfSome result λ it.
+              S.simple context (plan_of m plan.now) places (statement_of statement.now) ≡ some (command_of m it)
+    }
+    ensures noted { IfSome result (CommandNoted program.new.places) }
+    ensures fits { IfSome result SpreadsFit }
+    ensures continues { Continues program.old program.new }
+{
+    todo!("commands");
+    Inside { program, environment, plan }.simple(statement)
 }

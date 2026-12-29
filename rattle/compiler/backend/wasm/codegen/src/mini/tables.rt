@@ -1,0 +1,64 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The table of a type or a witness, which a `dyn` points to. The counterpart of `RattleMini.Data`'s part on them.
+
+use crate::mini::chunks::{Chunk, Chunks, digits};
+use crate::mini::data::Datum;
+use crate::mini::program::Program;
+use crate::mini::words::Item;
+use layout::Concrete;
+use mir::Impl;
+
+fn word(n: u64) -> Chunk {
+    Chunk::Literal(digits(8, n as u128))
+}
+
+impl<'a> Program<'a> {
+    /// A witness that lacks some of its impl's arguments has no methods.
+    fn declares_method(&self, witness: Concrete, index: u32, found: &Impl<'_>) -> bool {
+        (index as usize) < found.methods.len()
+            && self.types.owns(witness)
+            && self.types.argument_count(witness) == Ok(found.generics.parameter_count as usize)
+    }
+
+    fn rows(&mut self, witness: Concrete, found: &Impl<'_>) -> Option<Chunks> {
+        let count = u32::try_from(found.methods.len().max(found.parts.len())).ok()?.saturating_add(1);
+        let mut chunks = Vec::new();
+        for index in 0..count {
+            chunks.push(match self.method_of(witness, found.trait_id, index) {
+                Some(callee) => Chunk::Pointer(Item::Descriptor(callee), 8),
+                None if !self.declares_method(witness, index, found) => Chunk::Zeros(8),
+                None => return None,
+            });
+            chunks.push(match self.part_of(witness, index) {
+                Some(part) => Chunk::Pointer(Item::Table(part), 0),
+                None if index as usize >= found.parts.len() => Chunk::Zeros(8),
+                None => return None,
+            });
+        }
+        Some(chunks)
+    }
+
+    /// `None` if this compiler doesn't know the type's layout, though the type may have one: the table would give a
+    /// wrong size to whoever reads it. A type with no layout has zeros, as in `RattleMini.Data`.
+    pub fn table_datum(&mut self, it: Concrete) -> Option<Datum> {
+        let chunks = match self.impl_of(it) {
+            Some(found) => self.rows(it, &found)?,
+            None if !self.types.owns(it) => return None,
+            None => match self.types.layout(it) {
+                Ok(found) => vec![word(found.size()), word(found.align())],
+                Err(layout::Error::Malformed | layout::Error::TooDeep | layout::Error::TooLarge) => {
+                    vec![Chunk::Zeros(16)]
+                }
+                Err(
+                    layout::Error::BadRepr
+                    | layout::Error::TooComplex
+                    | layout::Error::Open
+                    | layout::Error::Missing(_),
+                ) => return None,
+            },
+        };
+        Some(Datum { chunks, align: 8 })
+    }
+}

@@ -1,0 +1,12 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! What judges every pull request sees each script that writes a statement.
+//!
+//! **This isn't a proof.** The part is about Python, so it is tested and has no contract.
+//!
+//! The contract guard may only get stricter here: nothing may make it say less about any change.
+
+pub const PRIORITY: u32 = 0;
+
+pub mod spec_scripts;

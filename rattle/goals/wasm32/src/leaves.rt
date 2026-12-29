@@ -1,0 +1,66 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A constant of a static that has no others in it: a number, a function, a table or a static. A piece of step 8 of `PROOF.md`.
+//!
+//! Goes into `mini/leaves.rt` of `compiler/backend/wasm/codegen`. Uses `chunks` (`digits`) and `places` (`size`), by their contracts alone.
+//!
+//! What is no integer has the bytes that the semantics gives it (`by_semantics`).
+//!
+//! **A body that gives up is no solution,** though `None` meets these contracts: whoever reviews this has to see that only the lines with
+//! `todo!` went, and that `codegen` refuses no more than before, but where `layout` gives up. See `lib.rt`.
+//!
+//! Not `#[total]`, as nothing proves that `layout` ends (`#[partial]` there). `#[unconfined]` is only here since a loop reads
+//! `#[never_panics]` with it alone: the functions do no IO.
+//! Scope: rattle/compiler/backend/wasm/codegen/src/mini/leaves.rt, rattle/compiler/backend/wasm/codegen/proofs/Answers/Mini/Leaves.antt
+//! Size: medium
+
+ghost { from Rattle.layout.specs.Handles use value_of };
+ghost { from Rattle.layout.specs.Interpreting use Learns, OwnsAll };
+ghost { from Rattle.mir.specs.Constants use constant_of };
+ghost { from Rattle.std.specs.Collections.Hashed use has };
+ghost { from Rattle.wasm32_goal.specs.Parts use IsContext, Keeps, PlacesNeeded, SameData };
+ghost { use Rattle.wasm_theory.specs.Mini.Chunks as C };
+ghost { use Rattle.wasm_theory.specs.Mini.Data as D };
+ghost { use Rattle.wasm_theory.specs.Mini.Item as I };
+ghost { from RattleDenotation.Context use Context };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from native.Bool use eqb };
+ghost { from std.List use List };
+ghost { from std.Option use some };
+
+use base::ItemId;
+use layout::{Concrete, Environment};
+use mir::Constant;
+use std::collections::HashSet;
+use wasm32::Program;
+use wasm32::chunks::Chunk;
+use wasm32::leaves::Initial;
+
+/// `listed` has the statics that the program has.
+#[never_panics]
+#[unconfined]
+pub fn simple_chunks(
+    program: &mut Program<'_>,
+    listed: &HashSet<ItemId>,
+    environment: &Environment,
+    wanted: Concrete,
+    it: &Constant<'_>,
+) -> Option<Vec<Chunk>>
+    requires { OwnsAll program.old.types environment.now }
+    ensures value {
+        Learns program.old.types program.new.types λ m.
+          (context : Context)
+          → IsContext m environment.now context
+          → IfSome result λ own.
+            (places : I.Places)
+            → PlacesNeeded m places own
+            → (there : List C.Chunk)
+              × (D.chunks_of (λ id. has listed.now (eqb id)) places context (value_of m wanted) (constant_of it.now) ≡ some there)
+              × SameData m own there
+    }
+    ensures keeps { Keeps program.old program.new }
+{
+    todo!("leaves: simple_chunks");
+    Initial { program, listed, environment }.simple_chunks(wanted, it)
+}
