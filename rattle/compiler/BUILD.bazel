@@ -13,6 +13,13 @@ exports_files(
     visibility = ["//tests/wasm32_sessions:__pkg__"],
 )
 
+# For //goals/wasm32.
+filegroup(
+    name = "wasm_programs",
+    srcs = glob(["backend/wasm/tests/wasm/*/main.rt"]),
+    visibility = ["//goals/wasm32:__pkg__"],
+)
+
 rattle_logic(
     name = "front_logic",
     tags = ["manual"],

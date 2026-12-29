@@ -31,13 +31,19 @@ mod syntax;
 mod table;
 mod words;
 
+pub use bodies::functions::Choice;
 pub use checks::check_function;
 pub use library::{About, Export, Exported, Library, Parameter, Step};
+pub use loading::input_statics;
+pub use mini::data::Datum;
+pub use mini::frames::Plan;
+pub use mini::program::{Inside, Program};
+pub use mini::words::Command;
 pub use names::name_section;
 pub use program::Error;
 pub use resume::resumed;
 pub use sinking::sink_function;
-pub use syntax::{FloatTy, Ty, ValueTy};
+pub use syntax::{FloatTy, Function, Ty, ValueTy};
 
 use base::ItemId;
 use limits::CompilationConfig;

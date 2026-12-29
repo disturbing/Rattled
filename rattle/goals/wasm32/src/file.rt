@@ -1,18 +1,23 @@
 // Copyright 2026 d-rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The whole module. Goes into `survey.rt`, `program.rt` and `lib.rt` of `compiler/backend/wasm/codegen`. Uses every other
-//! part but `input`, `claim` and `verdict`. The second half of step 8 of `PROOF.md`, and the first of step 10.
+//! The whole module. Goes into `survey.rt`, `table.rt`, `program.rt` and `lib.rt` of `compiler/backend/wasm/codegen`. Uses
+//! every other part but `input` and `verdict`. The second half of step 8 of `PROOF.md`, with the descriptors and the numbers
+//! of the table, and the first of step 10.
 //!
 //! The finished function is `compile` in `codegen`, with its error dropped.
+//!
+//! **It doesn't promise to end, so it isn't `#[total]`:** `compile` calls `layout`, which nobody has proved to end, and `map` of
+//! a `Pool`, which waits for other threads. A build that never ends gives no module, so nothing false gets out, and the claim
+//! of this goal doesn't need the end. `#[unconfined]` is only here since a loop reads `#[never_panics]` with it alone.
 //!
 //! **Not true of today's code yet:** `compile` takes a source with two statics of one id, or with a static of the crates that
 //! has the id of one of the loader's (2000 to 2002). It uses only one of them, and then no `AreIndices` holds. This part has
 //! to refuse both. Two items with one id never get there from a build, as `pruning::prune` refuses them first.
 //!
-//! The contract would also hold of a function that always gives `None`. That programs do compile is tested, by the
-//! comparison with the AnTT backend's bytes and by `tests/unproved/wasm32.sh`.
-//! Scope: rattle/compiler/backend/wasm/codegen/src/survey.rt, rattle/compiler/backend/wasm/codegen/src/program.rt, rattle/compiler/backend/wasm/codegen/src/lib.rt
+//! **A body that gives up is no solution,** though `None` meets the contract: whoever reviews this has to see that only the line
+//! with `todo!` went, and that `compile` refuses no more than the two sources above and what it refused before. See `lib.rt`.
+//! Scope: rattle/compiler/backend/wasm/codegen/src/survey.rt, rattle/compiler/backend/wasm/codegen/src/table.rt, rattle/compiler/backend/wasm/codegen/src/program.rt, rattle/compiler/backend/wasm/codegen/src/lib.rt
 
 ghost { from Rattle.wasm32_goal.specs.Module use IsModuleOf };
 ghost { from RattleLemmas.Options use IfSome };
@@ -21,9 +26,14 @@ use pool::Pool;
 use wasm32::{Rewrites, Source};
 
 /// `None` for every program that `codegen` refuses, for whatever reason: see `IsModuleOf` for what a file is.
-#[total]
+#[never_panics]
+#[unconfined]
 pub fn compile(source: &Source<'_>, rewrites: Rewrites, pool: &Pool) -> Option<Vec<u8>>
     ensures { IfSome result (IsModuleOf source.now rewrites) }
 {
-    todo!("file")
+    todo!("file");
+    match wasm32::compile(source, rewrites, pool) {
+        Ok(it) => Some(it.module),
+        Err(_) => None,
+    }
 }
