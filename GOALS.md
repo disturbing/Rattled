@@ -18,7 +18,7 @@ Take the newest `toolchain-*` pre-release that has each system's archive, and ch
 
 Add `test_script_that_writes_specs`: a change of `share.sh` needs an acknowledgement. The guard may only get stricter. Look for other scripts whose output ends up in statements without being in Git, and list in the pull request what you found. The commit needs the `Contract-Change:` line that the guard prints, with the true reason.
 
-Paused: the guard judges every pull request, including the agents' own, so the owner decides whether agents may change it.
+Paused here: it is now the part `spec_scripts` of the goal crate `own_checks`. Don't do it from this list.
 
 ## G-003: Four tests of the build steps run in CI
 - status: done
@@ -44,7 +44,7 @@ Make both targets, which run those two scripts with the compiler of `//bazel:rat
 
 Put both into the job `docs-rules-hygiene`, so that a failure fails the job. They need no compiler. The guard's README says that CI doesn't run them, so correct that. A person merges a change of CI by hand, and the commit needs the guard's `Contract-Change:` line.
 
-Paused: this changes the CI that judges the agents' own work, and a person merges such a change by hand.
+Paused here: it becomes the part `in_ci` of the goal crate `own_checks`. Don't do it from this list.
 
 ## G-006: One command measures the time from an edit to a program
 - status: done
