@@ -12,8 +12,8 @@
 #
 # It starts when something lands, and every hour, since GitHub's timers often don't fire and a run may get lost. It does
 # nothing if this commit has passed already, or has failed twice: the same sources give the same result, so a third try
-# waits for a new commit, or for someone who starts it by hand. What a workflow lands with its own token starts nothing,
-# so the train starts it, with `everything` off.
+# waits for a new commit, or for someone who starts it by hand. The merge train's push starts
+# it, as any other does.
 # Without a compiler change everything takes minutes. With one, nothing is in the cache for the new compiler, and it takes
 # about three hours. Of the landings, one builds a compiler at a time and one tests, and if several wait, the newest does.
 #
@@ -434,7 +434,6 @@ jobs:
           set -euo pipefail
           python3 -I .github/scripts/affected.py --main "$RUNNER_TEMP/main.query" "$SINCE" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # train.py reads this step's name.
       - name: What landed, and the small suite
         run: |
           .github/scripts/run-light.sh "What landed" "$RUNNER_TEMP/main.query" "${RUNNER_TEMP}/d-rattle/${GITHUB_RUN_ID}/${GITHUB_JOB}/light" \
@@ -632,7 +631,7 @@ jobs:
         if: always()
         run: rm -rf "${RUNNER_TEMP}/d-rattle/${GITHUB_RUN_ID}/${GITHUB_JOB}"
 
-  # What the next run, the train and a release read: did every test and proof pass at this commit? A landing's run skips it.
+  # What the next run and a release read: did every test and proof pass at this commit? A landing's run skips it.
   good:
     name: full-good
     needs: [check, wasm]

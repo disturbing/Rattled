@@ -1,4 +1,4 @@
-# d-rattle CI for a pull request. Every test and proof runs only for a release (full.yml).
+# d-rattle CI for a pull request, and for a group of the merge train. Every test and proof runs only for a release (full.yml).
 #
 # Lightweight jobs (docs/rules/workflow hygiene, YAML parse, Windows
 # filenames) run on GitHub-hosted ubuntu-latest so public fork PRs and
@@ -8,6 +8,7 @@
 # ~100 GB disk (see rattle/README.md Testing and Building from source).
 # It runs only on self-hosted battleship-16core, and only for:
 #   - workflow_dispatch
+#   - a push to train/**, which only the merge train makes, of pull requests from this repository
 #   - same-repository PRs
 #     (github.event_name != 'pull_request' ||
 #      github.event.pull_request.head.repo.full_name == github.repository)
@@ -67,7 +68,8 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    # The merge train tests each group as `train/NUMBER`, and lands exactly that commit if `ci` passes.
+    branches: [main, 'train/**']
   pull_request:
     # `closed` only cancels the run that is under way (see concurrency).
     types: [opened, synchronize, reopened, closed]
@@ -212,6 +214,9 @@ jobs:
           if [ "$EVENT_NAME" = pull_request ]; then
             git fetch --no-tags --depth=1 origin "$BASE_REF"
             mapfile -t files < <(git diff --name-only --diff-filter=ACMRD "origin/${BASE_REF}...HEAD")
+          elif [ "$EVENT_NAME" = push ] && [[ $GITHUB_REF == refs/heads/train/* ]]; then
+            base=$(git merge-base origin/main HEAD)
+            mapfile -t files < <(git diff --name-only --diff-filter=ACMRD "$base" HEAD)
           elif [ "$EVENT_NAME" = push ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
             mapfile -t files < <(git diff --name-only --diff-filter=ACMRD "$BEFORE" "$GITHUB_SHA")
           else
@@ -237,9 +242,9 @@ jobs:
         id: wasm
         run: |
           set -euo pipefail
-          case "$GITHUB_EVENT_NAME" in
-            pull_request) base=HEAD^1 ;; # HEAD is GitHub's merge of the two.
-            workflow_dispatch) base=$(git merge-base origin/main HEAD) ;;
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            pull_request:*) base=HEAD^1 ;; # HEAD is GitHub's merge of the two.
+            workflow_dispatch:* | push:refs/heads/train/*) base=$(git merge-base origin/main HEAD) ;;
             *) base=HEAD ;;
           esac
           echo "wasm=$(python3 -I .github/scripts/affected.py --wasm "$base")" | tee -a "$GITHUB_OUTPUT"
@@ -512,7 +517,7 @@ jobs:
     needs: hygiene
     if: |
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
-      github.event_name != 'push' && needs.hygiene.outputs.skip_heavy != 'true'
+      (github.event_name != 'push' || github.ref != 'refs/heads/main') && needs.hygiene.outputs.skip_heavy != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -589,7 +594,7 @@ jobs:
   wasm-logic:
     name: wasm-logic
     needs: hygiene
-    if: github.event_name != 'push' && needs.hygiene.outputs.wasm == 'true'
+    if: (github.event_name != 'push' || github.ref != 'refs/heads/main') && needs.hygiene.outputs.wasm == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -630,7 +635,7 @@ jobs:
     needs: [hygiene, published-compiler]
     if: |
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
-      github.event_name != 'push' && needs.hygiene.outputs.skip_heavy != 'true'
+      (github.event_name != 'push' || github.ref != 'refs/heads/main') && needs.hygiene.outputs.skip_heavy != 'true'
     runs-on: battleship-16core
     # With nothing in the cache, all tests and proofs took 130 minutes.
     timeout-minutes: 300
@@ -742,13 +747,13 @@ jobs:
   # The tests of AnTT's elaborator, which take about 50 minutes, for a change of antt/. Forks get them too.
   elaborator:
     needs: hygiene
-    if: github.event_name != 'push' && needs.hygiene.outputs.antt == 'true'
+    if: (github.event_name != 'push' || github.ref != 'refs/heads/main') && needs.hygiene.outputs.antt == 'true'
     uses: ./.github/workflows/antt.yml
 
   result:
     name: ci
     needs: [contract-guard, hygiene, published-compiler, rattle-tests, wasm-logic, elaborator]
-    if: always() && github.event_name != 'push' && github.event.action != 'closed'
+    if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/main') && github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
