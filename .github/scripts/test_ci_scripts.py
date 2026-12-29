@@ -1216,7 +1216,7 @@ class Riding(unittest.TestCase):
         riders, _ = train.board([self.pull(1), self.pull(2, **touches, **ok), self.pull(3, acknowledges=True, **ok)], "o/r", 3, True, self.TRUSTED)
         self.assertEqual([it["asks"] for it in riders], [False, True, True])
 
-    def ready(self, events=(), told="other", messages=("a", "b"), files=(("a", None), ("b", "c")), started=("t1", "t3"), may="none", **pull):
+    def ready(self, events=(), told="other", messages=("a", "b"), files=(("a", None), ("b", "c")), started=("t1", "t3"), may="none", app="", **pull):
         """What `ready` makes of GitHub's answers for one pull request."""
         answers = {
             "/check-runs": [{"at": "2", "is": "failure"}, {"at": "1", "is": "success"}],
@@ -1237,7 +1237,7 @@ class Riding(unittest.TestCase):
                 return json.dumps({"permission": may, "role_name": "other"})
             return next(("\n".join(json.dumps(it) for it in listed) for part, listed in answers.items() if part in address), json.dumps(one))
 
-        return next(iter(train.ready("o/r", gh)))
+        return next(iter(train.ready("o/r", gh, app)))
 
     def test_what_ci_said_last_counts(self):
         found = self.ready()
@@ -1269,6 +1269,34 @@ class Riding(unittest.TestCase):
         # A maintainer's fork is a fork.
         for repo in [None, {"full_name": "me/r"}]:
             self.assertFalse(self.ready(may="admin", head=here | {"repo": repo})["may_write"])
+
+    def test_one_named_app_may_ride(self):
+        here = {"sha": "h", "ref": "a/b", "repo": {"full_name": "o/r"}}
+        bot, name = {"login": "helper[bot]", "type": "Bot"}, "helper[bot]"
+        found = self.ready(app=name, head=here, user=bot)
+        self.assertTrue(found["may_write"])
+        # Everything else holds for it as for a person.
+        found |= {"check": "success", "files": ["rattle/a.rt"]}
+        self.assertIsNone(train.why_not(found, "o/r", self.TRUSTED))
+        for other, reason in [({"draft": True}, "a draft"), ({"files": ["one.sh"]}, "has to put the label"), ({"acknowledges": True}, "has to put the label"),
+                              ({"files": [".github/workflows/ci.yml"]}, "changes a workflow"), ({"check": "failure"}, "its check"),
+                              ({"from": "helper/r"}, "comes from a fork")]:
+            self.assertIn(reason, train.why_not(found | other, "o/r", self.TRUSTED))
+
+    def test_no_other_app_and_no_person_rides_by_that_name(self):
+        here = {"sha": "h", "ref": "a/b", "repo": {"full_name": "o/r"}}
+        bot = {"login": "helper[bot]", "type": "Bot"}
+        for app, user in [("", bot), ("other[bot]", bot), ("helper", bot), ("Helper[bot]", bot), ("helper[bot]", bot | {"type": "User"}),
+                          ("helper[bot]", {"login": "helper", "type": "User"}), ("someone", {"login": "someone", "type": "User"}),
+                          ("helper", {"login": "helper", "type": "Bot"}), ("", {"login": "", "type": "Bot"}), ("helper[bot]", None)]:
+            self.assertFalse(self.ready(app=app, head=here, user=user)["may_write"], (app, user))
+        for repo in [None, {"full_name": "helper/r"}]:
+            self.assertFalse(self.ready(app="helper[bot]", head=here | {"repo": repo}, user=bot)["may_write"], repo)
+
+    def test_the_workflow_hands_on_which_app_may_ride(self):
+        steps = rules.load(HERE.parent / "workflows/train.yml")["jobs"]["board"]["steps"]
+        board = next(it for it in steps if "train.py board" in it.get("run", ""))
+        self.assertEqual(board["env"]["TRAIN_APP"], "${{ vars.TRAIN_APP }}")
 
     def test_who_acknowledges_a_contract_needs_a_person(self):
         self.assertTrue(self.ready(messages=["a", "b\n\nContract-Change: 0123456789abcdef because"])["acknowledges"])
