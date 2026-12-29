@@ -17,7 +17,7 @@ ghost { use Rattle.wasm_theory.specs.Mini.Data as D };
 ghost { use Rattle.wasm_theory.specs.Mini.Layouts as L };
 ghost { use Rattle.wasm_theory.specs.Mini.Objects as O };
 ghost { from RattleDenotation.Context use Context, concrete };
-ghost { from RattleLanguage.Types use GenericArgs, scalar, witness_of };
+ghost { from RattleLanguage.Types use GenericArgs, part_of, scalar, witness_of };
 ghost { from RattleLemmas.Options use IfSome };
 ghost { from std.Option use some };
 
@@ -128,8 +128,18 @@ impl<'a> Program<'a> {
         self.types.layout(ty).ok()
     }
 
-    pub fn part_of(&mut self, witness: Concrete, index: u32) -> Option<Concrete> {
-        if self.types.owns(witness) { self.types.part(witness, index).ok() } else { None }
+    pub fn part_of(&mut self, witness: Concrete, index: u32) -> Option<Concrete>
+        ensures value {
+            Learns self.old.types self.new.types λ m.
+              IfSome result λ it.
+                part_of m.program m.program.limits.max_type_depth (value_of m witness) index ≡ some (value_of m it)
+        }
+        ensures same { Unchanged self.old self.new }
+    {
+        if !self.types.owns(witness) {
+            return None;
+        }
+        self.types.part(witness, index).ok()
     }
 
     pub fn argument_of(&self, witness: Concrete, index: u32) -> Option<Concrete>

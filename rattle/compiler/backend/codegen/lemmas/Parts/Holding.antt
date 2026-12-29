@@ -143,11 +143,12 @@ thread_local_is_stored _ is_picked = elim (not_some is_picked) [ ]
 declares : (program : Declarations) (id : ℕ) (it : Declaration)
     → ((found : Mir.TypeDefinition) → as_type it ≡ some found → program.types id ≡ some found)
     → ((found : Mir.Impl) → as_impl it ≡ some found → program.impls id ≡ some found)
+    → ((found : Mir.ThreadLocal) → as_thread_local it ≡ some found → program.thread_locals id ≡ some found)
     → Declares program id it
-declares _ _ (Kinds.«Type» _) finds_type _ = finds_type _ refl
-declares _ _ (Kinds.Impl _) _ finds_impl = finds_impl _ refl
-declares _ _ (Kinds.Static _) _ _ = tt
-declares _ _ (Kinds.ThreadLocal _) _ _ = tt
+declares _ _ (Kinds.«Type» _) finds_type _ _ = finds_type _ refl
+declares _ _ (Kinds.Impl _) _ finds_impl _ = finds_impl _ refl
+declares _ _ (Kinds.Static _) _ _ _ = tt
+declares _ _ (Kinds.ThreadLocal _) _ _ finds_local = finds_local _ refl
 
 pub has_declared : (program : Program) (id : ℕ) (is_impl : Bool) (it : Declaration)
     → is_of_kind is_impl it ≡ true
@@ -186,8 +187,10 @@ mod _ (program : Program) (declarations : List (Named Declaration))
       declares program.declarations it.id it.item
         (λ _ is_picked.
           lists.types it.id ∙ finds_declared as_type declarations are_distinct it is_in is_picked)
+        (λ _ is_picked.
+          lists.impls it.id ∙ finds_declared as_impl declarations are_distinct it is_in is_picked)
         λ _ is_picked.
-          lists.impls it.id ∙ finds_declared as_impl declarations are_distinct it is_in is_picked
+          lists.thread_locals it.id ∙ finds_declared as_thread_local declarations are_distinct it is_in is_picked
 
 mod _ (program : Program) (declared : ℕ → Signature) (declarations : List (Named Declaration))
     (whole : List Definition) (lists : HasDeclarations program declarations)

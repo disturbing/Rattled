@@ -1,0 +1,82 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A reference in a static's initializer. Its target only needs a place once the module is assembled.
+
+ghost { from Rattle.layout.specs.Handles use Agrees, Meaning, value_of };
+ghost { from Rattle.layout.specs.Interpreting use IsMeaningOf };
+ghost { from Rattle.mir.specs.Constants use constant_of };
+ghost { from Rattle.wasm32.specs.Held use item_of };
+ghost { from Rattle.wasm32.specs.StaticData use InContext, Lays };
+ghost { use Rattle.wasm_theory.specs.Mini.Data as D };
+ghost { use Rattle.wasm_theory.specs.Mini.Item as I };
+ghost { from RattleLanguage.Options use traverse };
+ghost { use RattleLanguage.Types as T };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from std.List use map };
+ghost { from std.Option use some };
+
+use crate::mini::data::{Chunk, Chunks};
+use crate::mini::program::Program;
+use crate::mini::words::{Callee, Item};
+use base::ItemId;
+use layout::{Concrete, Environment};
+use mir::{Constant, List, TermIndex, Ty};
+use std::collections::HashSet;
+
+fn points(program: &Program<'_>, ty: Concrete, item: Item, addend: u64) -> Option<Chunks>
+    ensures {
+        (m : Meaning) → IsMeaningOf m program.now.types → (places : I.Places)
+        → Lays m places result (D.points places (value_of m ty) (item_of m item) addend)
+    }
+{
+    match program.scalar(ty)? {
+        Ty::RawPointer | Ty::NonNull if addend < 1 << 31 => Some(vec![Chunk::Pointer(item, addend)]),
+        _ => None,
+    }
+}
+
+fn lookup_all(environment: &Environment, indices: &List<'_, TermIndex>) -> Option<Vec<Concrete>>
+    ensures {
+        (m : Meaning) (values : T.Environment) → Agrees m environment.now values
+        → IfSome result λ it. traverse (T.lookup values) indices.now ≡ some (map (value_of m) it)
+    }
+{
+    let mut values = Vec::new();
+    for index in indices.clone() {
+        values.push(environment.lookup(index).ok()?);
+    }
+    Some(values)
+}
+
+pub fn reference(
+    program: &Program<'_>,
+    listed: &HashSet<ItemId>,
+    environment: &Environment,
+    wanted: Concrete,
+    it: &Constant<'_>,
+) -> Option<Chunks>
+    ensures {
+        (m : Meaning) → IsMeaningOf m program.now.types →
+          InContext m environment.now listed.now λ context test places.
+            Lays m places result (D.chunks_of test places context (value_of m wanted) (constant_of it.now))
+    }
+{
+    match it {
+        Constant::Function(id, indices) => {
+            let generic_args = lookup_all(environment, indices)?;
+            points(program, wanted, Item::Descriptor(Callee { id: *id, generic_args }), 8)
+        }
+        Constant::Table(index) => {
+            let witness = environment.lookup(*index).ok()?;
+            points(program, wanted, Item::Table(witness), 0)
+        }
+        Constant::Static(id, offset) => {
+            if !listed.contains(id) {
+                return None;
+            }
+            points(program, wanted, Item::Static(*id), *offset)
+        }
+        Constant::Scalar(..) | Constant::Aggregate(..) | Constant::Repeat(..) => None,
+    }
+}

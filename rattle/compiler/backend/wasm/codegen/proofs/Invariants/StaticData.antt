@@ -1,0 +1,43 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod StaticData ⦃this_target : ThisTarget⦄ where
+from Rattle.layout.specs.Handles use Meaning, value_of
+from Rattle.layout.specs.Interpreting use Learns
+from Rattle.mir.specs.Constants use add_constants, constant_of, constants_of as unpack
+from Rattle.wasm32.crate.given use loading-read_only_array-given, mini-data-chunks_of-given, mini-data-repeatable-given
+from Rattle.wasm32.specs.Data use Unchanged, chunk_of
+from Rattle.wasm32.specs.Nesting use Expected, Nested, Outcome
+from Rattle.wasm32.specs.Reversed use reversed
+from Rattle.wasm32.specs.StaticData use InContext
+use Rattle.wasm_theory.specs.Mini.Data as D
+use Rattle.wasm_theory.specs.Mini.Item as I
+from Rattle.wasm_theory.specs.MiniProof.Data.Chunks use AllPlaced
+from RattleLinuxInputs.Inputs use constants_of
+from std.List use map
+from std.Path use ◌≡◌
+
+abbrev pub loading-read_only_array {𝓁} : loading-read_only_array-given {𝓁, 0}
+loading-read_only_array = record {
+  loop-it = λ at.
+    add_constants (unpack at.initial) (constants_of (map constant_of at.it-iterator))
+    ≡ constants_of (map constant_of at.args.items.now);
+}
+
+abbrev pub mini-data-chunks_of {𝓁} : mini-data-chunks_of-given {𝓁, 0}
+mini-data-chunks_of = record {
+  loop-laid = λ at. Unchanged at.args.program.old at.program.old
+    × Learns at.args.program.old.types at.program.old.types λ m.
+      InContext m at.environment.now at.listed.now λ c test p.
+        (between : Expected) × Outcome m c test p between at.laid
+        × Nested m c test p (reversed at.around) between
+            (D.chunks_of test p c (value_of m at.wanted) (constant_of at.it.now));
+}
+
+abbrev pub mini-data-repeatable {𝓁} : mini-data-repeatable-given {𝓁, 0}
+mini-data-repeatable = record {
+  loop-chunk = λ at. (m : Meaning) (places : I.Places)
+      → AllPlaced places (map (chunk_of m) at.chunk-iterator)
+      → AllPlaced places (map (chunk_of m) at.args.chunks.now);
+}

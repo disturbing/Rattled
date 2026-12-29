@@ -1,0 +1,18 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod References ⦃this_target : ThisTarget⦄ where
+from Rattle.layout.specs.Handles use Agrees, Meaning, value_of
+from Rattle.layout.specs.Internal.Traversing use Traverses
+from Rattle.wasm32.crate.given use mini-data-references-lookup_all-given
+from RattleLanguage.Types use Environment, lookup
+from std.List use map
+
+abbrev pub mini-data-references-lookup_all {𝓁} : mini-data-references-lookup_all-given {𝓁, 0}
+mini-data-references-lookup_all = record {
+  loop-index = λ now.
+      (m : Meaning) (values : Environment)
+      → Agrees m now.environment.now values
+      → Traverses (lookup values) now.indices.now (map (value_of m) now.values) now.index-iterator;
+}

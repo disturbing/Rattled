@@ -1,0 +1,42 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use max, suc, ℕ, ◌-◌
+from Rattle.layout.specs.Handles use Agrees, Meaning, value_of
+from Rattle.layout.types use concrete-Concrete as Handle, error-Error as Error
+from Rattle.mir.specs.Items use impl_of
+from Rattle.mir.specs.Meaning use term_of
+from Rattle.mir.specs.Types.Items.ItemImpl use Impl
+from Rattle.mir.specs.Types.TyTerm use Term
+from Rattle.wasm32.specs.Data use chunk_of
+pub from Rattle.wasm32.specs.ObjectLayout use InstanceShape
+from Rattle.wasm32.types use mini-data-Chunk as Chunk
+from RattleDenotation.Context use Context
+from RattleGenerated.Prelude use Result
+from RattleLanguage.Types use Concrete
+from native.List use length
+from std.List use List, map, ◌++◌
+from std.Option use some
+from std.Path use ◌≡◌
+use Rattle.wasm_theory.specs.Mini.Chunks as C
+use Rattle.wasm_theory.specs.Mini.Data as D
+use RattleDenotation.Expressions as E
+
+abbrev pub IsClosed : Meaning → List Term → List (Result Handle Error) → Type 0
+IsClosed m terms values =
+    (context : Context) × (D.closed_context m.program (map term_of terms) ≡ some context)
+    × (context.declarations ≡ m.program) × Agrees m values context.environment
+
+abbrev pub HasImpl : Meaning → Handle → Impl → Type 0
+HasImpl m it found = E.impl_of m.program (value_of m it) ≡ some (impl_of found)
+
+abbrev pub row_count : Impl → ℕ
+row_count it = suc (max (length it.methods) (length it.parts))
+
+-- Whatever the remaining rows are, they complete the table.
+abbrev pub Through : Meaning → Handle → Impl → ℕ → List Chunk → Type 0
+Through m it found index chunks =
+    let rows = D.rows m.program (value_of m it) (impl_of found) in
+    HasImpl m it found → (rest : List C.Chunk)
+      → rows (row_count found - index) index ≡ some rest
+      → rows (row_count found) 0 ≡ some (map (chunk_of m) chunks ++ rest)

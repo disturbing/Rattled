@@ -1,0 +1,47 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ
+from Rattle.layout.specs.Errors use to_maybe
+from Rattle.layout.specs.Shape use bytes_of, tags_in
+from Rattle.layout.specs.Types.Shape use Shape
+from Rattle.wasm32.specs.StaticData use PiecesPlaced, field_chunks
+use Rattle.wasm_theory.specs.Mini.Chunks as C
+use Rattle.wasm_theory.specs.Mini.Data as D
+use Rattle.wasm_theory.specs.Mini.Item as I
+use Rattle.wasm_theory.specs.Mini.Layouts as L
+from RattleDenotation.Context use Context
+from RattleLanguage.Layout.Rules use Arrangement
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use Constants
+from RattleLanguage.Types use Concrete, Declarations, variants_of
+from native.List use drop, get_elem?, length
+from std.Bool use Bool
+from std.List use List, ◌++◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub TagPieces : Shape → ℕ → List C.Piece → Type 0
+TagPieces shape variant pieces =
+    (a : Arrangement) → a.tag ≡ bytes_of shape.tag → a.tags ≡ tags_in shape.parts
+    → a.untagged ≡ to_maybe shape.untagged → D.tag_pieces a variant ≡ some pieces
+
+-- The same row is consulted before and after visiting a field, even when
+-- the recursive call has extended the table of known types.
+pub record Row (d : Declarations) (wanted : Concrete) (variant count : ℕ) : Type 0 where
+  pub arrangement : Arrangement
+  pub found : L.arrangement d wanted ≡ some arrangement
+  pub offsets : List ℕ
+  pub positions : get_elem? arrangement.offsets variant ≡ some offsets
+  pub types : List Concrete
+  pub kinds : bind (variants_of d wanted) (λ all. get_elem? all variant) ≡ some types
+  pub numbers : length offsets ≡ count
+  pub fields : length types ≡ count
+
+pub record Prefix (context : Context) (test : ℕ → Bool) (places : I.Places)
+    (wanted : Concrete) (variant size count index : ℕ) (all rest : Constants) (pieces : List C.Piece)
+    : Type 0 where
+  pub row : Row context.declarations wanted variant count
+  pub finish : PiecesPlaced places pieces → (later : List C.Piece)
+      → D.fields_of test places context (drop index row.offsets) (drop index row.types) rest ≡ some later
+      → field_chunks context test places wanted variant all ≡ C.lay 0 size (C.sorted (pieces ++ later))

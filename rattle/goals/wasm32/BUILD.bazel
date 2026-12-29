@@ -11,12 +11,7 @@ rattle_library(
     logic = "//compiler:cli_logic",
     unproved = [
         "bodies",
-        "chunks",
-        "data",
         "file",
-        "leaves",
-        "loading",
-        "tables",
         "verdict",
     ],
     deps = [

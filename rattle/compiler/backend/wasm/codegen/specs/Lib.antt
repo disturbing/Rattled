@@ -3,7 +3,10 @@
 
 pub mod Allows
 pub mod Checking
+pub mod ChunkData
+pub mod Data
 pub mod Emitted
+pub mod Fields
 pub mod Holes
 pub mod Closing
 pub mod Encoded
@@ -14,6 +17,7 @@ pub from Held use fields as mini-words-Word-fields
 pub mod Joining
 pub mod Looking
 pub mod Meant
+pub mod Nesting
 pub mod Noted
 pub mod Placed
 pub mod Pushed
@@ -21,8 +25,12 @@ pub mod Resuming
 pub mod Reversed
 pub mod Runs
 pub mod Same
+pub mod ScalarData
 pub mod Selecting
+pub mod Shapes
 pub mod Sinking
+pub mod StaticData
+pub mod TableData
 pub mod Walk
 pub mod Waiting
 pub mod Whole

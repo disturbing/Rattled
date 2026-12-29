@@ -22,6 +22,12 @@ pub mod Lanes
 pub from Rattle.wasm32.crate.invariants.Lanes use mini-scalars-impl-Inside-c-a-vector
 pub mod ObjectLayout
 pub from Rattle.wasm32.crate.invariants.ObjectLayout use mini-objects-runs, mini-objects-all
+pub mod ChunkData
+pub from Rattle.wasm32.crate.invariants.ChunkData use
+    mini-data-chunks-exact_total, mini-data-chunks-same_zeros, mini-data-chunks-repeated,
+    mini-data-chunks-insert_piece, mini-data-chunks-sorted, mini-data-chunks-lay, mini-data-chunks-digits
+pub mod References
+pub from Rattle.wasm32.crate.invariants.References use mini-data-references-lookup_all
 pub mod Resuming
 pub from Rattle.wasm32.crate.invariants.Resuming use
     resume-entries, resume-push_all, resume-seek, resume-what_is_left
@@ -29,6 +35,10 @@ pub mod Sinking
 pub from Rattle.wasm32.crate.invariants.Sinking use
     sinking-built_in, sinking-impl-Dead-arguments_ok, sinking-impl-Dead-operands_ok, sinking-impl-Dead-place_ok,
     sinking-leaves_alone, sinking-sink_body, sinking-sink_function, sinking-sink_to_nested, sinking-window_at
+pub mod StaticData
+pub from Rattle.wasm32.crate.invariants.StaticData use loading-read_only_array, mini-data-chunks_of, mini-data-repeatable
+pub mod TableData
+pub from Rattle.wasm32.crate.invariants.TableData use mini-data-tables-impl-Program-a-rows
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.layout.specs.Handles use Meaning
 from Rattle.mir.specs.Bodies use append, body_of
