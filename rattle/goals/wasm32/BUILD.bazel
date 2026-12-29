@@ -8,7 +8,7 @@ load("//tests:defs.bzl", "theorem_test")
 rattle_library(
     name = "wasm32_goal",
     const_eval = True,
-    logic = "//compiler:wasm_logic",
+    logic = "//compiler:cli_logic",
     unproved = [
         "bodies",
         "building",
@@ -17,7 +17,6 @@ rattle_library(
         "commands",
         "data",
         "file",
-        "input",
         "leaves",
         "loading",
         "operands",
@@ -31,8 +30,10 @@ rattle_library(
     ],
     deps = [
         "//compiler/backend/abi/layout",
+        "//compiler/backend/build:backend",
         "//compiler/backend/codegen",
         "//compiler/backend/wasm/codegen:wasm32",
+        "//compiler/backend/wasm/input:wasm32_input",
         "//compiler/backend/wasm/theory:wasm_theory",
         "//compiler/base",
         "//compiler/mir",
