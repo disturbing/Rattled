@@ -26,3 +26,7 @@ pub mod Sinking
 pub mod Walk
 pub mod Waiting
 pub mod Whole
+pub mod Commands
+pub mod Reading
+pub mod Lanes
+pub mod ObjectLayout

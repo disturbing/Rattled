@@ -1,0 +1,101 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod CheckedCommands {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use popped, usual
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.crate.proofs.Walking use every_push, every_pop
+from Rattle.wasm32.specs.Held use Word, parts_of
+from Rattle.wasm32.specs.Noted use CommandNoted, Every, IsNoted, WordNoted
+from Rattle.wasm32.specs.Walk use SpreadsFit
+from Rattle.wasm32.types use mini-program-Places as Places, mini-words-Command as Command, mini-words-Item as Item
+from RattleOwnership.References use RefValue
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+every_split : {A : Type 0} (P : A → Type 0) (xs ys : List A)
+    → Every P (xs ++ ys) → Every P xs × Every P ys
+every_split P [] ys checked = (tt, checked)
+every_split P (_ ∷ xs) ys (first, rest) =
+    let (left, right) = every_split P xs ys rest in ((first, left), right)
+
+mod _ (places : Places) where
+  abbrev checked_word : RefValue Word → Type 0
+  checked_word it = WordNoted places it.now
+
+  abbrev checked_command : RefValue (Command Word) → Type 0
+  checked_command it = CommandNoted places it.now × SpreadsFit it.now
+
+  -- A word can mention an item directly only at an address leaf.
+  parts_checked : (word : Word)
+      → ((item : Item) → word ≡ Word.address_of item → IsNoted places item)
+      → Every checked_word (parts_of word) → WordNoted places word
+  parts_checked (Word.address_of item) leaf _ = leaf item refl
+  parts_checked (Word.load _ _) _ (a, _) = a
+  parts_checked (Word.unary _ _) _ (a, _) = a
+  parts_checked (Word.binary _ _ _) _ (b, (a, _)) = (a, b)
+  parts_checked (Word.choose _ _ _) _ (c, (b, (a, _))) = (a, (b, c))
+  parts_checked (Word.compare_bytes _ _ _) _ (c, (b, (a, _))) = (a, (b, c))
+  parts_checked (Word.long_quotient _ _ _ _ _) _ (d, (c, (b, (a, _)))) = (a, (b, (c, d)))
+  parts_checked (Word.long_remainder _ _ _ _ _) _ (d, (c, (b, (a, _)))) = (a, (b, (c, d)))
+  parts_checked _ _ _ = tt
+
+  children : (rest : List (RefValue (Command Word))) (a b : Command Word)
+      → Every checked_command ((rest ++ [ record { now = a } ]) ++ [ record { now = b } ])
+      → Every checked_command rest
+        × checked_command (record { now = a }) × checked_command (record { now = b })
+  children rest a b checked =
+      let (once, right) = every_pop checked_command (rest ++ [ record { now = a } ]) (record { now = b }) checked in
+      let (before, left) = every_pop checked_command rest (record { now = a }) once in
+      (before, left, right)
+
+pub mini-simple-impl-Places-check_word-loop-waiting-init :
+    goal.mini-simple-impl-Places-check_word-loop-waiting-init-goal
+mini-simple-impl-Places-check_word-loop-waiting-init known checked =
+    let P = checked_word known.args.self.now in
+    (every_pop P known.args.waiting.old known.args.word
+      (subst (Every P) known.push.ensures.value checked)).1
+
+pub mini-simple-impl-Places-check_word-loop-waiting-preserved :
+    goal.mini-simple-impl-Places-check_word-loop-waiting-preserved-goal
+mini-simple-impl-Places-check_word-loop-waiting-preserved known checked =
+    let places = known.args.self.now in
+    let next = known.in-Some.field-0 in
+    let rest = known.borrow-pop.new in
+    let P = checked_word places in
+    let stack = popped known.loop-waiting.waiting (sym known.in-Some.is ∙ known.pop.ensures.last)
+        known.pop.ensures.rest in
+    let (before, parts) = every_split P rest (parts_of next.now)
+        (subst (Every P) known.push_parts.ensures.value checked) in
+    let leaf : (item : Item) → next.now ≡ Word.address_of item → IsNoted places item =
+        λ item is. elim known.after-match-next.branch [
+          | inl way ↦ grind usual
+          | inr way ↦ absurd (grind only (is, way.in_default.is))
+        ] in
+    let whole = parts_checked places next.now leaf parts in
+    known.loop-waiting.invariant (subst (Every P) (sym stack) (every_push P rest next before whole))
+
+pub mini-simple-impl-Places-check_command-loop-waiting-preserved :
+    goal.mini-simple-impl-Places-check_command-loop-waiting-preserved-goal
+mini-simple-impl-Places-check_command-loop-waiting-preserved known checked =
+    let places = known.args.self.now in
+    let next = known.in-Some.field-0 in
+    let rest = known.borrow-pop.new in
+    let P = checked_command places in
+    let stack = popped known.loop-waiting.waiting (sym known.in-Some.is ∙ known.pop.ensures.last)
+        known.pop.ensures.rest in
+    let step : Every P rest × P next = elim known.after-match-next.branch [
+      | inl way ↦ grind usual
+      | inr (inl way) ↦
+          let both = children places rest way.in-Then.field-0 way.in-Then.field-1 (grind usual) in
+          grind (usual, both)
+      | inr (inr (inl way)) ↦
+          let both = children places rest way.in-Branch.field-1 way.in-Branch.field-2 (grind usual) in
+          grind (usual, both)
+      | inr (inr (inr (inl way))) ↦ grind usual
+      | inr (inr (inr (inr (inl way)))) ↦ grind usual
+      | inr (inr (inr (inr (inr way)))) ↦ grind usual
+    ] in
+    known.loop-waiting.invariant (subst (Every P) (sym stack) (every_push P rest next step.0 step.1))

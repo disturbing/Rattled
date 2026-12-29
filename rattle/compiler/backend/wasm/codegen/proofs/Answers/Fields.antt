@@ -1,0 +1,55 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Fields {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.crate.proofs.Answers.ObjectLayout {𝓁} use last_command
+from Rattle.wasm32.specs.Commands use both_steps, chain, learn
+from Rattle.wasm32.specs.Held use command_of
+use Rattle.wasm_theory.specs.Mini.Objects as O
+use Rattle.wasm_theory.specs.Mini.Words as M
+from std.List use map, map-append
+
+pub mini-simple-impl-Inside-c-a-fill_array-returns-then-total-eq0 :
+    goal.mini-simple-impl-Inside-c-a-fill_array-returns-then-total-eq0-goal
+unfolding O.fill_array
+mini-simple-impl-Inside-c-a-fill_array-returns-then-total-eq0 known =
+    rw known.end-self (learn known.size-total.ensures.value (λ m is size c places decl env.
+      grind (usual, known.try_view-ty.ensures.value m is)), grind)
+
+pub mini-simple-impl-Inside-c-a-fill_array-returns : goal.mini-simple-impl-Inside-c-a-fill_array-returns-goal
+unfolding O.fill_array
+mini-simple-impl-Inside-c-a-fill_array-returns known =
+    let size = known.size-total.ensures.value in
+    let write = known.write-first.ensures.value.0 in
+    let bytes = known.size-bytes.ensures.value in
+    rw known.end-self (chain (both_steps size write) bytes
+      (λ m is p q c places decl env.
+        let was = (write.at m (bytes.at m is).0).0 in
+        grind (usual, p.1 c places decl env, known.try_view-ty.ensures.value m was)), grind)
+
+pub mini-simple-impl-Inside-c-a-build-loop-part-preserved :
+    goal.mini-simple-impl-Inside-c-a-build-loop-part-preserved-goal
+unfolding O.write_fields
+mini-simple-impl-Inside-c-a-build-loop-part-preserved known =
+    let inv = known.loop-part.invariant.1 in
+    let step = known.write_part.ensures.value in
+    (grind (usual), (chain inv.0 step.0 (λ m is p q c places decl env rest written.
+        let fields = p c places decl env in
+        let first = command_of m known.in_ok-write_part.field-0 in
+        let previous = map (command_of m) known.loop-part.commands in
+        let next = q c places decl (grind) in
+        let add = fields (M.then first rest) (grind (usual, next)) in
+        grind (usual, add, map-append (command_of m), last_command previous first rest)), grind))
+
+pub mini-simple-impl-Inside-c-a-build-returns : goal.mini-simple-impl-Inside-c-a-build-returns-goal
+unfolding O.build O.write_fields
+mini-simple-impl-Inside-c-a-build-returns known =
+    let sized = known.size.ensures.value in
+    let written = known.loop-part.invariant.1.0 in
+    let tag = known.set_tag-tag.ensures.value in
+    rw known.end-self (chain (both_steps sized written) tag (λ m is p q c places decl env.
+        let all = p.1 c places decl env M.skip (grind (usual)) in
+        grind (usual, all, known.all.ensures.value m)), grind)

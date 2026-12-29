@@ -1,0 +1,190 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Lanes {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.alloc.specs.Lemmas.Collecting use with_iterators
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+from Rattle.mir.specs.Meaning use operand_of, vector_op_of
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.specs.Commands use chain, learn, plan_of, stay, writer_of
+from Rattle.wasm32.specs.Held use number_of, word_of
+from Rattle.wasm32.specs.Lanes use compute_lane
+use Rattle.wasm_theory.specs.Mini.Objects as O
+use Rattle.wasm_theory.specs.Mini.Statements.Scalars as S
+use Rattle.wasm_theory.specs.Mini.Statements.Vectors as V
+from RattleLanguage.Proofs.Usable.Lists use split_option
+from std.List use List, [], map, map-append, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, some
+from std.Path use ◌≡◌
+
+pub mini-scalars-impl-Inside-c-a-lane_of-returns-in-Scalar : goal.mini-scalars-impl-Inside-c-a-lane_of-returns-in-Scalar-goal
+unfolding V.lane_of
+mini-scalars-impl-Inside-c-a-lane_of-returns-in-Scalar known =
+    let step = known.field.ensures.value in
+    rw known.end-self (learn step (λ m is p c places decl env.
+      let was = (step.at m is).0 in
+      grind (usual, known.local-it.ensures.value m was c places decl env,
+        known.try_view.ensures.value m was, known.try_view-in-Simd.ensures.value m was)), grind)
+
+pub mini-scalars-impl-Inside-c-a-lane_of-returns : goal.mini-scalars-impl-Inside-c-a-lane_of-returns-goal
+unfolding V.lane_of
+mini-scalars-impl-Inside-c-a-lane_of-returns known =
+    rw known.end-self (stay (λ m is c places decl env.
+      let loc = known.local-it.ensures.value m is c places decl env in
+      let view = known.try_view.ensures.value m is in
+      elim known.after-try-try_view.branch [
+        | inl way ↦ grind (usual, way.try_view-in-Simd.ensures.value m is)
+        | inr way ↦ grind (usual)
+      ]), grind)
+
+pub mini-scalars-impl-Inside-c-a-reader_type-returns : goal.mini-scalars-impl-Inside-c-a-reader_type-returns-goal
+unfolding V.lane_type
+mini-scalars-impl-Inside-c-a-reader_type-returns known = elim known.after-match.branch [
+  | inl way ↦ (learn way.lane_of.ensures.value.0
+      (λ m is p c places decl env. grind (usual, p c places decl env)), way.lane_of.ensures.value.1)
+  | inr way ↦ rw way.end-self (stay (λ m is c places decl env.
+      grind (usual, way.type_of.ensures.value m is c places decl env)), grind)
+]
+
+pub mini-scalars-impl-Inside-c-a-reader_number-returns : goal.mini-scalars-impl-Inside-c-a-reader_number-returns-goal
+unfolding V.lane_number
+mini-scalars-impl-Inside-c-a-reader_number-returns known =
+    rw known.end-self (elim known.after-match.branch [
+      | inl way ↦ rw way.self-is (learn way.lane_of-it.ensures.value.0
+          (λ m is p c places decl env. grind (usual, p c places decl env, way.get.ensures.value m is)),
+          way.lane_of-it.ensures.value.1)
+      | inr way ↦ rw way.self-is (stay (λ m is c places decl env.
+          grind (usual, way.read.ensures.value m is c places decl env)), grind)
+    ])
+
+pub mini-scalars-impl-Inside-c-a-top_bit-returns : goal.mini-scalars-impl-Inside-c-a-top_bit-returns-goal
+unfolding V.top_bit
+mini-scalars-impl-Inside-c-a-top_bit-returns known =
+    let first = known.reader_type-own.ensures.value.0 in
+    let second = known.reader_number-it.ensures.value.0 in
+    (chain first second (λ m is p q c places decl env.
+      grind (usual, p c places decl env, q c places decl (grind),
+             known.as_int-ty.ensures.value m (second.at m is).0, known.own_bits.ensures.value m)), grind)
+
+-- Scalar expressions use the same operand code in a lane and in the whole function.
+pub mini-scalars-impl-Inside-c-a-computed-returns-else-try_view : goal.mini-scalars-impl-Inside-c-a-computed-returns-else-try_view-goal
+unfolding S.computed
+mini-scalars-impl-Inside-c-a-computed-returns-else-try_view known =
+    let first = known.reader_type-ty.ensures.value.0 in
+    let second = known.reader_number-it.ensures.value.0 in
+    rw known.end-self (chain first second (λ m is p q c places decl env.
+      grind (usual, p c places decl env, q c places decl (grind), known.try_view.ensures.value m is)), grind)
+
+pub mini-scalars-impl-Inside-c-a-computed-returns-in-Unary : goal.mini-scalars-impl-Inside-c-a-computed-returns-in-Unary-goal
+unfolding S.computed
+mini-scalars-impl-Inside-c-a-computed-returns-in-Unary known =
+    let step = known.reader_number-x.ensures.value in
+    rw known.end-self (learn step.0 (λ m is p c places decl env.
+      let was = (step.0.at m is).0 in
+      grind (usual, p c places decl env, known.concrete-own.ensures.value m was c places decl env,
+             known.scalar.ensures.value m is, known.apply_unary.ensures.value m)), step.1)
+
+pub mini-scalars-impl-Inside-c-a-computed-returns-in-Binary : goal.mini-scalars-impl-Inside-c-a-computed-returns-in-Binary-goal
+unfolding S.computed
+mini-scalars-impl-Inside-c-a-computed-returns-in-Binary known =
+    let first = known.reader_number-x-in-Binary.ensures.value.0 in
+    let second = known.reader_number-y.ensures.value.0 in
+    rw known.end-self (chain first second (λ m is p q c places decl env.
+      let was = (first.at m (second.at m is).0).0 in
+      grind (usual, p c places decl env, q c places decl (grind),
+             known.concrete-own-in-Binary.ensures.value m was c places decl env,
+             known.scalar-in-Binary.ensures.value m is, known.apply_binary.ensures.value m)), grind)
+
+pub mini-scalars-impl-Inside-c-a-computed-returns-in-Cast : goal.mini-scalars-impl-Inside-c-a-computed-returns-in-Cast-goal
+unfolding S.computed
+mini-scalars-impl-Inside-c-a-computed-returns-in-Cast known =
+    let step = known.resized.ensures.value in
+    (learn step.0 (λ m is p c places decl env. grind (usual, p c places decl env)), step.1)
+
+pub mini-scalars-impl-Inside-c-a-computed-returns-in-SaturatingCast : goal.mini-scalars-impl-Inside-c-a-computed-returns-in-SaturatingCast-goal
+unfolding S.computed
+mini-scalars-impl-Inside-c-a-computed-returns-in-SaturatingCast known =
+    let step = known.reader_number-x-in-SaturatingCast.ensures.value in
+    (learn step.0 (λ m is p c places decl env.
+      let was = (step.0.at m is).0 in
+      grind (usual, p c places decl env, known.concrete-old.ensures.value m was c places decl env,
+        known.concrete-new.ensures.value m was c places decl env, known.as_int.ensures.value m was,
+        known.as_int-in-SaturatingCast.ensures.value m was, known.saturating_cast.ensures.value m)), step.1)
+
+pub mini-scalars-impl-Inside-c-a-computed-returns-in-BitCast : goal.mini-scalars-impl-Inside-c-a-computed-returns-in-BitCast-goal
+unfolding S.computed
+mini-scalars-impl-Inside-c-a-computed-returns-in-BitCast known =
+    let step = known.reader_number.ensures.value in
+    (learn step.0 (λ m is p c places decl env. grind (usual, p c places decl env)), step.1)
+
+pub mini-scalars-impl-Inside-c-a-computed-returns-in-Intrinsic : goal.mini-scalars-impl-Inside-c-a-computed-returns-in-Intrinsic-goal
+unfolding S.computed
+mini-scalars-impl-Inside-c-a-computed-returns-in-Intrinsic known =
+    let step = known.computed_intrinsic.ensures.value in
+    (learn step.0 (λ m is p c places decl env. grind (usual, with_iterators, p c places decl env)), step.1)
+
+pub mini-scalars-impl-Inside-c-a-vector-returns-in-FromArray : goal.mini-scalars-impl-Inside-c-a-vector-returns-in-FromArray-goal
+unfolding V.vector
+mini-scalars-impl-Inside-c-a-vector-returns-in-FromArray known =
+    let step = known.convert.ensures.value in
+    (learn step.0 (λ m is p c places decl env. grind (usual, p c places decl env)), step.1)
+
+-- The loop appends one more lane. The reference compiler takes the first lane and recurses.
+each_next : {A : Type 0} (count : ℕ) (f : ℕ → Option A) (xs : List A) (x : A)
+    → V.each_of count f ≡ some xs
+    → f count ≡ some x
+    → V.each_of (suc count) f ≡ some (xs ++ [ x ])
+each_next zero f xs x before last = grind
+each_next (suc n) f xs x before last = elim (split_option (V.each_of n λ i. f (suc i))) [
+  | inl missing ↦ absurd (grind only (before, missing))
+  | inr (ys, eq) ↦ grind (each_next n (λ i. f (suc i)) ys x eq last)
+]
+
+pub mini-scalars-impl-Inside-c-a-vector-numbers-preserved : goal.mini-scalars-impl-Inside-c-a-vector-numbers-preserved-goal
+mini-scalars-impl-Inside-c-a-vector-numbers-preserved known =
+    (chain known.numbers.invariant.0 known.lane_number.ensures.value.0
+      (λ m is p q c places decl env.
+        let plan = plan_of m known.args.self.old.plan.now in
+        let f = compute_lane c plan places known.args.target (vector_op_of known.args.op.now) in
+        let x = number_of m known.in_ok-lane_number.field-0 in
+        let (xs, before, writers) = p c places decl env in
+        let last : f known.numbers.lane ≡ some x = grind (usual, q c places decl (grind)) in
+        (xs ++ [ x ],
+         grind (usual, each_next known.numbers.lane f xs x before last),
+         grind (usual, map-append (writer_of m c plan places),
+                map-append {B = O.Writer c.declarations} (λ n to. O.set to n)))), grind)
+
+pub mini-scalars-impl-Inside-c-a-vector-flags-preserved : goal.mini-scalars-impl-Inside-c-a-vector-flags-preserved-goal
+mini-scalars-impl-Inside-c-a-vector-flags-preserved known =
+    (chain known.flags.invariant.0 known.top_bit.ensures.value.0
+      (λ m is p q c places decl env.
+        let plan = plan_of m known.args.self.old.plan.now in
+        let f : ℕ → Option _ = λ i. V.top_bit c plan places known.args.target i (operand_of known.in-ToBitmask.field-0) in
+        let x = word_of m known.in_ok-top_bit.field-0 in
+        let last : f known.flags.lane ≡ some x = grind (usual, q c places decl (grind)) in
+        grind (usual, map-append (word_of m),
+          each_next known.flags.lane f (map (word_of m) known.flags.flags) x (p c places decl env) last)), grind)
+
+pub mini-scalars-impl-Inside-c-a-vector-returns-in-TopBits : goal.mini-scalars-impl-Inside-c-a-vector-returns-in-TopBits-goal
+unfolding V.vector V.make
+mini-scalars-impl-Inside-c-a-vector-returns-in-TopBits known =
+    let start = known.numbers.invariant.0 in
+    let end = known.build.ensures.value.0 in
+    (chain start end (λ m is p q c places decl env.
+      let was = (start.at m (end.at m is).0).0 in
+      let (xs, lanes, writers) = p c places decl env in
+      grind (usual, q c places decl (grind), known.try_view-count.ensures.value m was)), grind)
+
+pub mini-scalars-impl-Inside-c-a-vector-returns-in-ToBitmask : goal.mini-scalars-impl-Inside-c-a-vector-returns-in-ToBitmask-goal
+unfolding V.vector
+mini-scalars-impl-Inside-c-a-vector-returns-in-ToBitmask known =
+    let start = known.flags.invariant in
+    rw known.end-self (learn start.0 (λ m is p c places decl env.
+      let was = (start.0.at m is).0 in
+      grind (usual, p c places decl env, known.type_of-own.ensures.value m was c places decl env,
+        known.try_view-count-in-ToBitmask.ensures.value m was,
+        known.set.ensures.value m is, known.as_bits.ensures.value m)), start.1)

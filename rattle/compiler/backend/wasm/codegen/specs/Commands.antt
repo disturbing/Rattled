@@ -1,0 +1,121 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How a step inside a function sees the frame, the meaning of type handles and the items named so far.
+
+from Prim.Native.Nat use ℕ
+from Rattle.layout.specs.Handles use Agrees, Meaning
+from Rattle.layout.specs.Interpreting use IsMeaningOf, Known, Learns
+from Rattle.mir.specs.Meaning use operand_of
+from Rattle.wasm32.specs.Held use Word, item_of, number_of
+from Rattle.wasm32.specs.Meant use home_of
+from Rattle.wasm32.specs.Noted use IsNoted
+from Rattle.wasm32.specs.Placed use number_in
+from Rattle.wasm32.types use
+    mini-frames-Plan as Plan, mini-program-Inside as Inside, mini-program-Places as Places,
+    mini-program-Program as Program, mini-simple-Held as Held, mini-simple-Part as Part, mini-words-Item as Item
+use Rattle.wasm_theory.specs.Mini.Frames as F
+use Rattle.wasm_theory.specs.Mini.Item as I
+use Rattle.wasm_theory.specs.Mini.Objects as O
+use Rattle.wasm_theory.specs.Mini.Operands as P
+use RattleDenotation.Constants as C
+from RattleDenotation.Context use Context
+from RattleLanguage.Options use is_some
+from native.List use get_elem?
+from std.Bool use true
+from std.Option use map as option_map, some
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+abbrev pub KeepsNumbers : Places → Places → Type 0
+KeepsNumbers old new = (item : Item) (number : ℕ)
+    → number_in old item ≡ some number → number_in new item ≡ some number
+
+abbrev pub Continues : Program → Program → Type 0
+Continues old new = KeepsNumbers old.places new.places
+    × (new.statics ≡ old.statics) × (new.stack_bottom ≡ old.stack_bottom)
+
+abbrev pub Unchanged : Program → Program → Type 0
+Unchanged old new = (new.places ≡ old.places)
+    × (new.statics ≡ old.statics) × (new.stack_bottom ≡ old.stack_bottom)
+
+abbrev pub HasPlaces : Meaning → Places → I.Places → Type 0
+HasPlaces m own places = (item : Item) → IsNoted own item → is_some (places (item_of m item)) ≡ true
+
+abbrev pub plan_of : Meaning → Plan → F.Plan
+plan_of m plan = record {
+  home = λ index. option_map (home_of m) (get_elem? plan.homes index);
+  homes_end = plan.homes_end;
+  limit = plan.limit;
+  size = plan.size;
+}
+
+abbrev pub Fixed : Inside → Inside → Type 0
+Fixed old new = (new.environment ≡ old.environment) × (new.plan ≡ old.plan)
+    × (new.program.new ≡ old.program.new)
+
+abbrev pub Stable : Inside → Inside → Type 0
+Stable old new = Unchanged old.program.old new.program.old × Fixed old new
+
+abbrev pub Claim : Type 1
+Claim = Meaning → Context → F.Plan → I.Places → Type 0
+
+abbrev pub WithContext : Inside → Claim → Meaning → Type 0
+WithContext own goal m = (context : Context) (places : I.Places)
+    → context.declarations ≡ m.program → Agrees m own.environment.now context.environment
+    → goal m context (plan_of m own.plan.now) places
+
+abbrev pub Reads : Inside → Claim → Type 0
+Reads own goal = (m : Meaning) → IsMeaningOf m own.program.old.types → WithContext own goal m
+
+abbrev pub Writes : Inside → Inside → Claim → Type 0
+Writes old new goal =
+    Learns old.program.old.types new.program.old.types (WithContext old goal) × Stable old new
+
+abbrev pub Notes : Inside → Inside → Claim → Type 0
+Notes old new goal =
+    Learns old.program.old.types new.program.old.types (WithContext old λ m context plan places.
+        HasPlaces m new.program.old.places places → goal m context plan places)
+    × (Continues old.program.old new.program.old × Fixed old new)
+
+abbrev pub held_of : Held → C.Held
+held_of (Held.ByStatic id) = C.by_static id
+held_of (Held.ByTable n) = C.by_table n
+
+mod _ (m : Meaning) (context : Context) (plan : F.Plan) (places : I.Places) where
+  abbrev pub writer_of : Part Word → O.Writer context.declarations
+  writer_of (Part.Operand it) = P.write context plan places (operand_of it)
+  writer_of (Part.Number it) = λ to. O.set to (number_of m it)
+
+-- Later interpretations also explain every earlier handle.
+pub stay : {a : Known} {P : Meaning → Type 0}
+    → ((m : Meaning) → IsMeaningOf m a → P m) → Learns a a P
+stay prove = record {
+  items = refl; owns = λ _ x. x; laid_out = λ _ x. x; shows = λ _ _ x. x;
+  sizes = λ _ _ x. x; shapes = λ _ _ x. x; at = λ m is. (is, prove m is);
+}
+
+pub learn : {a b : Known} {P Q : Meaning → Type 0}
+    → Learns a b P → ((m : Meaning) → IsMeaningOf m b → P m → Q m) → Learns a b Q
+learn x prove = record {
+  items = x.items; owns = x.owns; laid_out = x.laid_out; shows = x.shows;
+  sizes = x.sizes; shapes = x.shapes; at = λ m is. ((x.at m is).0, prove m is (x.at m is).1);
+}
+
+pub chain : {a b c : Known} {P Q R : Meaning → Type 0}
+    → Learns a b P → Learns b c Q → ((m : Meaning) → IsMeaningOf m c → P m → Q m → R m) → Learns a c R
+chain x y prove = record {
+  items = y.items ∙ x.items;
+  owns = λ t it. y.owns t (x.owns t it);
+  laid_out = λ t it. y.laid_out t (x.laid_out t it);
+  shows = λ t v it. y.shows t v (x.shows t v it);
+  sizes = λ t n it. y.sizes t n (x.sizes t n it);
+  shapes = λ t s it. y.shapes t s (x.shapes t s it);
+  at = λ m is.
+    let (before, q) = y.at m is in
+    let (first, p) = x.at m before in
+    (first, prove m is p q);
+}
+
+pub both_steps : {a b c : Known} {P Q : Meaning → Type 0}
+    → Learns a b P → Learns b c Q → Learns a c (λ m. P m × Q m)
+both_steps x y = chain x y λ _ _ p q. (p, q)

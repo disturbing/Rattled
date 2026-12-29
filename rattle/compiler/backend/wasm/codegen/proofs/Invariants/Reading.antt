@@ -1,0 +1,40 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Reading ⦃this_target : ThisTarget⦄ where
+
+use Rattle.wasm32.crate.given as given
+from Rattle.layout.specs.Handles use Agrees, Meaning
+from Rattle.mir.specs.Meaning use operand_of, place_of, project
+from Rattle.wasm32.specs.Commands use Writes
+from Rattle.wasm32.specs.Meant use object_of
+from Rattle.wasm32.specs.Reading use adding
+use Rattle.wasm_theory.specs.Mini.Operands as P
+from RattleDenotation.Context use Context
+from RattleLanguage.Options use any
+from RattleLanguage.Syntax use Place
+from std.List use map
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub mini-operands-is_among {𝓁} : given.mini-operands-is_among-given {𝓁, 0}
+mini-operands-is_among = record {
+  loop-a = λ now. any (P.is_local now.it) (map operand_of now.a-iterator)
+      ≡ any (P.is_local now.it) (map operand_of now.operands.now);
+}
+
+abbrev pub mini-operands-impl-Inside-c-a-read_known {𝓁} : given.mini-operands-impl-Inside-c-a-read_known-given {𝓁, 0}
+mini-operands-impl-Inside-c-a-read_known = record {
+  loop-it = λ now. (m : Meaning) (context : Context)
+      → Agrees m now.self.now.environment.now context.environment
+      → adding m context now.args.to.old now.all.now ≡ adding m context now.to.old now.it-iterator;
+}
+
+-- Applying the remaining projections to the place reached so far gives the original place.
+abbrev pub mini-operands-impl-Inside-c-a-place {𝓁} : given.mini-operands-impl-Inside-c-a-place-given {𝓁, 0}
+mini-operands-impl-Inside-c-a-place = record {
+  loop-projection = λ now. Writes now.args.self.old now.self.old λ m context plan places.
+      (base : Place) × (project base now.projection-iterator ≡ place_of now.it.now)
+        × (P.place context plan places base ≡ some (object_of m now.found));
+}

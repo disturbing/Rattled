@@ -14,6 +14,7 @@ import io
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -945,6 +946,18 @@ class Judging(unittest.TestCase):
         self.assertTrue(once.startswith("A compiler.\n\n"))
         self.assertIn("Known failures: 1", once)
         self.assertEqual(known.notes(once, report, "c0ffee", "https://run/1"), once)
+
+
+class Reviews(unittest.TestCase):
+    def test_the_train_leaves_the_trusted_base_to_a_reviewer(self):
+        """The merge train reads .battleship/train.json, and a reviewer the list in AI_REVIEWER_RULES.md."""
+        rules_text = (HERE.parent / "AI_REVIEWER_RULES.md").read_text(encoding="utf-8")
+        listed = re.search(r"^### Trusted base .*?^```\n(.*?)^```$", rules_text, re.MULTILINE | re.DOTALL)[1].split()
+        setting = json.loads((HERE.parents[1] / ".battleship/train.json").read_text(encoding="utf-8"))
+        self.assertGreater(len(listed), 0)
+        self.assertEqual(setting["review"], {
+            "label": "reviewed", "titles": ["NEEDS_TRUSTED_BASE_REVIEW", "REJECT_"], "commits": ["Contract-Change:"],
+            "paths": [".github/workflows/**", *listed]})
 
 
 class Issues(unittest.TestCase):

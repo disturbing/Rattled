@@ -1,0 +1,314 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod ObjectLayout {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, take_next
+from Rattle.layout.specs.Handles use Meaning, value_of
+from Rattle.layout.specs.Shape use
+    at_field, offsets_in, offsets_of, tags_in, types_in
+from Rattle.layout.specs.Types.Shape use Shape
+from Rattle.layout.specs.Types.ShapeParts use Parts as ShapeParts
+from RattleLanguage.Layout.Shapes use Shape as SemShape
+from Rattle.layout.types use concrete-Concrete as Handle, shape-Parts as Parts
+from Rattle.wasm32.specs.Commands use chain, learn, stay
+from Rattle.wasm32.specs.Held use command_of, word_of
+from Rattle.wasm32.specs.Looking use RunsFit
+from Rattle.wasm32.specs.ObjectLayout use InstanceShape, SameTags, followed_by
+use Rattle.wasm_theory.specs.Mini.Layouts as L
+use Rattle.wasm_theory.specs.Mini.Objects as O
+use Rattle.wasm_theory.specs.Mini.Words as M
+from Rattle.wasm_theory.specs.MiniProof.Objects.Layouts use arrangement_is, extent_agrees
+from Rattle.wasm_theory.specs.MiniProof.Objects.Levels use
+    arrangement_is_within, arrangement_within, extent_is, extent_within
+from Rattle.wasm_theory.specs.MiniProof.Objects.Settled use is_settled
+from RattleLanguage.Layout use Layout
+from RattleLanguage.Layout.Rules use Arrangement
+from RattleLanguage.Layout.Shapes use Field
+from RattleLanguage.Options use bind, pair_up
+from RattleLanguage.Proofs.Options use bind_found
+from RattleLanguage.Types use Concrete, Declarations, GenericArgs, instance_of, variants_of
+from native.List use drop, drop-length, get_elem?, length, lengths, take, take_of_length-le, length-eq-zero_iff
+from std.List use List, [], map, map-append, reverse, reverse-append, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- For an instance, computing the extent has already succeeded in computing its arrangement.
+sized_instance : (d : Declarations) (id : ℕ) (args : GenericArgs) (size : ℕ)
+    → O.size d (instance_of id args) ≡ some size
+    → (it : Arrangement) × (L.arrangement d (instance_of id args) ≡ some it)
+unfolding O.size extent_within
+sized_instance d id args size sized =
+    let t = instance_of id args in
+    let within = arrangement_within d d.limits.max_type_depth t in
+    let (_, has, _) = bind_found (L.extent d t) _ sized in
+    let (definition, _, finish) = bind_found (d.types id) _ (sym (extent_is d t) ∙ has) in
+    let (_, more, _) = bind_found (bind (bind within λ it. L.if_small d it.extent)
+        λ plain. some (L.restrict d definition.repr.valid plain)) _ finish in
+    let (_, small, _) = bind_found (bind within λ it. L.if_small d it.extent) _ more in
+    let (it, found, _) = bind_found within _ small in
+    (it, arrangement_is_within d t ∙ found)
+
+-- The semantics pairs offsets with field layouts, so a field's recorded offset comes from
+-- that same position in the arrangement, even when pairing lists of different lengths.
+field_offset : (starts : List ℕ) (layouts : List Layout) (index n : ℕ)
+    → get_elem? (map (λ (f : Field). f.offset) (pair_up (λ offset layout. record {
+          offset = offset; layout = layout;
+        }) starts layouts)) index ≡ some n
+    → get_elem? starts index ≡ some n
+field_offset (first ∷ _) (_ ∷ _) zero _ found = found
+field_offset (_ ∷ starts) (_ ∷ layouts) (suc index) n found = field_offset starts layouts index n found
+field_offset _ _ _ _ found = absurd (cc only found)
+
+member_offset : (starts : List (List ℕ)) (layouts : List (List Layout)) (variant index n : ℕ)
+    → at_field (map (map λ (f : Field). f.offset)
+        (pair_up (pair_up (λ offset layout. record {
+          offset = offset; layout = layout;
+        })) starts layouts)) variant index ≡ some n
+    → at_field starts variant index ≡ some n
+member_offset (row ∷ _) (fields ∷ _) zero index n found = field_offset row fields index n found
+member_offset (_ ∷ starts) (_ ∷ layouts) (suc variant) index n found =
+    member_offset starts layouts variant index n found
+member_offset _ _ _ _ _ found = absurd (cc only found)
+
+mapped_element : (m : Meaning) (xs : List Handle) (i : ℕ) (x : Handle)
+    → get_elem? xs i ≡ some x → get_elem? (map (value_of m) xs) i ≡ some (value_of m x)
+mapped_element _ [] _ _ never = absurd (cc only never)
+mapped_element m (_ ∷ _) zero x found = ap (λ h. some (value_of m h)) (some-injective _ _ found)
+mapped_element m (_ ∷ xs) (suc i) x found = mapped_element m xs i x found
+
+mapped_member : (m : Meaning) (xs : List (List Handle)) (variant index : ℕ) (x : Handle)
+    → at_field xs variant index ≡ some x
+    → at_field (map (map (value_of m)) xs) variant index ≡ some (value_of m x)
+mapped_member _ [] _ _ _ never = absurd (cc only never)
+mapped_member m (row ∷ _) zero index x found = mapped_element m row index x found
+mapped_member m (_ ∷ xs) (suc variant) index x found = mapped_member m xs variant index x found
+
+pub mini-program-impl-Program-a-layout_of-returns : goal.mini-program-impl-Program-a-layout_of-returns-goal
+mini-program-impl-Program-a-layout_of-returns known =
+    rw known.end-self (learn known.layout.ensures.value λ m is agrees.
+      grind (usual, extent_agrees m.program (value_of m known.args.ty)))
+
+pub mini-program-impl-Program-a-size-returns : goal.mini-program-impl-Program-a-size-returns-goal
+unfolding O.size
+mini-program-impl-Program-a-size-returns known =
+    learn known.layout_of.ensures.value λ m is has. grind usual
+
+pub mini-program-impl-Program-a-alignment-returns : goal.mini-program-impl-Program-a-alignment-returns-goal
+unfolding O.alignment
+mini-program-impl-Program-a-alignment-returns known =
+    learn known.layout_of.ensures.value λ m is has. grind usual
+
+pub mini-objects-impl-Program-a-move_object-returns : goal.mini-objects-impl-Program-a-move_object-returns-goal
+unfolding O.move
+mini-objects-impl-Program-a-move_object-returns known =
+    learn known.size-bytes.ensures.value λ m is sized. grind usual
+
+pub mini-objects-impl-Program-a-field-returns : goal.mini-objects-impl-Program-a-field-returns-goal
+unfolding O.field
+mini-objects-impl-Program-a-field-returns known =
+    chain known.size.ensures.value known.find_field-offset.ensures.value λ m is sized found.
+      grind (usual, known.plus.ensures.value m)
+
+pub mini-objects-impl-Program-a-advance-returns : goal.mini-objects-impl-Program-a-advance-returns-goal
+unfolding O.advance
+mini-objects-impl-Program-a-advance-returns known =
+    learn known.size-bytes.ensures.value λ m is sized. grind (usual, known.times.ensures.value m)
+
+pub mini-objects-impl-Program-a-element-returns : goal.mini-objects-impl-Program-a-element-returns-goal
+unfolding O.element
+mini-objects-impl-Program-a-element-returns known =
+    let step = known.advance.ensures.value in
+    chain known.size.ensures.value step λ m is sized moved.
+      grind (usual, known.as_elements-ty.ensures.value m (step.at m is).0)
+
+pub mini-objects-impl-Program-a-get_variant-returns-then-is_some :
+    goal.mini-objects-impl-Program-a-get_variant-returns-then-is_some-goal
+unfolding O.get_variant
+mini-objects-impl-Program-a-get_variant-returns-then-is_some known =
+    rw known.end-self (learn known.size.ensures.value λ m is sized.
+      grind (usual, known.as_elements.ensures.value m is))
+
+pub mini-objects-impl-Program-a-set_tag-returns-then-is_some :
+    goal.mini-objects-impl-Program-a-set_tag-returns-then-is_some-goal
+unfolding O.set_tag
+mini-objects-impl-Program-a-set_tag-returns-then-is_some known =
+    rw known.end-self (stay λ m is. grind (usual, known.as_elements.ensures.value m is))
+
+-- The field loop appends a command on the right. The final fold takes it from the right.
+pub last_command : (before : List M.Command) (it last : M.Command)
+    → followed_by (before ++ [ it ]) last ≡ followed_by before (M.then it last)
+last_command [] _ _ = refl
+last_command (first ∷ rest) it last = ap (M.then first) (last_command rest it last)
+
+pub mini-objects-all-loop-it-preserved : goal.mini-objects-all-loop-it-preserved-goal
+mini-objects-all-loop-it-preserved known m =
+    grind (usual, known.loop-it.invariant m, map-append (command_of m) known.borrow-next.new [ known.in-Some.field-0 ],
+      last_command (map (command_of m) known.borrow-next.new) (command_of m known.in-Some.field-0)
+        (command_of m known.loop-it.found))
+
+pub mini-program-impl-Program-a-find_field-returns-in-Some : goal.mini-program-impl-Program-a-find_field-returns-in-Some-goal
+unfolding L.find_field O.size
+mini-program-impl-Program-a-find_field-returns-in-Some known =
+    let step = known.size-size.ensures.value in
+    learn step λ m is sized.
+      let arrays = known.as_elements.ensures.value m (step.at m is).0 in
+      elim known.after-if-variant-eq0.branch [
+        | inl way ↦ grind (usual, arrays)
+        | inr way ↦ grind usual
+      ]
+
+-- Pop exposes the next run at the head of the reversed list.
+popped : (xs : List O.Run) (x : O.Run) → get_elem? xs (length xs - 1) ≡ some x
+    → reverse xs ≡ x ∷ reverse (take (length xs - 1) xs)
+popped xs x has =
+    let bound = at_bound xs (length xs - 1) has in
+    let whole = take_of_length-le xs {i = length xs - 1 + 1} omega in
+    ap reverse (sym whole ∙ take_next xs (length xs - 1) has)
+    ∙ reverse-append (take (length xs - 1) xs) [ x ]
+
+pub mini-objects-add_entry-returns-then-variant-answer : goal.mini-objects-add_entry-returns-then-variant-answer-goal
+mini-objects-add_entry-returns-then-variant-answer known fits =
+    let xs = known.args.found.old in
+    let (k, a, n) = known.in-Some.field-0 in
+    let last = popped xs (k, a, n) (grind usual) in
+    let was = subst RunsFit last fits in
+    rw (last, known.push.ensures.value, reverse-append) (grind (usual, was.0))
+
+pub mini-objects-add_entry-returns : goal.mini-objects-add_entry-returns-goal
+mini-objects-add_entry-returns known fits =
+    let xs = known.args.found.old in
+    elim known.after-match-pop.branch [
+      | inl way ↦
+          let (k, a, n) = way.in-Some.field-0 in
+          let last = popped xs (k, a, n) (grind usual) in
+          rw (last, known.push-2.ensures.value, reverse-append, way.found-is, way.push-in-Some.ensures.value,
+             reverse-append) (grind usual)
+      | inr way ↦
+          let empty = (length-eq-zero_iff xs).0 (known.pop.ensures.some way.in-None.is) in
+          grind (usual, empty)
+    ]
+
+-- There may be no tags at all (an array or a vector).
+no_more : (parts : ShapeParts) → drop (length (offsets_in parts)) (tags_in parts) ≡ []
+no_more (Parts.Elements _) = refl
+no_more (Parts.Variants xs) = grind (lengths, drop-length (tags_in (Parts.Variants xs)))
+
+pub mini-objects-runs-loop-variant-init : goal.mini-objects-runs-loop-variant-init-goal
+unfolding O.runs
+mini-objects-runs-loop-variant-init known = grind (usual, no_more known.args.shape.now.parts)
+
+-- Reading a tag at or beyond the list's end gives no entry, exactly as at an untagged variant.
+abbrev added : Option ℕ → ℕ → List O.Run → List O.Run
+added none _ rs = rs
+added (some tag) i rs = O.add_entry tag i rs
+
+runs_at : (tags : List (Option ℕ)) (i n : ℕ)
+    → O.runs n (drop i tags) ≡ added (bind (get_elem? tags i) λ tag. tag) n
+        (O.runs (n + 1) (drop (suc i) tags))
+unfolding O.runs
+runs_at [] zero _ = refl
+runs_at [] (suc _) _ = refl
+runs_at (none ∷ _) zero _ = refl
+runs_at (some _ ∷ _) zero _ = refl
+runs_at (_ ∷ rest) (suc i) n = runs_at rest i n
+
+adding_fits : (tag i : ℕ) (runs : List O.Run)
+    → tag < 2 ^ 64 → i < 2 ^ 32 → RunsFit runs
+    → RunsFit (O.add_entry tag i runs)
+adding_fits tag i [] small low fits = grind
+adding_fits tag i ((k, a, n) ∷ rest) small low fits = grind (fits.0, fits.1)
+
+pub mini-objects-runs-loop-variant-preserved : goal.mini-objects-runs-loop-variant-preserved-goal
+mini-objects-runs-loop-variant-preserved known =
+    let i = known.variant.result in
+    let step = runs_at (tags_in known.args.shape.now.parts) i i in
+    let (before, fits) = known.loop-variant.invariant in
+    elim known.after-match-tag_of_variant.branch [
+      | inl way ↦
+          let next = way.add_entry.ensures.value fits in
+          let still = adding_fits way.in-Some.field-0 i (reverse known.loop-variant.found)
+              way.ranges-tag.tag known.variant.range fits in
+          grind (usual, step, next, still)
+      | inr way ↦ grind (usual, step)
+    ]
+
+-- The success of size supplies the missing converse to MiniProof.arrangement_is.
+arranged : (m : Meaning) (ty : Concrete) (shape : Shape) (size : ℕ)
+    → InstanceShape m ty shape → O.size m.program ty ≡ some size
+    → (it : Arrangement) × (L.arrangement m.program ty ≡ some it)
+      × SameTags shape it
+      × ((variant index n : ℕ) → at_field (offsets_in shape.parts) variant index ≡ some n
+          → at_field it.offsets variant index ≡ some n)
+arranged m ty shape size ((id, args, named), has) sized =
+    let d = m.program in
+    let (it, found) = sized_instance d id args size (ap (O.size d) (sym named) ∙ sized) in
+    let here = ap (L.arrangement d) named ∙ found in
+    let (_, layouts, _, _, there) = arrangement_is d ty it here in
+    let same = some-injective _ _ (sym has.found ∙ there) in
+    let tags : SameTags shape it = (
+      has.matches.tag ∙ ap (λ (s : SemShape). s.tag) same,
+      has.matches.tags ∙ ap (λ (s : SemShape). s.tags) same,
+      has.matches.untagged ∙ ap (λ (s : SemShape). s.untagged) same) in
+    let offsets = has.matches.offsets ∙ ap offsets_of same in
+    (it, here, tags,
+      λ variant index n member.
+        member_offset it.offsets layouts variant index n
+          (ap (λ rows. at_field rows variant index) (sym offsets) ∙ member))
+
+instance_member : (m : Meaning) (ty : Concrete) (shape : Shape) (size variant index : ℕ)
+    → InstanceShape m ty shape → O.size m.program ty ≡ some size
+    → (offset : ℕ) (handle : Handle)
+    → at_field (offsets_in shape.parts) variant index ≡ some offset
+    → at_field (types_in shape.parts) variant index ≡ some handle
+    → L.find_field m.program ty variant index ≡ some (offset, value_of m handle)
+unfolding L.find_field
+instance_member m ty shape size v i has sized offset handle member typed =
+    let (it, found, _, positions) = arranged m ty shape size has sized in
+    let row = positions v i offset member in
+    let kind = mapped_member m (types_in shape.parts) v i handle typed in
+    let fields = is_settled (variants_of m.program) ty ∙ has.1.fields in
+    let (id, args, named) = has.0 in
+    grind only (named, found, row, kind, fields)
+
+pub mini-program-impl-Program-a-find_field-returns : goal.mini-program-impl-Program-a-find_field-returns-goal
+mini-program-impl-Program-a-find_field-returns known =
+    rw known.end-self (learn known.size.ensures.value λ m is sized.
+      let shape = known.in_ok-instance_shape.field-0.now in
+      let ty = value_of m known.args.ty in
+      let has : InstanceShape m ty shape = rw known.in_ok-instance_shape.is at
+          (known.instance_shape.ensures.value m is) in
+      let size = known.in_ok-size-2.field-0 in
+      let found : O.size m.program ty ≡ some size = rw known.in_ok-size-2.is at sized in
+      let member = instance_member m ty shape size known.args.variant known.args.index has found in
+      grind (usual, member))
+
+pub mini-objects-impl-Program-a-get_variant-returns : goal.mini-objects-impl-Program-a-get_variant-returns-goal
+unfolding O.get_variant
+mini-objects-impl-Program-a-get_variant-returns known =
+    rw known.end-self (learn known.size.ensures.value λ m is sized.
+      let shape = known.in_ok-shape.field-0.now in
+      let ty = value_of m known.args.it.now.ty in
+      let has : InstanceShape m ty shape = rw known.in_ok-shape.is at
+          (known.instance_shape-shape.ensures.value m is) in
+      let size = known.in_ok-size.field-0 in
+      let found : O.size m.program ty ≡ some size = rw known.in_ok-size.is at sized in
+      let (it, there, tags, _) = arranged m ty shape size has found in
+      grind only (found, there, has.0.2, known.read_variant.ensures.value m it tags))
+
+pub mini-objects-impl-Program-a-set_tag-returns : goal.mini-objects-impl-Program-a-set_tag-returns-goal
+unfolding O.set_tag
+mini-objects-impl-Program-a-set_tag-returns known =
+    rw known.end-self (learn known.size.ensures.value λ m is sized.
+      let shape = known.in_ok-shape.field-0.now in
+      let ty = value_of m known.args.it.now.ty in
+      let has : InstanceShape m ty shape = rw known.in_ok-shape.is at
+          (known.instance_shape-shape.ensures.value m is) in
+      let size = known.in_ok-size.field-0 in
+      let found : O.size m.program ty ≡ some size = rw known.in_ok-size.is at sized in
+      let (it, there, tags, _) = arranged m ty shape size has found in
+      grind only (there, has.0.2, known.write_tag.ensures.value m it tags))

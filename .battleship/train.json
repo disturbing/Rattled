@@ -1,1 +1,41 @@
-{"checks":["ci"],"most":8}
+{
+  "checks": ["ci"],
+  "most": 8,
+  "review": {
+    "label": "reviewed",
+    "titles": ["NEEDS_TRUSTED_BASE_REVIEW", "REJECT_"],
+    "commits": ["Contract-Change:"],
+    "paths": [
+      ".github/workflows/**",
+      "antt/kernels/**",
+      "antt/crates/antt-core/**",
+      "antt/crates/antt-elab/**",
+      "antt/crates/antt-terms/**",
+      "antt/crates/antt-native/**",
+      "antt/crates/antt-values/**",
+      "antt/crates/antt-appendvec/**",
+      "antt/Cargo.toml",
+      "antt/Cargo.lock",
+      "rattle/logic/**",
+      "rattle/compiler/backend/refinement/**",
+      "rattle/compiler/lemmas/**",
+      "rattle/compiler/lower/**",
+      "rattle/compiler/elaborate/**",
+      "rattle/compiler/syntax/**",
+      "rattle/compiler/body/**",
+      "rattle/compiler/driver/**",
+      "rattle/compiler/cli/**",
+      "rattle/compiler/antt/**",
+      "rattle/compiler/antt-facade/**",
+      "rattle/library/**/specs/**",
+      "rattle/bootstrap/**",
+      "rattle/bootstrap.sh",
+      "rattle/reference/**",
+      "rattle/bazel/**",
+      "rattle/MODULE.bazel",
+      "rattle/.bazelrc",
+      "x86-model/**",
+      "arm64-model/**"
+    ]
+  }
+}

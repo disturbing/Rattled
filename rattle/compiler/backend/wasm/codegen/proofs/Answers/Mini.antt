@@ -2,20 +2,13 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 pub mod Arithmetic
-pub mod Building
-pub mod Callees
 pub mod Calls
 pub mod Chunks
 pub mod Data
 pub mod Frames
 pub mod Leaves
 pub mod Objects
-pub mod Operands
 pub mod Places
 pub mod Scalars
-pub mod Simple
 pub mod Tables
-pub mod Tags
 pub mod Terms
-pub mod TraitConstants
-pub mod Vectors

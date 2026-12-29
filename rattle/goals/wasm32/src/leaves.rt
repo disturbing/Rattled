@@ -3,7 +3,8 @@
 
 //! A constant of a static that has no others in it: a number, a function, a table or a static. A piece of step 8 of `PROOF.md`.
 //!
-//! Goes into `mini/leaves.rt` of `compiler/backend/wasm/codegen`. Uses `chunks` (`digits`) and `places` (`size`), by their contracts alone.
+//! Goes into `mini/leaves.rt` of `compiler/backend/wasm/codegen`. Uses `chunks` (`digits`) by its contract alone. `size` in
+//! `mini/program.rt` has one already.
 //!
 //! What is no integer has the bytes that the semantics gives it (`by_semantics`).
 //!

@@ -3,6 +3,25 @@
 
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
+pub mod HeldConstants
+pub from Rattle.wasm32.crate.invariants.HeldConstants use
+    mini-simple-constant_at, mini-simple-impl-Program-a-constant_of
+pub mod CheckedCommands
+pub mod Fields
+pub from Rattle.wasm32.crate.invariants.CheckedCommands use
+    mini-simple-impl-Places-check_word, mini-simple-impl-Places-check_command
+pub from Rattle.wasm32.crate.invariants.Fields use mini-simple-impl-Inside-c-a-build
+pub mod Simple
+pub from Rattle.wasm32.crate.invariants.Simple use
+    mini-simple-operands_of, mini-simple-as_parts, mini-simple-impl-Inside-c-a-read_numbers,
+    mini-simple-impl-Inside-c-a-read_words
+pub mod Reading
+pub from Rattle.wasm32.crate.invariants.Reading use
+    mini-operands-is_among, mini-operands-impl-Inside-c-a-read_known, mini-operands-impl-Inside-c-a-place
+pub mod Lanes
+pub from Rattle.wasm32.crate.invariants.Lanes use mini-scalars-impl-Inside-c-a-vector
+pub mod ObjectLayout
+pub from Rattle.wasm32.crate.invariants.ObjectLayout use mini-objects-runs, mini-objects-all
 pub mod Resuming
 pub from Rattle.wasm32.crate.invariants.Resuming use
     resume-entries, resume-push_all, resume-seek, resume-what_is_left

@@ -1,0 +1,43 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Simple ⦃this_target : ThisTarget⦄ where
+use Rattle.wasm32.crate.given as given
+from Rattle.mir.specs.Meaning use operand_of
+from Rattle.wasm32.specs.Commands use Reads
+from Rattle.wasm32.specs.Held use number_of, word_of
+from Rattle.wasm32.types use mini-simple-Part as Part
+use Rattle.wasm_theory.specs.Mini.Operands as P
+from RattleLanguage.Options use traverse
+from std.List use List, map, ◌++◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub mini-simple-operands_of {𝓁} : given.mini-simple-operands_of-given {𝓁, 0}
+mini-simple-operands_of = record {
+  loop-item = λ at. at.found ++ at.item-iterator ≡ at.items.now;
+}
+
+abbrev pub mini-simple-as_parts {𝓁} : given.mini-simple-as_parts-given {𝓁, 0}
+mini-simple-as_parts = record {
+  loop-item = λ at. at.found ++ map Part.Operand at.item-iterator ≡ map Part.Operand at.items.now;
+}
+
+abbrev pub mini-simple-impl-Inside-c-a-read_numbers {𝓁} : given.mini-simple-impl-Inside-c-a-read_numbers-given {𝓁, 0}
+mini-simple-impl-Inside-c-a-read_numbers = record {
+  loop-it = λ at. Reads at.self.now λ m context plan places.
+      (later : List _)
+      → traverse (P.read context plan places) (map operand_of at.it-iterator) ≡ some later
+      → traverse (P.read context plan places) (map operand_of at.items.now)
+        ≡ some (map (number_of m) at.found ++ later);
+}
+
+abbrev pub mini-simple-impl-Inside-c-a-read_words {𝓁} : given.mini-simple-impl-Inside-c-a-read_words-given {𝓁, 0}
+mini-simple-impl-Inside-c-a-read_words = record {
+  loop-it = λ at. Reads at.self.now λ m context plan places.
+      (later : List _)
+      → traverse (P.read_word context plan places) (map operand_of at.it-iterator) ≡ some later
+      → traverse (P.read_word context plan places) (map operand_of at.items.now)
+        ≡ some (map (word_of m) at.found ++ later);
+}
