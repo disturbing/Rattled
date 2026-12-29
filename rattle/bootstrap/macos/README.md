@@ -203,7 +203,7 @@ python3 rattle/bootstrap/macos/build_rattle.py self-host build/stage1/bootstrap 
 `install.sh` installs an archive that [`package.py`](../release/package.py) made. It needs macOS 15 or later on Apple silicon, and only tools that macOS has: no Docker, Xcode, Git or Python. It checks each archive's SHA-256 before it unpacks it. `RATTLE_PROOFS=1` adds the recorded proofs of the library, for programs whose proofs use it.
 
 ```sh
-curl -fsSLo install.sh https://github.com/disturbing/rattle/releases/download/toolchain-c2ea4fecc/install.sh
+curl -fsSLo install.sh https://github.com/disturbing/Rattled/releases/download/toolchain-c2ea4fecc/install.sh
 sh install.sh
 export PATH="$HOME/.local/bin:$PATH"
 R=~/.rattle/rattle-c2ea4fecc-arm64-macos
