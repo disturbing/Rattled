@@ -11,8 +11,6 @@ rattle_library(
     logic = "//compiler:wasm_logic",
     unproved = [
         "bodies",
-        "building",
-        "callees",
         "chunks",
         "commands",
         "data",
@@ -20,13 +18,7 @@ rattle_library(
         "input",
         "leaves",
         "loading",
-        "operands",
-        "places",
-        "scalars",
         "tables",
-        "tags",
-        "trait_constants",
-        "vectors",
         "verdict",
     ],
     deps = [
