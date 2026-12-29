@@ -11,19 +11,21 @@ from Rattle.core.specs.Traits.Clone use all_equal
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use popped, usual
 use Rattle.wasm32.crate.needs {𝓁} as goal
 from Rattle.wasm32.crate.proofs.Same {𝓁} use same_instr, value_ty_eq
-from Rattle.wasm32.crate.proofs.Selects use branch_is, select_is
-from Rattle.wasm32.specs.Emitted use Names
+from Rattle.wasm32.crate.proofs.Selects use branch_is, select_is, select_taken, surely_none, surely_some
+from Rattle.wasm32.specs.Emitted use Names, token_of
+from Rattle.wasm32.specs.Pushed use Emits
 from Rattle.wasm32.specs.Joining use if_else, nothing
 from Rattle.wasm32.specs.Reversed use reversed
-from Rattle.wasm32.specs.Same use GivesCode, HasNoNull, IsCode, promoted_of
+from Rattle.wasm32.specs.Same use GivesCode, IsCode, promoted_of
 use Rattle.wasm32.specs.Selecting as S
+from RattleLemmas.Options use IfSome
 from Rattle.wasm32.types use syntax-Instr as Instr, syntax-Ty as Ty, words-Promoted as Promoted
 use Rattle.wasm_theory.specs.Backend.Selecting as B
 from Wasm.Syntax use Code
 from RattleLanguage.Options use any
 from native.Bool use eqb
 from std.Bool use Bool, false, true
-from std.List use List, [], append_assoc, map, ◌++◌, ◌∷◌
+from std.List use List, [], append_assoc, map, map-append, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use Option, none
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -105,8 +107,8 @@ selecting-on_two-returns-then-not-never_traps known =
       sym (value_ty_eq right S.word) ∙ sym known.eq.ensures.value ∙ known.if-not-eq.is in
     let same_left : S.same_ty left S.word ≡ true =
       sym (value_ty_eq left S.word) ∙ sym known.eq-else-not-eq.ensures.value ∙ known.if-not-eq-else-not-eq.is in
-    let traps : S.may_run known.args.it.now b ≡ false =
-      ap (λ it. S.may_run it b) known.in-Binary.is ∙ sym known.never_traps.ensures.value ∙ known.if-not-never_traps.is in
+    let traps : S.may_run known.args.trusts known.args.it.now b ≡ false =
+      ap (λ it. S.may_run known.args.trusts it b) known.in-Binary.is ∙ sym known.never_traps.ensures.value ∙ known.if-not-never_traps.is in
     rw (top, same, same_left, traps) refl
 
 pub selecting-on_two-returns : goal.selecting-on_two-returns-goal
@@ -122,7 +124,7 @@ selecting-on_two-returns known =
       sym (value_ty_eq right S.word) ∙ sym known.eq.ensures.value ∙ known.if-not-eq.is in
     let same_left : S.same_ty left S.word ≡ true =
       sym (value_ty_eq left S.word) ∙ sym known.eq-else-not-eq.ensures.value ∙ known.if-not-eq-else-not-eq.is in
-    let runs : S.may_run it b ≡ true = grind usual in
+    let runs : S.may_run known.args.trusts it b ≡ true = grind usual in
     let copy : known.clone.result ≡ it = same_instr _ _ known.clone.ensures.value in
     let code : known.borrow-push.new ≡ a ++ (b ++ [ it ]) =
       rw (known.push.ensures.value, known.append.ensures.elements, copy) (append_assoc a b [ it ]) in
@@ -161,8 +163,8 @@ round_is : (code b a test rest : List Instr) (i j : Instr)
     → ((((code ++ b) ++ a) ++ test) ++ [ i ]) ++ [ j ] ++ rest ≡ code ++ ((b ++ (a ++ (test ++ [ i, j ]))) ++ rest)
 round_is code b a test rest i j = grind append_assoc
 
-pub selecting-select_code-loop-x-preserved : goal.selecting-select_code-loop-x-preserved-goal
-selecting-select_code-loop-x-preserved known =
+pub selecting-selects-loop-x-preserved : goal.selecting-selects-loop-x-preserved-goal
+selecting-selects-loop-x-preserved known =
     let test = known.args.test.now in
     let x = known.in-Some.field-0.now in
     let on_false = S.value_in known.in_ok-b.field-0 x in
@@ -174,18 +176,6 @@ selecting-select_code-loop-x-preserved known =
       is ∙ ap (λ it. known.borrow-append-4.new ++ it) (all_equal same_instr test clones are) in
     let whole = round_is known.loop-x.code on_false on_true test rest (Instr.Eqz Ty.I64) Instr.Select in
     grind (usual, known.loop-x.invariant, grown, whole)
-
-added_is : (old test rest : List Instr) (i : Instr) → ((old ++ test) ++ [ i ]) ++ rest ≡ old ++ (test ++ (i ∷ rest))
-added_is old test rest i = grind append_assoc
-
-pub selecting-branch_code-returns : goal.selecting-branch_code-returns-goal
-selecting-branch_code-returns known =
-    let test = known.args.test.old in
-    let is : S.branch_code (S.local_type known.args.promoted.now) test known.args.on_true known.args.on_false
-        ≡ test ++ (Instr.Eqz Ty.I64 ∷ if_else nothing known.args.on_false known.args.on_true) =
-      grind usual in
-    rw (known.push_if.ensures.value, known.push.ensures.value, known.append-2.ensures.elements, known.plain.ensures.value, is)
-      (added_is known.args.out.old test (if_else nothing known.args.on_false known.args.on_true) (Instr.Eqz Ty.I64))
 
 pub selecting-effect-returns-then-not-eq : goal.selecting-effect-returns-then-not-eq-goal
 selecting-effect-returns-then-not-eq known =
@@ -213,39 +203,57 @@ selecting-effect-returns-2 known =
 
 -- ---- And that is what the AnTT backend gives
 
-as_theirs : (promoted : List Promoted) (test on_true on_false : List Instr) {result : Option (List Instr)}
-    → result ≡ S.select_code (S.local_type promoted) test on_true on_false
-    → (names : Names) (t a b : Code)
-    → HasNoNull names
-    → IsCode names test t
-    → IsCode names on_true a
-    → IsCode names on_false b
-    → GivesCode names result (B.select_code (B.local_type (map promoted_of promoted)) t a b)
-as_theirs promoted test on_true on_false is names t a b no_null is_test is_true is_false =
-    subst (λ it. GivesCode names it (B.select_code (B.local_type (map promoted_of promoted)) t a b)) (sym is)
-      (select_is names no_null promoted test on_true on_false t a b is_test is_true is_false)
-
-pub selecting-select_code-returns-then-len-gt24-clause-same : goal.selecting-select_code-returns-then-len-gt24-clause-same-goal
-selecting-select_code-returns-then-len-gt24-clause-same known =
-    as_theirs known.args.promoted.now known.args.test.now known.args.on_true.now known.args.on_false.now {result = none}
+pub selecting-select_code-returns-then-is_none : goal.selecting-select_code-returns-then-is_none-goal
+selecting-select_code-returns-then-is_none known names t a b is_test is_true is_false =
+    let promoted = known.args.promoted.now in
+    let own = S.select_code true (S.local_type promoted) known.args.test.now known.args.on_true.now known.args.on_false.now in
+    surely_none names own (B.select_code (B.local_type (map promoted_of promoted)) t a b)
+      (select_is names promoted true known.args.test.now known.args.on_true.now known.args.on_false.now t a b is_test is_true
+        is_false)
       (grind usual)
 
-pub selecting-select_code-returns-in_err-a-clause-same : goal.selecting-select_code-returns-in_err-a-clause-same-goal
-selecting-select_code-returns-in_err-a-clause-same known =
-    as_theirs known.args.promoted.now known.args.test.now known.args.on_true.now known.args.on_false.now {result = none}
-      (grind usual)
+pub selecting-select_code-returns : goal.selecting-select_code-returns-goal
+selecting-select_code-returns known names t a b is_test is_true is_false =
+    let promoted = known.args.promoted.now in
+    let own = S.select_code false (S.local_type promoted) known.args.test.now known.args.on_true.now known.args.on_false.now in
+    surely_some names own (B.select_code (B.local_type (map promoted_of promoted)) t a b) known.in_ok-selects.field-0
+      (select_is names promoted false known.args.test.now known.args.on_true.now known.args.on_false.now t a b is_test is_true
+        is_false)
+      (sym known.selects-2.ensures.value ∙ known.in_ok-selects.is)
 
-pub selecting-select_code-returns-in_err-b-clause-same : goal.selecting-select_code-returns-in_err-b-clause-same-goal
-selecting-select_code-returns-in_err-b-clause-same known =
-    as_theirs known.args.promoted.now known.args.test.now known.args.on_true.now known.args.on_false.now {result = none}
-      (grind usual)
+pub selecting-branch_code-returns-in-Some : goal.selecting-branch_code-returns-in-Some-goal
+selecting-branch_code-returns-in-Some known names t a b is_test is_true is_false =
+    let found = known.select_code.ensures.value names t a b
+      (subst (λ it. IsCode names it t) (sym known.deref.ensures.value) is_test)
+      (subst (λ it. IsCode names it a) (sym known.deref-2.ensures.value) is_true)
+      (subst (λ it. IsCode names it b) (sym known.deref-3.ensures.value) is_false) in
+    let code = known.in-Some.field-0 in
+    let gives = subst (λ it. IfSome it λ found. GivesCode names found (B.select_code (B.local_type (map promoted_of known.args.promoted.now)) t a b)) known.in_ok-select_code.is found in
+    let taken : IsCode names code (B.branch_code (map promoted_of known.args.promoted.now) t a b) =
+      select_taken names known.args.promoted.now code t a b (subst (λ it. GivesCode names it (B.select_code (B.local_type (map promoted_of known.args.promoted.now)) t a b)) known.in-Some.is gives) in
+    grind (usual, taken, map-append (token_of names) known.args.out.old code)
 
-pub selecting-select_code-returns-clause-same : goal.selecting-select_code-returns-clause-same-goal
-selecting-select_code-returns-clause-same known =
-    as_theirs known.args.promoted.now known.args.test.now known.args.on_true.now known.args.on_false.now
-      {result = known.after-if-is_worth_it.value} (grind usual)
+no_selects : (names : Names) (found : Option (List Instr)) (its : Option Code)
+    → GivesCode names found its
+    → found ≡ none
+    → GivesCode names none its
+no_selects names found its gives is = rw (sym is) gives
 
-pub selecting-branch_code-returns-clause-same : goal.selecting-branch_code-returns-clause-same-goal
-selecting-branch_code-returns-clause-same known names t a b no_null is_test is_true is_false =
-    branch_is names no_null known.args.promoted.now known.args.test.old known.args.on_true known.args.on_false t a b is_test
-      is_true is_false
+added_is : (names : Names) (old test rest : List Instr) (i : Instr) (code : Code)
+    → IsCode names (test ++ (i ∷ rest)) code
+    → Emits names old (((old ++ test) ++ [ i ]) ++ rest) code
+added_is names old test rest i code is =
+    grind (is, append_assoc, map-append (token_of names) old (test ++ (i ∷ rest)))
+
+pub selecting-branch_code-returns : goal.selecting-branch_code-returns-goal
+selecting-branch_code-returns known names t a b is_test is_true is_false =
+    let found = known.select_code.ensures.value names t a b
+      (subst (λ it. IsCode names it t) (sym known.deref.ensures.value) is_test)
+      (subst (λ it. IsCode names it a) (sym known.deref-2.ensures.value) is_true)
+      (subst (λ it. IsCode names it b) (sym known.deref-3.ensures.value) is_false) in
+    let gives = subst (λ it. IfSome it λ found. GivesCode names found (B.select_code (B.local_type (map promoted_of known.args.promoted.now)) t a b)) known.in_ok-select_code.is found in
+    let is = branch_is names known.args.promoted.now known.args.test.old known.args.on_true known.args.on_false t a b is_test
+      is_true is_false (no_selects names known.in_ok-select_code.field-0 _ gives (grind usual)) in
+    let more = added_is names known.args.out.old known.args.test.old (if_else nothing known.args.on_false known.args.on_true)
+      (Instr.Eqz Ty.I64) _ is in
+    grind (usual, more)

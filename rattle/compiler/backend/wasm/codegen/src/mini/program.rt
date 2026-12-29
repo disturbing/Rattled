@@ -7,19 +7,22 @@
 ghost { from Rattle.layout.specs.Handles use Agrees, Meaning, value_of };
 ghost { from Rattle.layout.specs.Interpreting use IsMeaningOf, Learns, argument_of };
 ghost { from Rattle.layout.specs.Shape use as_extent };
-ghost { from Rattle.mir.specs.Items use impl_of };
+ghost { from Rattle.mir.specs.Items use generics_of, impl_of };
 ghost { from Rattle.mir.specs.Meaning use ty_of };
+ghost { from RattleLanguage.Types use instantiate };
+ghost { from std.List use map };
 ghost { from Rattle.wasm32.specs.Commands use KeepsNumbers, Unchanged };
 ghost { from Rattle.wasm32.specs.Noted use IsNoted };
 ghost { from Rattle.wasm32.specs.ObjectLayout use InstanceShape };
 ghost { from Rattle.wasm32.specs.Placed use number_in };
+ghost { from Rattle.wasm32.types use mini-words-Item as Item };
 ghost { use Rattle.wasm_theory.specs.Mini.Data as D };
 ghost { use Rattle.wasm_theory.specs.Mini.Layouts as L };
 ghost { use Rattle.wasm_theory.specs.Mini.Objects as O };
 ghost { from RattleDenotation.Context use Context, concrete };
 ghost { from RattleLanguage.Types use GenericArgs, part_of, scalar, witness_of };
-ghost { from RattleLemmas.Options use IfSome };
-ghost { from std.Option use some };
+ghost { from RattleLemmas.Options use IfSome, IsSomeAnd };
+ghost { from std.Option use none, some };
 
 use crate::next_number;
 use crate::mini::frames::Plan;
@@ -60,7 +63,9 @@ impl Places {
         Some(())
     }
 
-    pub fn take_noted(&mut self) -> Vec<Item> {
+    pub fn take_noted(&mut self) -> Vec<Item>
+        ensures { (item : Item) → number_in self.new item ≡ none }
+    {
         self.numbers.clear();
         std::mem::take(&mut self.noted)
     }
@@ -159,7 +164,13 @@ impl<'a> Program<'a> {
         &mut self,
         generics: &Generics<'_>,
         arguments: &[Concrete],
-    ) -> Option<Environment> {
+    ) -> Option<Environment>
+        ensures value {
+            Learns self.old.types self.new.types λ m. IfSome result λ found.
+              IsSomeAnd (instantiate m.program (generics_of generics.now) (map (value_of m) arguments.now)) (Agrees m found)
+        }
+        ensures same { Unchanged self.old self.new }
+    {
         if self.types.owns_all(arguments) {
             self.types.instantiate(generics, arguments).ok()
         } else {

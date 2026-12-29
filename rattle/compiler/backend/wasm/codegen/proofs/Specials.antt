@@ -1,0 +1,370 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What an assignment that no command computes is in the AnTT backend.
+
+mod Specials where
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.wasm32.specs.Casting use IsForm
+from Rattle.mir.specs.Meaning use binary_op_of, int_ty_of, operand_of, unary_op_of
+from Rattle.wasm32.specs.Emitted use Names, float_ty_of, token_of, tokens
+from Rattle.wasm32.specs.Pushed use Emits
+from Rattle.wasm32.specs.Same use IsCode
+from Rattle.wasm32.specs.Special use assigned, IsCast, IsFloating, IsHosted, IsRead, cast_as, form_of
+from Rattle.wasm32.specs.Meant use passed_of
+from RattleDenotation.Context use Context, concrete
+from RattleLanguage.Options use bind, is_some, traverse
+from RattleLanguage.Proofs.Usable.Lists use split_option
+from RattleLemmas.Options use IfSome
+from Rattle.mir.types use
+    operator-BinaryOp as BinaryOp, operator-Mode as Mode, operator-UnaryOp as UnaryOp, rvalue-Operand as Operand
+use Rattle.wasm_theory.specs.Backend.Words as W
+from std.Logic use inl, inr, ◌⊎◌
+use Rattle.wasm_theory.specs.Mini.Frames as F
+use Rattle.wasm_theory.specs.Mini.Statements.Calls as C
+from RattleLanguage.Syntax use Operand as SourceOperand
+use Rattle.wasm_theory.specs.Mini.Item as I
+use Rattle.wasm_theory.specs.Mini.Operands as P
+use Rattle.wasm_theory.specs.Mini.Simple as Simple
+use Rattle.wasm_theory.specs.Mini.Statements.Scalars as Scalars
+from std.Bool use Bool, false, true
+from Rattle.wasm32.specs.Commands use Claim, Notes, Writes, learn
+from Rattle.wasm32.specs.Held use Word, command_of
+from Rattle.wasm32.specs.Ready use Goal, Written
+from Rattle.wasm32.types use
+    mini-program-Inside as Inside, mini-words-Command as Command, bodies-Form as Form,
+    bodies-special-Floating as Floating, bodies-special-Hosted as Hosted, bodies-special-Read as Read,
+    syntax-FloatTy as FloatTy, syntax-Instr as Instr
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+from RattleIeee.Float use binary32, binary64
+from RattleLanguage.Syntax use Intrinsic, Rvalue, Ty, assign, int, map_pages, remap_pages, system_call, unmap_pages
+from RattleLanguage.Types use Concrete, scalar
+from Wasm.Syntax use Code, done, ◌then◌, ◌⨾◌
+from native.List use drop, length, replicate, take
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌≡◌
+
+-- ---- What was written since there were `before`
+
+pub record Since (names : Names) (before after : List Instr) (code : Code) : Type 0 where
+  pub longer : length before ≤ length after
+  pub new : IsCode names (drop (length before) after) code
+  pub old : map (token_of names) (take (length before) after) ≡ map (token_of names) before
+
+since_in : {A C : Type 0} (f : A → C) (before after : List A) (more : List C) → map f after ≡ map f before ++ more
+    → (length before ≤ length after) × (map f (drop (length before) after) ≡ more)
+      × (map f (take (length before) after) ≡ map f before)
+since_in f [] after more is = (omega, is, refl)
+since_in f (x ∷ before) [] more is = absurd (grind only (is))
+since_in f (x ∷ before) (y ∷ after) more is =
+    let tail : map f after ≡ map f before ++ more = grind only (is) in
+    let head : f y ≡ f x = grind only (is) in
+    let (longer, new, old) = since_in f before after more tail in
+    (omega longer, new, grind only (head, old))
+
+pub since : {names : Names} (before after : List Instr) (code : Code) → Emits names before after code
+    → Since names before after code
+since {names} before after code is =
+    let (longer, new, old) = since_in (token_of names) before after (tokens code) is in
+    record { longer = longer; new = new; old = old }
+
+-- ---- Casts
+
+pub type_for : Form → Concrete
+type_for (Form.AsAWord ty) = scalar (int (int_ty_of ty))
+type_for (Form.AsAFloat FloatTy.F32) = scalar (Ty.float binary32)
+type_for (Form.AsAFloat FloatTy.F64) = scalar (Ty.float binary64)
+
+pub is_for : (form : Form) → IsForm form (type_for form)
+unfolding type_for
+is_for (Form.AsAWord ty) = refl
+is_for (Form.AsAFloat FloatTy.F32) = refl
+is_for (Form.AsAFloat FloatTy.F64) = refl
+
+pub cast_is : (from into : Form) (old new : Concrete) → IsForm from old → IsForm into new
+    → B.cast_code old new ≡ cast_as from into
+cast_is (Form.AsAWord a) (Form.AsAWord b) old new first second = grind (first, second)
+cast_is (Form.AsAWord a) (Form.AsAFloat g) old new first second = grind (first, second)
+cast_is (Form.AsAFloat f) (Form.AsAWord b) old new first second = grind (first, second)
+cast_is (Form.AsAFloat f) (Form.AsAFloat g) old new first second = grind (first, second)
+
+pub form_is : (form : Form) (own : Concrete) → IsForm form own → B.number_form own ≡ some (form_of form)
+form_is (Form.AsAWord a) own is = grind (is)
+form_is (Form.AsAFloat f) own is = grind (is)
+
+pub then-assoc : (a b c : Code) → (a then b) then c ≡ a then (b then c)
+then-assoc done _ _ = refl
+then-assoc (it ⨾ rest) b c = ap (λ more. it ⨾ more) (then-assoc rest b c)
+
+-- What a call gave, once it is known that it gave something.
+pub taken : {A : Type 0} {P : A → Type 0} {result : Option A} {it : A} → result ≡ some it → IfSome result P → P it
+taken {P = P} is holds = subst (λ r. IfSome r P) is holds
+
+mod _ (context : Context) (plan : F.Plan) (old new : Ty) (a : SourceOperand) {own next : Concrete} (from into : Form)
+    (read : Read)
+    (old_is : concrete context old ≡ some own) (first : IsForm from own)
+    (new_is : concrete context new ≡ some next) (second : IsForm into next)
+    (same : operand_of read.a ≡ a) (goes : IsRead context plan read) where
+  pub is_cast : IsCast context plan old new a (Floating.Cast from into read)
+  is_cast =
+      let code = cast_is from into own next first second in
+      let enter = form_is from own first in
+      let leave = form_is into next second in
+      let word : C.as_word context plan a ≡ some (passed_of read.it) = subst (λ it. C.as_word context plan it ≡ some
+          (passed_of read.it)) same goes in
+      record {
+        around = λ frame limit temporary to. grind (old_is, new_is, code, enter, leave, word, then-assoc);
+        direct = λ frame limit temporary to. grind (old_is, new_is, code, enter, leave, word, same, then-assoc);
+      }
+
+-- ---- The host's intrinsics, by how many operands they have
+
+pub one_of : {A : Type 0} (xs : List A) → length xs ≡ 1 → (a : A) × (xs ≡ [ a ])
+one_of [] is = absurd (omega is)
+one_of (a ∷ []) _ = (a, refl)
+one_of (_ ∷ _ ∷ _) is = absurd (omega is)
+
+pub two_of : {A : Type 0} (xs : List A) → length xs ≡ 2 → (a b : A) × (xs ≡ [ a, b ])
+two_of [] is = absurd (omega is)
+two_of (_ ∷ []) is = absurd (omega is)
+two_of (a ∷ b ∷ []) _ = (a, b, refl)
+two_of (_ ∷ _ ∷ _ ∷ _) is = absurd (omega is)
+
+pub three_of : {A : Type 0} (xs : List A) → length xs ≡ 3 → (a b c : A) × (xs ≡ [ a, b, c ])
+three_of [] is = absurd (omega is)
+three_of (_ ∷ []) is = absurd (omega is)
+three_of (_ ∷ _ ∷ []) is = absurd (omega is)
+three_of (a ∷ b ∷ c ∷ []) _ = (a, b, c, refl)
+three_of (_ ∷ _ ∷ _ ∷ _ ∷ _) is = absurd (omega is)
+
+pub one_less : {A : Type 0} (n : ℕ) (it : A) → n < 6 → replicate (6 - n) it ≡ it ∷ replicate (6 - (n + 1)) it
+unfolding replicate
+one_less n it less = ap (λ count. replicate count it) {x = 6 - n} {y = suc (6 - (n + 1))} omega
+
+pub traverse_length : {A C : Type 0} (f : A → Option C)
+    (xs : List A) {ys : List C} → traverse f xs ≡ some ys → length ys ≡ length xs
+unfolding traverse
+traverse_length f [] is = grind (is)
+traverse_length f (x ∷ xs) is = elim (split_option (f x)) [
+  | inl absent ↦ absurd (grind (is, absent))
+  | inr (y, there) ↦ elim (split_option (traverse f xs)) [
+      | inl absent ↦ absurd (grind (is, there, absent))
+      | inr (ys, rest) ↦ grind (is, there, rest, traverse_length f xs rest)
+    ]
+]
+
+mod _ (context : Context) (plan : F.Plan) where
+  pub map_is : (own : _) → length (map operand_of own.now) ≡ 1 → IsHosted context plan map_pages
+      (map operand_of own.now) (some (Hosted.Call 3 own))
+  unfolding B.host_call B.atomic
+  map_is own count =
+      let (a, is) = one_of (map operand_of own.now) count in
+      (omega, λ frame limit t to. (grind (is, then-assoc), grind (is)))
+
+  pub unmap_is : (own : _) → length (map operand_of own.now) ≡ 2 → IsHosted context plan unmap_pages
+      (map operand_of own.now) (some (Hosted.Call 4 own))
+  unfolding B.host_call B.atomic
+  unmap_is own count =
+      let (a, b, is) = two_of (map operand_of own.now) count in
+      (omega, λ frame limit t to. (grind (is, then-assoc), grind (is)))
+
+  pub remap_is : (own : _) → length (map operand_of own.now) ≡ 3 → IsHosted context plan remap_pages
+      (map operand_of own.now) (some (Hosted.Call 5 own))
+  unfolding B.host_call B.atomic
+  remap_is own count =
+      let (a, b, c, is) = three_of (map operand_of own.now) count in
+      (omega, λ frame limit t to. (grind (is, then-assoc), grind (is)))
+
+  pub system_is : (own : _) (name : _) (operands : List SourceOperand) (number : ℕ) → length own.now ≤ 6
+      → B.call_number name ≡ some number → map operand_of own.now ≡ take 6 operands
+      → IsHosted context plan (system_call name) operands (some (Hosted.System number own))
+  unfolding B.atomic
+  system_is own name operands number few found same = (few, λ frame limit t to. (grind (found, same, then-assoc),
+      grind))
+
+  mod _ (operands : List SourceOperand) where
+    pub wait_is : IsHosted context plan Intrinsic.wait operands (some Hosted.Zero)
+    unfolding B.atomic
+    wait_is = (tt, λ frame limit t to. (grind (then-assoc), grind))
+
+    pub wake_is : IsHosted context plan Intrinsic.wake operands (some Hosted.Zero)
+    unfolding B.atomic
+    wake_is = (tt, λ frame limit t to. (grind (then-assoc), grind))
+
+    pub spawn_is : IsHosted context plan Intrinsic.spawn operands (some Hosted.Zero)
+    unfolding B.atomic
+    spawn_is = (tt, λ frame limit t to. (grind (then-assoc), grind))
+
+    pub no_map : (length operands ≡ 1 → ⊥) → IsHosted context plan map_pages operands none
+    unfolding B.atomic
+    no_map few frame limit t to = grind (few)
+
+    pub no_unmap : (length operands ≡ 2 → ⊥) → IsHosted context plan unmap_pages operands none
+    unfolding B.atomic
+    no_unmap few frame limit t to = grind (few)
+
+    pub no_remap : (length operands ≡ 3 → ⊥) → IsHosted context plan remap_pages operands none
+    unfolding B.atomic
+    no_remap few frame limit t to = grind (few)
+
+pub first_six : {A C : Type 0} (f : A → C) (n : ℕ) (xs : List A) → map f (take n xs) ≡ take n (map f xs)
+first_six f zero xs = grind
+first_six f (suc n) [] = grind
+first_six f (suc n) (x ∷ xs) = grind (first_six f n xs)
+
+pub at_most : {A : Type 0} (n : ℕ) (xs : List A) → length (take n xs) ≤ n
+at_most zero xs = grind
+at_most (suc n) [] = grind
+at_most (suc n) (x ∷ xs) = grind (at_most n xs)
+
+pub whole_six : {A : Type 0} (n : ℕ) (xs : List A) → length xs ≤ n → take n xs ≡ xs
+whole_six n [] less = grind
+whole_six zero (x ∷ xs) less = absurd (omega less)
+whole_six (suc n) (x ∷ xs) less = grind (whole_six n xs (omega less))
+
+-- ---- Floats
+
+pub also : {A : Type 0} {P Q : A → Type 0} (result : Option A) → IfSome result P →
+    ((it : A) → P it → Q it) → IfSome result Q
+also (some it) holds more = more it holds
+also none _ _ = tt
+
+mod _ (context : Context) (plan : F.Plan) where
+  pub binary_is : (op : BinaryOp) (ty : Ty) (a b : SourceOperand) (f : FloatTy) (first second : Read)
+      → bind (concrete context ty) B.float_type ≡ some (float_ty_of f)
+      → operand_of first.a ≡ a → IsRead context plan first → operand_of second.a ≡ b → IsRead context plan second
+      → IsFloating context plan (Rvalue.binary (binary_op_of op) ty a b) (Floating.Binary op f first second)
+  binary_is op ty a b f first second typed same goes same' goes' = record {
+    around = λ frame limit t to. grind (typed, sym same, goes, sym same', goes', then-assoc);
+    direct = λ frame limit t to. grind (typed, sym same, goes, sym same', goes', then-assoc);
+  }
+
+  pub unary_is : (op : UnaryOp) (ty : Ty) (a : SourceOperand) (f : FloatTy) (first : Read)
+      → bind (concrete context ty) B.float_type ≡ some (float_ty_of f)
+      → operand_of first.a ≡ a → IsRead context plan first
+      → IsFloating context plan (Rvalue.unary (unary_op_of op) ty a) (Floating.Unary op f first)
+  unary_is op ty a f first typed same goes = record {
+    around = λ frame limit t to. grind (typed, sym same, goes, then-assoc);
+    direct = λ frame limit t to. grind (typed, sym same, goes, then-assoc);
+  }
+
+  pub constant_is : (format : _) (ty : Ty) (own bits : ℕ) → own ≡ bits
+      → ((frame : W.Frame) (limit t : ℕ)
+          → bind (concrete context ty) (λ own. B.nan_constant frame limit context plan t own bits) ≡ some tt)
+      → IsFloating context plan (Rvalue.choose_bits format (SourceOperand.constant ty bits)) (Floating.Constant own)
+  constant_is format ty own bits same nan = record {
+    around = λ frame limit t to. grind (same, nan frame limit t);
+    direct = λ frame limit t to. grind (same, nan frame limit t);
+  }
+
+  mod _ (result : Option Floating) (old new : Ty) (a : SourceOperand) (casts : IfSome result
+      (IsCast context plan old new a)) where
+    pub cast_to : IfSome result (IsFloating context plan (Rvalue.cast old new a))
+    cast_to = also {P = IsCast context plan old new a} {Q = IsFloating context plan
+        (Rvalue.cast old new a)} result casts
+        λ _ it. record { around = it.around; direct = it.direct }
+
+    pub truncating_to : IfSome result (IsFloating context plan (Rvalue.truncating_cast old new a))
+    truncating_to = also {P = IsCast context plan old new a} {Q = IsFloating context plan
+        (Rvalue.truncating_cast old new a)} result casts
+        λ _ it. record { around = it.around; direct = it.direct }
+
+    pub saturating_to : IfSome result (IsFloating context plan (Rvalue.saturating_cast old new a))
+    saturating_to = also {P = IsCast context plan old new a} {Q = IsFloating context plan
+        (Rvalue.saturating_cast old new a)} result casts
+        λ _ it. record { around = it.around; direct = it.direct }
+
+    pub rounding_to : (mode : _) → IfSome result (IsFloating context plan (Rvalue.rounding_cast mode old new a))
+    rounding_to mode = also {P = IsCast context plan old new a} {Q = IsFloating context plan
+        (Rvalue.rounding_cast mode old new a)} result casts
+        λ _ it. record { around = it.around; direct = it.direct }
+
+-- ---- What no command computes
+
+-- No operation on whole numbers has a float.
+record NotWhole (own : Concrete) : Type 0 where
+  binaries : (op : _) (x y : _) → Scalars.apply_binary op own x y ≡ none
+  kinds : Scalars.as_int own ≡ none
+  wholes : (x : _) → Scalars.if_whole own x ≡ none
+
+not_whole : (own : Concrete) → is_some (B.float_type own) ≡ true → NotWhole own
+not_whole own is = record { binaries = λ op x y. grind (is); kinds = grind (is); wholes = λ x. grind (is) }
+
+mod _ (context : Context) (plan : F.Plan) (places : I.Places) where
+  abbrev pub Beyond : Rvalue → Type 0
+  Beyond rvalue = (to : ℕ) → Simple.simple context plan places (assign to rvalue) ≡ none
+
+  abbrev pub HasFloat : Ty → Type 0
+  HasFloat ty = is_some (bind (concrete context ty) B.float_type) ≡ true
+
+  found_float : (ty : Ty) → HasFloat ty → (own : Concrete) × (concrete context ty ≡ some own) × NotWhole own
+  found_float ty is = elim (split_option (concrete context ty)) [
+    | inl absent ↦ absurd (grind (is, absent))
+    | inr (own, there) ↦ (own, there, not_whole own (grind (is, there)))
+  ]
+
+  pub binary_beyond : (op : _) (ty : Ty) (a b : SourceOperand) → HasFloat ty → Beyond (Rvalue.binary op ty a b)
+  unfolding Simple.simple Simple.evaluate Scalars.computed
+  binary_beyond op ty a b is to = let (own, there, float) = found_float ty is in grind (there, float.binaries,
+      float.kinds, float.wholes)
+
+  pub nan_beyond : (op : _) (ty : Ty) (a : SourceOperand) (format : _) → concrete context ty ≡ some (scalar
+      (Ty.maybe_nan format))
+      → Beyond (Rvalue.unary op ty a)
+  unfolding Simple.simple Simple.evaluate Scalars.computed
+  nan_beyond op ty a format is to = grind (is)
+
+  pub unary_beyond : (op : UnaryOp) (ty : Ty) (a : SourceOperand) (format : _) → concrete context ty ≡ some (scalar
+      (Ty.float format))
+      → (op ≡ UnaryOp.Neg → ⊥) → (op ≡ UnaryOp.Abs Mode.Strict → ⊥) → Beyond (Rvalue.unary (unary_op_of op) ty a)
+  unfolding Simple.simple Simple.evaluate Scalars.computed
+  unary_beyond op ty a format is no_neg no_abs to = grind (is, no_neg, no_abs)
+
+  pub cast_beyond : (old new : Ty) (a : SourceOperand) → HasFloat old ⊎ HasFloat new → Beyond (Rvalue.cast old new a)
+  unfolding Simple.simple Simple.evaluate Scalars.computed
+  cast_beyond old new a (inl is) to = let (own, there, float) = found_float old is in grind (there, float.binaries,
+      float.kinds, float.wholes)
+  cast_beyond old new a (inr is) to = let (own, there, float) = found_float new is in grind (there, float.binaries,
+      float.kinds, float.wholes)
+
+  pub truncating_beyond : (old new : Ty) (a : SourceOperand) → HasFloat old ⊎ HasFloat new → Beyond
+      (Rvalue.truncating_cast old new a)
+  unfolding Simple.simple Simple.evaluate Scalars.computed
+  truncating_beyond old new a (inl is) to = let (own, there, float) = found_float old is in grind (there,
+      float.binaries, float.kinds, float.wholes)
+  truncating_beyond old new a (inr is) to = let (own, there, float) = found_float new is in grind (there,
+      float.binaries, float.kinds, float.wholes)
+
+  pub saturating_beyond : (old new : Ty) (a : SourceOperand) → HasFloat old ⊎ HasFloat new → Beyond
+      (Rvalue.saturating_cast old new a)
+  unfolding Simple.simple Simple.evaluate Scalars.computed
+  saturating_beyond old new a (inl is) to = let (own, there, float) = found_float old is in grind (there,
+      float.binaries, float.kinds, float.wholes)
+  saturating_beyond old new a (inr is) to = let (own, there, float) = found_float new is in grind (there,
+      float.binaries, float.kinds, float.wholes)
+
+  pub rounding_beyond : (mode : _) (old new : Ty) (a : SourceOperand) → Beyond (Rvalue.rounding_cast mode old new a)
+  unfolding Simple.simple Simple.evaluate Scalars.computed
+  rounding_beyond mode old new a to = grind
+
+  pub constant_beyond : (format : _) (ty : Ty) (bits : ℕ) → Beyond (Rvalue.choose_bits format
+      (SourceOperand.constant ty bits))
+  unfolding Simple.simple Simple.evaluate P.source
+  constant_beyond format ty bits to = grind
+
+-- ---- An assignment's code
+
+-- What `Inside::atomic` tells of its result.
+abbrev pub AtomicGives : Option (Command Word) → Intrinsic → List SourceOperand → ℕ → Claim
+AtomicGives result name operands to = λ m context plan places. IfSome result λ found. (frame : W.Frame) (limit t : ℕ)
+    → frame.places ≡ places → B.atomic frame limit context plan t name operands to ≡ some (command_of m found)
+
+abbrev pub Assigns : {A : Type 0} → Option A → (direct : Bool) → (before after : List Instr) →
+    (limit t to : ℕ) → Rvalue → Goal
+Assigns result direct before after limit t to rvalue = λ m names context plan frame.
+    direct ≡ false → Written names result before after (assigned frame limit context plan t to rvalue)
+
+pub as_notes : {a b : Inside} {goal : Claim} → Writes a b goal → Notes a b goal
+as_notes (made, (same, fixed)) = (learn made λ m _ it context places d e _. it context places d e,
+    ((λ item number at. grind (same, at), same.1, same.2), fixed))

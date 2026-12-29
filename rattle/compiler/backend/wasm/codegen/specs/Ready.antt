@@ -1,0 +1,114 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the code of a function's body is compared with: the AnTT backend's code for the same frame, wherever the program's
+-- items are.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.layout.specs.Handles use Agrees, Meaning
+from Rattle.layout.specs.Interpreting use IsMeaningOf, Learns
+from Rattle.wasm32.specs.Commands use Continues, Fixed, HasPlaces, plan_of
+from Rattle.wasm32.specs.Emitted use Names, token_of, tokens
+from Rattle.wasm32.specs.Held use item_of
+from Rattle.wasm32.specs.Placed use number_in
+from Rattle.wasm32.specs.Pushed use Emits
+from Rattle.wasm32.specs.Same use IsSame, promoted_of
+from Rattle.wasm32.types use
+    bodies-Homes as Homes, bodies-functions-Choice as Choice, mini-program-Inside as Inside,
+    mini-program-Places as Places, mini-program-Program as Program, mini-words-Item as Item, syntax-Function as Function,
+    syntax-Instr as Instr
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+use Rattle.wasm_theory.specs.Backend.Words as W
+use Rattle.wasm_theory.specs.Mini.Frames as F
+from RattleDenotation.Context use Context
+use Wasm.Syntax as S
+from std.Bool use Bool, false
+from std.List use List, [], map, ◌++◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- The AnTT backend compiles in the same frame, and `names` says where what the function has named so far is there.
+pub record Ready (m : Meaning) (names : Names) (own : Inside) (h : Homes) (context : Context) (frame : W.Frame) : Type 0 where
+  pub declarations : context.declarations ≡ m.program
+  pub environment : Agrees m own.environment.now context.environment
+  pub places : HasPlaces m own.program.old.places frame.places
+  pub addresses : (item : Item) (number : ℕ)
+      → number_in own.program.old.places item ≡ some number
+      → names.address number ≡ W.address_for frame (item_of m item) % 2 ^ 64
+  pub functions : (item : Item) (number place : ℕ)
+      → number_in own.program.old.places item ≡ some number
+      → frame.places (item_of m item) ≡ some place
+      → names.function number ≡ B.first_own + place
+  pub hosts : (number : ℕ) → number < 9 → names.own number ≡ number
+  pub thread : frame.thread ≡ 0
+  pub promoted : frame.promoted ≡ map promoted_of h.promoted.now
+  pub temporary : h.temporary + 2 < 2 ^ 64
+  pub memory : names.own h.lacks_memory ≡ 0
+  pub calls : h.all_calls ≡ false
+  pub room : own.plan.now.size < 2 ^ 30
+
+abbrev pub Goal : Type 1
+Goal = Meaning → Names → Context → F.Plan → W.Frame → Type 0
+
+abbrev pub InFrame : Meaning → (named fixed : Inside) → Homes → Goal → Type 0
+InFrame m named fixed h goal = (names : Names) (context : Context) (frame : W.Frame)
+    → Ready m names named h context frame → goal m names context (plan_of m fixed.plan.now) frame
+
+-- What holds of code whose items are all named already.
+abbrev pub Codes : Inside → Homes → Goal → Type 0
+Codes own h goal = (m : Meaning) → IsMeaningOf m own.program.old.types → InFrame m own own h goal
+
+-- The same, of code that may name more.
+abbrev pub Makes : (old new : Inside) → Homes → Goal → Type 0
+Makes old new h goal =
+    Learns old.program.old.types new.program.old.types (λ m. InFrame m new old h goal)
+    × (Continues old.program.old new.program.old × Fixed old new)
+
+-- Only the types that are known may have changed, and the items that are named.
+abbrev pub KeepsProgram : (old new : Program) → Type 0
+KeepsProgram old new =
+    Learns old.types new.types (λ _. Unit {0}) × ((new.statics ≡ old.statics) × (new.stack_bottom ≡ old.stack_bottom))
+
+abbrev pub Wanders : (old new : Inside) → Type 0
+Wanders old new = KeepsProgram old.program.old new.program.old × Fixed old new
+
+-- As `SameCode`, but `None` says nothing. The last way to write something needs no more.
+abbrev pub Written : {A : Type 0} → Names → Option A → (before after : List Instr) → Option S.Code → Type 0
+Written names (some _) before after (some code) = Emits names before after code
+Written _ (some _) _ _ none = ⊥
+Written _ none _ _ _ = Unit {0}
+
+-- Where a frame's code is compared with the AnTT backend's before any home is promoted. `lacks_memory` is the host's
+-- function that a full heap calls, which AnTT doesn't tell from an overflow.
+pub record Named (m : Meaning) (names : Names) (own : Places) (frame : W.Frame) (lacks_memory : ℕ)
+    (all_calls : Bool) : Type 0 where
+  pub places : HasPlaces m own frame.places
+  pub addresses : (item : Item) (number : ℕ)
+      → number_in own item ≡ some number → names.address number ≡ W.address_for frame (item_of m item) % 2 ^ 64
+  pub functions : (item : Item) (number place : ℕ)
+      → number_in own item ≡ some number
+      → frame.places (item_of m item) ≡ some place
+      → names.function number ≡ B.first_own + place
+  pub hosts : (number : ℕ) → number < 9 → names.own number ≡ number
+  pub thread : frame.thread ≡ 0
+  pub promoted : frame.promoted ≡ []
+  pub memory : names.own lacks_memory ≡ 0
+  pub calls : all_calls ≡ false
+
+abbrev pub GivesFunction : Names → Option Function → Option S.Function → Type 0
+GivesFunction names (some f) (some it) = IsSame names f it
+GivesFunction _ (some _) none = ⊥
+GivesFunction _ none _ = Unit {0}
+
+-- The choice that a function was compiled with.
+abbrev pub chosen_by : Option (Function × Choice) → B.Choice
+chosen_by (some (_, it)) = B.with_homes (map promoted_of it.own) it.kept
+chosen_by none = B.as_stub
+
+-- The code so far is the first of `whole`, and `rest` is what is left of it.
+abbrev pub AllCode : Names → (before after : List Instr) → (whole rest : Option S.Code) → Type 0
+AllCode names before after whole (some rest) = elim whole [
+  | some code ↦ map (token_of names) after ++ tokens rest ≡ map (token_of names) before ++ tokens code
+  | none ↦ ⊥
+]
+AllCode names before after whole none = whole ≡ none

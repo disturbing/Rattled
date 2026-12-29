@@ -4,7 +4,7 @@
 //! The whole program, as one module. The counterpart of `WasmBackend.Program`, which says what is where in
 //! memory.
 
-use crate::bodies::{CALLS_SYSTEM, FIRST_OWN, IN_A_PROGRAM, host_types};
+use crate::bodies::{CALLS_SYSTEM, FIRST_OWN, IN_A_PROGRAM, OVERFLOWS, host_types};
 use crate::calls::EXIT_NUMBER;
 use crate::encoder::{Encoded, Module, Piece, encoded_as_importing};
 use crate::helpers::helpers;
@@ -32,7 +32,7 @@ const SHORTEST_GAP: usize = 16;
 
 /// What a program's code depends on.
 pub fn mode_of(rewrites: Rewrites) -> Mode {
-    Mode { rewrites, stack_bottom: STACK_BOTTOM, has_canonical_nans: false }
+    Mode { rewrites, stack_bottom: STACK_BOTTOM, has_canonical_nans: false, lacks_memory: OVERFLOWS }
 }
 
 /// The functions, those that a host or the entry calls first, and the data, by number, in the order to lay them out.

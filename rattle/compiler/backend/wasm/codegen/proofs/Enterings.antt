@@ -1,0 +1,153 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What keeps a program but for the types that it knows, and the parts that an argument arrives in.
+
+mod Enterings where
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Instructions use Bits16, Bits32, Bits64, Bits8, Width
+from Rattle.assembler.specs.Machine use byte_count
+from Rattle.wasm32.specs.Commands use Claim, Fixed, Unchanged, Writes, chain, learn, stay
+from Rattle.wasm32.crate.proofs.Ready use noted
+from Rattle.wasm32.specs.Ready use Makes, Wanders, Written
+from Rattle.layout.specs.Handles use Meaning
+from Rattle.layout.specs.Interpreting use Learns
+from Rattle.wasm32.types use bodies-Homes as Homes, mini-program-Inside as Inside, syntax-Instr as Instr
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+use Rattle.wasm_theory.specs.Backend.Words as W
+use Rattle.wasm_theory.specs.Mini.Frames as F
+use Rattle.wasm_theory.specs.Mini.Words as M
+from Rattle.wasm32.specs.Calling use wrapped
+from Rattle.wasm32.specs.Held use Word, word_of
+from Rattle.wasm32.specs.Noted use WordNoted
+from Rattle.wasm32.types use mini-program-Places as Places
+from RattleLanguage.Syntax use Operand
+from RattleDenotation.Context use Context
+from RattleLanguage.Options use bind
+from RattleLanguage.Proofs.Usable.Lists use split_option
+from Wasm.Syntax use Code, ◌then◌
+from Rattle.wasm32.crate.proofs.Emitting use tokens-then
+from Rattle.wasm32.specs.Emitted use Names, Token, token_of, tokens
+from std.List use List, append_assoc, map, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+mod _ {h : Homes} {old new : Inside} where
+  pub learned : {P : Meaning → Type 0} → Learns old.program.old.types new.program.old.types P
+      → Unchanged old.program.old new.program.old → Fixed old new
+      → Makes old new h (λ m _ _ _ _. P m)
+  learned made (same, statics, bottom) fixed =
+      (learn made λ m _ it _ _ _ _. it, ((λ item number at. grind (same, at), statics, bottom), fixed))
+
+  pub written_in : {goal : Claim} → Writes old new goal
+      → Makes old new h (λ m _ context plan frame. goal m context plan frame.places)
+  written_in {goal} (made, ((same, statics, bottom), fixed)) =
+      noted {h = h} {old = old} {new = new} {goal = goal}
+        (learn made (λ m _ it context places d e _. it context places d e),
+          ((λ item number at. grind (same, at), statics, bottom), fixed))
+
+pub wanders_not : {a : Inside} → Wanders a a
+wanders_not = ((stay λ _ _. tt, (refl, refl)), (refl, refl, refl))
+
+pub wanders_on : {a b c : Inside} → Wanders a b → Wanders b c → Wanders a c
+wanders_on ((known, (statics, bottom)), (environment, plan, new)) ((more, (statics', bottom')), (environment', plan', new')) =
+    ((chain known more λ _ _ _ _. tt, (statics' ∙ statics, bottom' ∙ bottom)),
+      (environment' ∙ environment, plan' ∙ plan, new' ∙ new))
+
+mod _ (frame : W.Frame) (limit : ℕ) (context : Context) (plan : F.Plan) (t : ℕ) (from_ : M.Word) (depth : ℕ) where
+  abbrev parts : (fuel at left : ℕ) → Option Code
+  parts = B.receive_parts frame limit context plan t from_ depth
+
+  some_bytes : (w : Width) → 0 < byte_count w
+  some_bytes Bits8 = omega
+  some_bytes Bits16 = omega
+  some_bytes Bits32 = omega
+  some_bytes Bits64 = omega
+
+  -- Each part has a byte, so there is a step for each.
+  pub enough : (f g at left : ℕ) → left ≤ f → left ≤ g → parts f at left ≡ parts g at left
+  unfolding B.receive_parts
+  enough zero zero _ zero _ _ = refl
+  enough zero (suc _) _ zero _ _ = refl
+  enough (suc _) zero _ zero _ _ = refl
+  enough (suc _) (suc _) _ zero _ _ = refl
+  enough zero _ _ (suc n) few _ = absurd (omega few)
+  enough (suc _) zero _ (suc n) _ few = absurd (omega few)
+  enough (suc f) (suc g) at (suc n) first second =
+      elim (split_option (B.widest_part frame limit context plan t (depth - at) (suc n))) [
+        | inl absent ↦ grind only (absent)
+        | inr (w, there) ↦
+            let later = enough f g (at + byte_count w) (suc n - byte_count w)
+              (omega (first, some_bytes w)) (omega (second, some_bytes w)) in
+            grind only (there, later)
+      ]
+
+  pub goes : (fuel at left : ℕ) → 0 < left → left ≤ fuel
+      → parts fuel at left
+        ≡ (bind (B.widest_part frame limit context plan t (depth - at) left) λ w.
+            bind (W.store_in frame w (M.below (depth - at)) (M.load w (M.binary M.add from_ (M.number at)))) λ first.
+              bind (parts fuel (at + byte_count w) (left - byte_count w)) λ later. some (first then later))
+  unfolding B.receive_parts
+  goes _ _ zero some_left _ = absurd (omega some_left)
+  goes zero _ (suc _) _ enough_fuel = absurd (omega enough_fuel)
+  goes (suc fuel) at (suc n) _ fits =
+      elim (split_option (B.widest_part frame limit context plan t (depth - at) (suc n))) [
+        | inl absent ↦ grind only (absent)
+        | inr (w, there) ↦
+            let later = enough fuel (suc fuel) (at + byte_count w) (suc n - byte_count w)
+              (omega (fits, some_bytes w)) (omega (fits, some_bytes w)) in
+            grind only (there, later)
+      ]
+
+  pub all_there : (fuel at : ℕ) → parts fuel at 0 ≡ some Wasm.Syntax.done
+  unfolding B.receive_parts
+  all_there zero _ = refl
+  all_there (suc _) _ = refl
+
+abbrev pub SoFar : (prefix now : List Token) → Option Code → Type 0
+SoFar prefix now (some code) = now ≡ prefix ++ tokens code
+SoFar _ _ none = ⊥
+
+pub one_argument : {names : Names} {before after : List Instr} (prefix : List Token) (earlier argument : Option Code)
+    → SoFar prefix (map (token_of names) before) earlier
+    → Written {A = Unit {0}} names (some tt) before after argument
+    → SoFar prefix (map (token_of names) after) (bind earlier λ first. bind argument λ code. some (first then code))
+one_argument prefix (some first) (some code) done more = grind (done, more, tokens-then, append_assoc)
+one_argument _ (some _) none _ never = never
+one_argument _ none _ never _ = never
+
+-- ---- The two words of a result
+
+abbrev pub Plain : M.Word → Type 0
+Plain word = ((n : ℕ) × (word ≡ M.number n)) ⊎ ((w : Width) × (depth : ℕ) × (word ≡ M.load w (M.below depth)))
+
+below_noted : (m : Meaning) (places : Places) (w : Word) (depth : ℕ) → word_of m w ≡ M.below depth → WordNoted places w
+below_noted m places w depth is = grind (is)
+
+pub plain_noted : (m : Meaning) (places : Places) (w : Word) → Plain (word_of m w) → WordNoted places w
+plain_noted m places w (inl (n, is)) = grind (is)
+plain_noted m places (Word.load _ a) (inr (w, depth, is)) = below_noted m places a depth (grind (is))
+plain_noted m places w (inr (_, depth, is)) = grind (is, below_noted m places)
+
+plain_part : (depth bytes : ℕ) → Plain (wrapped (B.part_of depth bytes))
+plain_part _ zero = inl (0, refl)
+plain_part depth (suc n) = inr (B.part_width (suc n), depth, refl)
+
+pub same_wrapped : (frame : W.Frame) (w : M.Word) → W.word_code frame (wrapped w) ≡ W.word_code frame w
+unfolding W.word_code
+same_wrapped frame w = grind
+
+pub halves_plain : (plan : F.Plan) (a : Operand) (its : M.Word × M.Word) → B.halves_of plan a ≡ some its
+    → Plain (wrapped its.0) × Plain (wrapped its.1)
+unfolding B.halves_of
+halves_plain plan (Operand.copy local) its is = elim (split_option (plan.home local)) [
+  | inl absent ↦ absurd (grind (is, absent))
+  | inr (home, there) ↦
+      let same : its ≡ (B.part_of home.depth (min home.size 8), B.part_of (home.depth - 8) (home.size - 8)) =
+        grind (is, there) in
+      rw same (plain_part home.depth (min home.size 8), plain_part (home.depth - 8) (home.size - 8))
+]
+halves_plain plan (Operand.constant _ bits) its is =
+    let same : its ≡ (M.number bits, M.number (bits / 2 ^ 64)) = grind (is) in
+    rw same (inl (bits % 2 ^ 64, refl), inl (bits / 2 ^ 64 % 2 ^ 64, refl))

@@ -1,0 +1,60 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A frame, with other homes promoted, and before any is.
+
+mod Rehomed where
+from Prim.Native.Nat use ◌+◌, ◌<◌, ◌^◌
+from Rattle.wasm32.crate.proofs.Emitting use tokens-then
+from Rattle.wasm32.specs.Emitted use function_type_of, token_of, value_ty_of
+from Rattle.wasm32.specs.Ready use GivesFunction, Written
+from Rattle.wasm32.types use syntax-Function as Function, syntax-Instr as Instr
+from RattleLanguage.Options use bind
+use Wasm.Syntax as S
+from Wasm.Syntax use Code, ◌then◌
+from std.List use List, append_assoc, map-append, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from Rattle.layout.specs.Handles use Agrees, Meaning
+from Rattle.wasm32.specs.Emitted use Names
+from Rattle.wasm32.specs.Ready use Named, Ready
+from Rattle.wasm32.specs.Same use promoted_of
+from Rattle.wasm32.types use bodies-Homes as Homes, mini-program-Inside as Inside
+use Rattle.wasm_theory.specs.Backend.Words as W
+from RattleDenotation.Context use Context
+from std.Bool use false
+from std.List use [], map
+from std.Path use refl, ◌≡◌
+
+mod _ {m : Meaning} {names : Names} {own : Inside} {context : Context} {frame : W.Frame} where
+  pub rehomed : {h : Homes} (g : Homes) → g.temporary + 2 < 2 ^ 64 → names.own g.lacks_memory ≡ 0 → g.all_calls ≡ false
+      → Ready m names own h context frame
+      → Ready m names own g context (record frame { promoted = map promoted_of g.promoted.now })
+  rehomed g few traps proved it = record {
+    declarations = it.declarations; environment = it.environment; places = it.places; addresses = it.addresses;
+    functions = it.functions; hosts = it.hosts; thread = it.thread; promoted = refl; temporary = few;
+    memory = traps; calls = proved; room = it.room;
+  }
+
+  pub at_first : (lacks_memory : _) (all_calls : _) → Named m names own.program.old.places frame lacks_memory all_calls
+      → context.declarations ≡ m.program → Agrees m own.environment.now context.environment
+      → own.plan.now.size < 2 ^ 30
+      → Ready m names own (record { promoted = record { now = [] }; temporary = 0; lacks_memory = lacks_memory; all_calls = all_calls }) context
+          frame
+  at_first _ _ it declares agrees room = record {
+    declarations = declares; environment = agrees; places = it.places; addresses = it.addresses;
+    functions = it.functions; hosts = it.hosts; thread = it.thread; promoted = it.promoted; temporary = omega;
+    memory = it.memory; calls = it.calls; room = room;
+  }
+
+-- A function's code: what enters it, its body, and nothing after.
+pub finished : {names : Names} {a b c : List Instr} (f : Function) (type : S.FunctionType) (locals : List S.ValueTy)
+    (enter code : Option Code)
+    → function_type_of f.ty ≡ type → map value_ty_of f.locals ≡ locals
+    → a ≡ [] → f.body ≡ c ++ Instr.Unreachable ∷ []
+    → Written {A = Unit {0}} names (some tt) a b enter → Written {A = Unit {0}} names (some tt) b c code
+    → GivesFunction names (some f) (bind enter λ first. bind code λ body.
+        some (record { type = type; locals = locals; body = first then (body then W.one S.unreachable) }))
+finished {names} f type locals (some first) (some body) is same new whole entered ran =
+    (is, same, grind (new, whole, entered, ran, tokens-then, append_assoc, map-append (token_of names)))
+finished f type locals (some first) none is same new whole entered ran = absurd ran
+finished f type locals none _ is same new whole entered ran = absurd entered

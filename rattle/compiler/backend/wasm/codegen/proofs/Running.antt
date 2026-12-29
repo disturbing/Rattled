@@ -1,0 +1,291 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How the AnTT backend's code of a body starts, by the statements that come first.
+
+mod Running where
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌
+from Rattle.core.specs.Lemmas.Traits.Iterator use collects_all
+from Rattle.core.specs.Sequences.Slice use Gets
+from Rattle.core.specs.Traits.Iterator use Collects, Drains, Lifted, Pushes, YieldsFirst
+from Rattle.wasm32.crate.proofs.Closing use just_added
+from Rattle.wasm32.crate.proofs.Levels use then_assoc
+from Rattle.wasm32.specs.Levels use has_bodies, taken, ways_of
+from Rattle.wasm32.specs.Reversed use reversed
+from Rattle.wasm32.specs.Special use assigned
+from RattleOwnership.References use RefValue
+use RattleLanguage.Syntax as Syntax
+use Wasm.Syntax as S
+from native.List use get_elem?, length, length-append
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+from Rattle.wasm_theory.specs.Backend.Selecting use branch_code, local_type, select_code
+use Rattle.wasm_theory.specs.Backend.Words as W
+use Rattle.wasm_theory.specs.Mini.Frames as F
+use Rattle.wasm_theory.specs.Mini.Operands as P
+use Rattle.wasm_theory.specs.Mini.Control as C
+from Rattle.wasm_theory.specs.Mini.Numbers use Number
+use Rattle.wasm_theory.specs.Mini.Simple as Simple
+use Rattle.wasm_theory.specs.Mini.Words as M
+from RattleDenotation.Context use Context
+from RattleDenotation.Tables use late_method
+from RattleLanguage.Options use bind, is_some, only_if
+from RattleLanguage.Syntax use Body, Operand, Statement, cond, skip, ◌⨾◌ as then_body
+from RattleLanguage.Types use Concrete
+from Wasm.Syntax use Code, done, ◌then◌, ◌⨾◌
+from std.Bool use Bool, false, not, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- ---- A list, as a vector
+
+-- An iterator over a list gives all of it.
+drained {ℓ} : {A : Type 0} (source result : List A) → Drains (Lifted {ℓ} YieldsFirst) source result → result ≡ source
+drained source [] (_, step) = grind only (step.lower)
+drained source (x ∷ rest) (next, step, others) = grind only (step.lower, drained next rest others)
+
+pub gathered {ℓ} : {A : Type 0} (source result : List A)
+    → Collects Pushes (Lifted {ℓ} YieldsFirst) (λ it. it ≡ some []) source result → result ≡ source
+gathered source result it = drained source result (collects_all (Lifted YieldsFirst) source result it)
+
+-- ---- Exits, from the innermost
+
+still_there : (xs : List ℕ) {more : List ℕ} (i : ℕ) {x : ℕ} → get_elem? xs i ≡ some x → get_elem? (xs ++ more) i ≡ some x
+still_there [] _ at = absurd (grind only (at))
+still_there (_ ∷ _) zero at = at
+still_there (_ ∷ rest) (suc i) at = still_there rest i at
+
+as_many : (xs : List ℕ) → length (reversed xs) ≡ length xs
+as_many [] = refl
+as_many (x ∷ rest) = length-append (reversed rest) [ x ] ∙ omega (as_many rest)
+
+pub from_inside : (xs : List ℕ) (inner index : ℕ) {x : ℕ} → inner + suc index ≡ length xs
+    → get_elem? xs inner ≡ some x → get_elem? (reversed xs) index ≡ some x
+from_inside [] _ _ _ at = absurd (grind only (at))
+from_inside (a ∷ rest) zero index {x} counts at =
+    let last : index ≡ length (reversed rest) = omega (counts, as_many rest) in
+    rw last (just_added (reversed rest) a ∙ at)
+from_inside (a ∷ rest) (suc inner) index counts at =
+    still_there (reversed rest) index (from_inside rest inner index (omega counts) at)
+
+pub exit_at : {self : List ℕ} {inner index : ℕ} {found : Option (RefValue ℕ)} {it : RefValue ℕ}
+    → Gets (inner < length self) (λ it. get_elem? self inner ≡ some it.now) found
+    → found ≡ some it → inner + suc index ≡ length self → get_elem? (reversed self) index ≡ some it.now
+exit_at {self} {inner} {index} {found = some _} gets is counts = grind only (gets, is, from_inside self inner index counts)
+exit_at {found = none} _ is _ = absurd (grind only (is))
+
+-- ---- Statements
+
+abbrev either : Option Code → Option Code → Option Code
+either (some code) _ = some code
+either none other = other
+
+-- Both ways to compile a comparison with its test give the same as `joined` does.
+combined : (promoted : List W.Promoted) (opposite : Bool) (code compare set_true set_false : Code)
+    (joined : (a b : Code) → Option Code) (own a b later : Option Code)
+    → ((a b : Code) → joined a b ≡ elim (select_code (local_type promoted) code a b) [
+        | some selects ↦ bind own λ c. some (c then selects)
+        | none ↦ some (taken opposite compare set_true set_false a b)
+      ])
+    → either (bind a λ a. bind b λ b. bind (only_if (not (is_some (select_code (local_type promoted) code a b))) tt) λ _.
+          bind later λ later. some (taken opposite compare set_true set_false a b then later))
+        (bind own λ c. bind (bind (bind a λ a. bind b λ b. some (branch_code promoted code a b)) λ code'.
+          bind later λ later. some (code' then later)) λ later. some (c then later))
+      ≡ bind a λ a. bind b λ b. bind (joined a b) λ joined. bind later λ later. some (joined then later)
+combined _ _ _ _ _ _ _ (some _) none _ _ _ = refl
+combined _ _ _ _ _ _ _ none none _ _ _ = refl
+combined _ _ _ _ _ _ _ (some _) (some _) none _ _ = refl
+combined _ _ _ _ _ _ _ none (some _) none _ _ = refl
+combined promoted opposite code compare set_true set_false joined own (some a) (some b) later joins =
+    grind only (joins a b, then_assoc)
+
+mod _ (frame : W.Frame) (limit : ℕ) (context : Context) (plan : F.Plan) (t : ℕ) (result : Concrete) where
+  pub run_end : (top depth : ℕ) (exits : List ℕ)
+      → B.run_body frame limit context plan t result skip top depth exits ≡ some done
+  unfolding B.run_body
+  run_end _ _ _ = refl
+
+  pub run_late : (first : Statement) (rest : Body) (top depth : ℕ) (exits : List ℕ)
+      → is_some (late_method first) ≡ true
+      → B.run_body frame limit context plan t result (then_body first rest) top depth exits ≡ some (B.stops B.overflows)
+  unfolding B.run_body
+  run_late first rest top depth exits late = grind only (late)
+
+  -- A command that has code by itself.
+  pub simply_first : (statement : Statement) (top depth : ℕ) (exits : List ℕ) {command : M.Command} {code : Code}
+      → Simple.simple context plan frame.places statement ≡ some command
+      → B.simply frame limit context plan t statement ≡ some code
+      → B.run_statement frame limit context plan t result statement top depth exits ≡ some code
+  unfolding B.run_statement Simple.simple
+  simply_first statement top depth exits its is = grind only (its, is)
+
+  -- An assignment without.
+  pub not_simply : (to : ℕ) (rvalue : Syntax.Rvalue) (top depth : ℕ) (exits : List ℕ)
+      → B.simply frame limit context plan t (Syntax.assign to rvalue) ≡ none
+      → B.run_statement frame limit context plan t result (Syntax.assign to rvalue) top depth exits
+        ≡ assigned frame limit context plan t to rvalue
+  unfolding B.run_statement
+  not_simply to rvalue top depth exits absent = grind only (absent)
+
+  pub leaves : (index top depth : ℕ) (exits : List ℕ) {target : ℕ}
+      → get_elem? exits index ≡ some target → target < depth
+      → B.run_statement frame limit context plan t result (Syntax.exit index) top depth exits
+        ≡ some (W.one (S.br (depth - 1 - target)))
+  unfolding B.run_statement
+  leaves index top depth exits at less = grind only (at, less)
+
+  -- An arm of a `Switch`.
+  pub next_test : (keys : List ℕ) (body : Body) (others : Syntax.Arms) (is_long : Bool) (bits : Number) (top depth : ℕ)
+      (exits : List ℕ) {test : Code}
+      → W.word_code frame (C.is_one_of is_long bits keys) ≡ some test
+      → B.run_arms frame limit context plan t result (Syntax.arm keys body others) is_long bits top depth exits
+        ≡ bind (B.run_body frame limit context plan t result body top (suc depth) exits) (λ a.
+            bind (B.run_arms frame limit context plan t result others is_long bits top (suc depth) exits) λ b.
+              some (test then (S.eqz S.i64 ⨾ S.if S.plain b a ⨾ done)))
+  unfolding B.run_arms
+  next_test keys body others is_long bits top depth exits is = grind only (is)
+
+  pub cond_is : (condition : Operand) (on_true on_false : Body) (top depth : ℕ) (exits : List ℕ)
+      {test : M.Word} {code : Code}
+      → P.read_word context plan frame.places condition ≡ some test
+      → W.word_code frame test ≡ some code
+      → B.run_statement frame limit context plan t result (cond condition on_true on_false) top depth exits
+        ≡ bind (B.run_body frame limit context plan t result on_true top (suc depth) exits) (λ a.
+            bind (B.run_body frame limit context plan t result on_false top (suc depth) exits) λ b.
+              some (branch_code frame.promoted code a b))
+  unfolding B.run_statement P.read_word
+  cond_is condition on_true on_false top depth exits reads is = grind only (reads, is)
+
+  -- ---- The statements that hold others, and what follows them
+
+  mod _ (top depth : ℕ) (exits : List ℕ) (after : Option Code) where
+    abbrev then_after : Statement → Option Code
+    then_after first = bind (B.run_statement frame limit context plan t result first top depth exits)
+        λ code. bind after λ later. some (code then later)
+
+    pub storage_is : (pointer : ℕ) (ty : Syntax.Ty) (body : Body) {code : Code} {end_ : ℕ}
+        → B.begin_storage frame limit context plan t pointer ty top ≡ some (code, end_)
+        → then_after (Syntax.with_storage pointer ty body)
+          ≡ bind (B.run_body frame limit context plan t result body end_ depth exits) (λ i.
+              bind after λ later. some (code then (i then later)))
+    unfolding B.run_statement
+    storage_is pointer ty body begins = grind only (begins, then_assoc)
+
+    pub arms_are : (condition : Operand) (on_true on_false : Body) {test : M.Word} {code : Code}
+        → P.read_word context plan frame.places condition ≡ some test
+        → W.word_code frame test ≡ some code
+        → then_after (cond condition on_true on_false)
+          ≡ bind (B.run_body frame limit context plan t result on_true top (suc depth) exits) (λ a.
+              bind (B.run_body frame limit context plan t result on_false top (suc depth) exits) λ b.
+                bind (some (branch_code frame.promoted code a b)) λ joined. bind after λ later. some (joined then later))
+    arms_are condition on_true on_false reads is = grind only (cond_is condition on_true on_false top depth exits reads is)
+
+    pub switch_is : (a : Operand) (arms : Syntax.Arms) {is_long : Bool} {bits : Number}
+        → C.bits_of frame.places context plan result a ≡ some (is_long, bits)
+        → then_after (Syntax.switch a arms)
+          ≡ bind (B.run_arms frame limit context plan t result arms is_long bits top depth exits) (λ i.
+              bind after λ later. some (done then (i then later)))
+    unfolding B.run_statement
+    switch_is a arms is = grind only (is)
+
+    pub block_is : (body : Body) → then_after (Syntax.block body)
+        ≡ bind (B.run_body frame limit context plan t result body top (suc depth) (depth ∷ exits)) (λ i.
+            bind after λ later. some (S.block S.plain i ⨾ later))
+    unfolding B.run_statement
+    block_is body = grind only
+
+    pub loop_is : (body : Body) → then_after (Syntax.loop body)
+        ≡ bind (B.run_body frame limit context plan t result body top (suc depth) (depth ∷ exits)) (λ i.
+            bind after λ later. some (S.loop S.plain (i then W.one (S.br 0)) ⨾ later))
+    unfolding B.run_statement
+    loop_is body = grind only
+
+  -- One statement by itself.
+  pub run_next : (first : Statement) (rest : Body) (top depth : ℕ) (exits : List ℕ)
+      → is_some (late_method first) ≡ false
+      → B.run_pair frame limit context plan t result first rest top depth exits ≡ none
+      → B.run_body frame limit context plan t result (then_body first rest) top depth exits
+        ≡ bind (B.run_statement frame limit context plan t result first top depth exits) (λ code.
+            bind (B.run_body frame limit context plan t result rest top depth exits) λ later. some (code then later))
+  unfolding B.run_body
+  run_next first rest top depth exits soon alone = grind only (soon, alone)
+
+  -- A statement that holds others has no command, so it is no pair's first.
+  pub holds_no_command : (first : Statement) → has_bodies first ≡ true
+      → Simple.simple context plan frame.places first ≡ none
+  unfolding Simple.simple
+  holds_no_command first holds = grind only (holds)
+
+  pub no_command : (first : Statement) (rest : Body) (top depth : ℕ) (exits : List ℕ)
+      → Simple.simple context plan frame.places first ≡ none
+      → B.run_pair frame limit context plan t result first rest top depth exits ≡ none
+  unfolding B.run_pair
+  no_command first rest top depth exits absent = grind only (absent)
+
+  pub ways_absent : (first : Statement) (condition : Operand) (on_true on_false rest : Body) (top depth : ℕ) (exits : List ℕ)
+      {command : M.Command} {test : M.Word}
+      → Simple.simple context plan frame.places first ≡ some command
+      → P.read_word context plan frame.places condition ≡ some test
+      → ways_of frame t command test ≡ none
+      → B.run_pair frame limit context plan t result first (then_body (cond condition on_true on_false) rest) top depth exits
+        ≡ none
+  unfolding B.run_pair P.read_word
+  ways_absent first condition on_true on_false rest top depth exits its reads absent = grind only (its, reads, absent)
+
+  either_way : (first : Statement) (rest : Body) (top depth : ℕ) (exits : List ℕ)
+      → is_some (late_method first) ≡ false
+      → B.run_body frame limit context plan t result (then_body first rest) top depth exits
+        ≡ either (B.run_pair frame limit context plan t result first rest top depth exits)
+            (bind (B.run_statement frame limit context plan t result first top depth exits) λ code.
+              bind (B.run_body frame limit context plan t result rest top depth exits) λ later. some (code then later))
+  unfolding B.run_body
+  either_way first rest top depth exits soon = grind only (soon)
+
+  tests_it : (first : Statement) (condition : Operand) (on_true on_false rest : Body) (top depth : ℕ) (exits : List ℕ)
+      {command : M.Command} {test : M.Word} {code compare set_true set_false : Code} {opposite : Bool}
+      → Simple.simple context plan frame.places first ≡ some command
+      → P.read_word context plan frame.places condition ≡ some test
+      → ways_of frame t command test ≡ some ((compare, set_true), (set_false, opposite))
+      → W.word_code frame test ≡ some code
+      → B.run_pair frame limit context plan t result first (then_body (cond condition on_true on_false) rest) top depth exits
+        ≡ bind (B.run_body frame limit context plan t result on_true top (suc depth) exits) (λ a.
+            bind (B.run_body frame limit context plan t result on_false top (suc depth) exits) λ b.
+              bind (only_if (not (is_some (select_code (local_type frame.promoted) code a b))) tt) λ _.
+                bind (B.run_body frame limit context plan t result rest top depth exits)
+                  λ later. some (taken opposite compare set_true set_false a b then later))
+  unfolding B.run_pair P.read_word
+  tests_it first condition on_true on_false rest top depth exits its reads ways is =
+      grind only (its, reads, ways, is, then_assoc)
+
+  -- A comparison, and an `if` on its result.
+  pub pair_is : (first : Statement) (condition : Operand) (on_true on_false rest : Body) (top depth : ℕ) (exits : List ℕ)
+      {command : M.Command} {test : M.Word} {code compare set_true set_false : Code} {opposite : Bool}
+      (joined : (a b : Code) → Option Code)
+      → is_some (late_method first) ≡ false
+      → Simple.simple context plan frame.places first ≡ some command
+      → P.read_word context plan frame.places condition ≡ some test
+      → ways_of frame t command test ≡ some ((compare, set_true), (set_false, opposite))
+      → W.word_code frame test ≡ some code
+      → ((a b : Code) → joined a b ≡ elim (select_code (local_type frame.promoted) code a b) [
+          | some selects ↦ bind (B.run_statement frame limit context plan t result first top depth exits)
+              λ c. some (c then selects)
+          | none ↦ some (taken opposite compare set_true set_false a b)
+        ])
+      → B.run_body frame limit context plan t result (then_body first (then_body (cond condition on_true on_false) rest))
+          top depth exits
+        ≡ bind (B.run_body frame limit context plan t result on_true top (suc depth) exits) (λ a.
+            bind (B.run_body frame limit context plan t result on_false top (suc depth) exits) λ b.
+              bind (joined a b) λ joined. bind (B.run_body frame limit context plan t result rest top depth exits)
+                λ later. some (joined then later))
+  pair_is first condition on_true on_false rest top depth exits {code = code} {compare = compare} {set_true = set_true} {set_false = set_false} {opposite = opposite} joined soon its reads ways is joins =
+      let test_is = cond_is condition on_true on_false top depth exits reads is in
+      let second = run_next (cond condition on_true on_false) rest top depth exits refl
+        (no_command (cond condition on_true on_false) rest top depth exits
+          (holds_no_command (cond condition on_true on_false) refl)) in
+      let pair = tests_it first condition on_true on_false rest top depth exits its reads ways is in
+      let whole = either_way first (then_body (cond condition on_true on_false) rest) top depth exits soon in
+      whole ∙ rw (pair, second, test_is) (combined frame.promoted opposite code compare set_true set_false joined
+        (B.run_statement frame limit context plan t result first top depth exits)
+        (B.run_body frame limit context plan t result on_true top (suc depth) exits)
+        (B.run_body frame limit context plan t result on_false top (suc depth) exits)
+        (B.run_body frame limit context plan t result rest top depth exits) joins)

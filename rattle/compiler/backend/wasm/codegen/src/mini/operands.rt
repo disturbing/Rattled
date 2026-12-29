@@ -69,7 +69,9 @@ pub fn word_at(table: &Word, offset: u64) -> Word
     load(Width::Bits64, &plus(table, offset))
 }
 
-fn code_behind(pointer: &Word) -> Word {
+fn code_behind(pointer: &Word) -> Word
+    ensures { (m : Meaning) → word_of m result ≡ P.code_behind (word_of m pointer.now) }
+{
     load(Width::Bits64, &binary(Binary::Subtract, pointer, &Word::Number(8)))
 }
 
@@ -326,7 +328,13 @@ impl<'c, 'a> Inside<'c, 'a> {
         }
     }
 
-    pub fn callee_code(&mut self, name: &FunctionRef<'_>) -> Option<Word> {
+    pub fn callee_code(&mut self, name: &FunctionRef<'_>) -> Option<Word>
+        ensures value {
+            Notes self.old self.new λ m context plan places.
+              IfSome result λ found.
+                P.callee_code context plan places (function_ref_of name.now) ≡ some (word_of m found)
+        }
+    {
         if let FunctionRef::Function(..) | FunctionRef::Method(GenericArg::Known(_), ..) = name {
             let callee = self.known_callee(name)?;
             return self.program.item_address(Item::Function(callee));

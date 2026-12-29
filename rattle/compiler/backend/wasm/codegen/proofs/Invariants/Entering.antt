@@ -1,0 +1,73 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Entering ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.assembler.specs.Instructions use Width as Wide
+from Rattle.assembler.specs.Machine use byte_count
+from Rattle.wasm32.crate.given use
+    bodies-entering-impl-Inside-c-a-prologue-given, bodies-entering-impl-Inside-c-a-receive_parts-given,
+    bodies-entering-impl-Inside-c-a-widest_part-given
+from Rattle.wasm32.specs.Emitted use token_of, tokens
+from Rattle.wasm32.specs.Held use width_of, word_of
+from Rattle.wasm32.types use syntax-Width as Width
+from Rattle.wasm32.specs.Noted use WordNoted
+from Rattle.wasm32.specs.Ready use AllCode, Codes
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+use Rattle.wasm_theory.specs.Backend.Words as W
+use Rattle.wasm_theory.specs.Mini.Frames as F
+use Wasm.Syntax as S
+from Wasm.Syntax use Code, ◌then◌, ◌⨾◌
+from RattleDenotation.Context use Context
+from std.Bool use Bool, cond
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- The first of these widths that a part may have.
+unfoldable pub widest_of : W.Frame → (limit : ℕ) → Context → F.Plan → (t depth left : ℕ) → List Width → Option Wide
+widest_of _ _ _ _ _ _ _ [] = none
+widest_of frame limit context plan t depth left (w ∷ rest) =
+    cond (B.part_goes frame limit context plan t depth left (width_of w)) (some (width_of w))
+      (widest_of frame limit context plan t depth left rest)
+
+-- What a function's code begins with, before its arguments.
+abbrev pub entered : W.Frame → (limit : ℕ) → F.Plan → (stored : Bool) → Code
+entered frame limit plan stored =
+    (S.local_get W.frame_pointer ⨾ W.number_code (plan.size + B.margin + limit)
+      then S.compare S.i64 (S.lt S.unsigned) ⨾ S.if S.plain (B.stops B.overflows) S.done ⨾ S.done)
+    then cond stored
+      (S.local_get W.frame_pointer ⨾ W.number_code F.result_depth
+        then S.binary S.i64 S.sub ⨾ W.as_address then S.local_get B.result_local ⨾ S.store S.i64 S.bits64 0 ⨾ S.done)
+      S.done
+
+abbrev pub bodies-entering-impl-Inside-c-a-widest_part {𝓁} : bodies-entering-impl-Inside-c-a-widest_part-given {𝓁, 0}
+bodies-entering-impl-Inside-c-a-widest_part = record {
+  loop-w = λ at. Codes at.args.self.now at.args.h λ m names context plan frame.
+      let limit = at.args.self.now.program.old.stack_bottom in
+      widest_of frame limit context plan at.args.h.temporary at.args.depth at.args.left at.w-iterator
+      ≡ B.widest_part frame limit context plan at.args.h.temporary at.args.depth at.args.left;
+}
+
+abbrev pub bodies-entering-impl-Inside-c-a-receive_parts {𝓁} : bodies-entering-impl-Inside-c-a-receive_parts-given {𝓁, 0}
+bodies-entering-impl-Inside-c-a-receive_parts = record {
+  loop-at = λ at. (at.at ≤ at.args.size) × (Codes at.args.self.now at.args.h λ m names context plan frame.
+      WordNoted at.args.self.now.program.old.places at.args.from.now
+      → AllCode names at.args.out.old at.out.old
+          (B.receive_parts frame at.args.self.now.program.old.stack_bottom context plan at.args.h.temporary
+            (word_of m at.args.from.now) at.args.depth at.args.size 0 at.args.size)
+          (B.receive_parts frame at.args.self.now.program.old.stack_bottom context plan at.args.h.temporary
+            (word_of m at.args.from.now) at.args.depth at.args.size at.at (at.args.size - at.at)));
+}
+
+abbrev pub bodies-entering-impl-Inside-c-a-prologue {𝓁} : bodies-entering-impl-Inside-c-a-prologue-given {𝓁, 0}
+bodies-entering-impl-Inside-c-a-prologue = record {
+  loop-index = λ at. Codes at.args.self.now at.args.h λ m names context plan frame.
+      let limit = at.args.self.now.program.old.stack_bottom in
+      elim (B.receive_arguments frame limit context plan at.args.h.temporary at.index) [
+        | some code ↦ map (token_of names) at.out.old
+            ≡ (map (token_of names) at.args.out.old ++ tokens (entered frame limit plan at.args.stored)) ++ tokens code
+        | none ↦ ⊥
+      ];
+}

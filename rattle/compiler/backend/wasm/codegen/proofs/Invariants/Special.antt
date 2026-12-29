@@ -1,0 +1,50 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Special ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌-◌
+from Rattle.mir.specs.Meaning use operand_of
+from Rattle.wasm32.crate.given use
+    bodies-special-impl-Inside-c-a-call_words-given, bodies-special-impl-Inside-c-a-host_words-given,
+    bodies-special-impl-Inside-c-a-hosted_code-given
+from Rattle.wasm32.specs.Commands use Reads
+from Rattle.wasm32.specs.Emitted use Names, token_of, tokens
+from Rattle.wasm32.specs.Ready use AllCode
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+use Rattle.wasm_theory.specs.Backend.Words as W
+use Rattle.wasm_theory.specs.Mini.Statements.Calls as C
+from RattleLanguage.Options use bind, traverse
+from native.List use length, replicate
+from std.List use map, ◌++◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub bodies-special-impl-Inside-c-a-call_words {𝓁} : bodies-special-impl-Inside-c-a-call_words-given {𝓁, 0}
+bodies-special-impl-Inside-c-a-call_words = record {
+  loop-a = λ at. Reads at.args.self.now λ m context plan places. (names : Names) (frame : W.Frame) (t : ℕ)
+      → AllCode names at.args.out.old at.out.old
+          (bind (traverse (B.call_word frame at.args.self.now.program.old.stack_bottom context plan t)
+            (map operand_of at.args.operands.now)) λ passed. some (B.all_codes passed))
+          (bind (traverse (B.call_word frame at.args.self.now.program.old.stack_bottom context plan t)
+            (map operand_of at.a-iterator)) λ passed. some (B.all_codes passed));
+}
+
+abbrev pub bodies-special-impl-Inside-c-a-host_words {𝓁} : bodies-special-impl-Inside-c-a-host_words-given {𝓁, 0}
+bodies-special-impl-Inside-c-a-host_words = record {
+  loop-a = λ at. Reads at.args.self.now λ m context plan places. (names : Names) (frame : W.Frame)
+      → AllCode names at.args.out.old at.out.old
+          (bind (traverse (C.as_word context plan) (map operand_of at.args.operands.now)) λ passed.
+            some (B.all_passed frame at.args.self.now.program.old.stack_bottom passed))
+          (bind (traverse (C.as_word context plan) (map operand_of at.a-iterator)) λ passed.
+            some (B.all_passed frame at.args.self.now.program.old.stack_bottom passed));
+}
+
+abbrev pub bodies-special-impl-Inside-c-a-hosted_code {𝓁} : bodies-special-impl-Inside-c-a-hosted_code-given {𝓁, 0}
+bodies-special-impl-Inside-c-a-hosted_code = record {
+  loop-out = λ at. (names : Names) (frame : W.Frame) (limit : ℕ)
+      → map (token_of names) at.out.old
+          ++ tokens (B.all_passed frame limit (replicate (6 - at.for-counter) (C.a_number 0)))
+        ≡ map (token_of names) at.out-initial.old
+          ++ tokens (B.all_passed frame limit (replicate (6 - length at.operands.now.now) (C.a_number 0)));
+}

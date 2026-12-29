@@ -1,0 +1,33 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Calls ⦃this_target : ThisTarget⦄ where
+from Rattle.mir.specs.Meaning use operand_of
+from Rattle.wasm32.crate.given use calls-call_number-given, mini-calls-impl-Inside-c-a-lay-given
+from Rattle.wasm32.specs.Commands use Writes
+from Rattle.wasm32.specs.Held use command_of
+from Rattle.wasm32.specs.Meant use passed_of
+from Rattle.wasm32.specs.Noted use Every
+from Rattle.wasm32.specs.Numbered use Numbers
+from Rattle.wasm32.specs.ObjectLayout use followed_by
+use Rattle.wasm_theory.specs.Mini.Statements.Calls as C
+from std.List use map, ◌++◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub calls-call_number {𝓁} : calls-call_number-given {𝓁, 0}
+calls-call_number = record {
+  loop-it = λ at. Every (λ it. Numbers it.0.now it.1) at.it-iterator;
+}
+
+abbrev pub mini-calls-impl-Inside-c-a-lay {𝓁} : mini-calls-impl-Inside-c-a-lay-given {𝓁, 0}
+mini-calls-impl-Inside-c-a-lay = record {
+  loop-it = λ at. Writes at.args.self.old at.self.old λ m context plan places. (later : C.Laid)
+      → C.lay context plan places (map operand_of at.it-iterator) at.top ≡ some later
+      → C.lay context plan places (map operand_of at.args.arguments.now) at.args.top
+        ≡ some (record {
+          command = followed_by (map (command_of m) at.commands) later.command;
+          passed = map passed_of at.passed ++ later.passed
+        });
+}

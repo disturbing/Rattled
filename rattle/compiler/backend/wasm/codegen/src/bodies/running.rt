@@ -1,0 +1,657 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The code of a body: its statements, and the bodies in them.
+//!
+//! A statement's command is computed once, though there are several ways to write its code. Bodies nest as deep as the
+//! source does, so `run_body` keeps its own stack: a `Level` for each body around the one that it is in. The code of an
+//! arm has a buffer of its own, since an `if` may turn out to be selects. The other bodies write where the code around
+//! them does.
+
+ghost { from Prim.Native.Nat use ℕ };
+ghost { from Rattle.layout.specs.Handles use Meaning, value_of };
+ghost { from Rattle.mir.specs.Bodies use body_of, statement_of };
+ghost { from Rattle.wasm32.specs.Commands use Notes };
+ghost { from Rattle.wasm32.specs.Emitted use Names, Token };
+ghost { from Rattle.wasm32.specs.Held use command_of, word_of };
+ghost { from Rattle.wasm32.specs.Levels use Goes, HasWays, IsSimple, Joins, MayRun, Stage, Stops, WaysAre, and_then, both_arms, compared_of, exits_of, has_bodies, nothing_left, run, run_left, run_one, taken };
+ghost { from Rattle.wasm32.specs.Noted use CommandNoted, WordNoted };
+ghost { from Rattle.wasm32.specs.Pushed use Emits, SameCode };
+ghost { from Rattle.wasm32.specs.Ready use Codes, Makes, Wanders, Written };
+ghost { from Rattle.wasm32.specs.Reversed use reversed };
+ghost { from Rattle.wasm32.specs.Same use IsCode };
+ghost { from Rattle.wasm32.specs.Walk use SpreadsFit };
+ghost { from Rattle.wasm32.types use mini-program-Places as Places };
+ghost { use Rattle.wasm_theory.specs.Backend.Bodies as B };
+ghost { use Rattle.wasm_theory.specs.Backend.Words as W };
+ghost { use Rattle.wasm_theory.specs.Mini.Frames as F };
+ghost { use Rattle.wasm_theory.specs.Mini.Simple as Simple };
+ghost { from RattleDenotation.Context use Context };
+ghost { from RattleDenotation.Tables use late_method };
+ghost { from RattleLanguage.Options use is_some };
+ghost { from RattleLanguage.Syntax use Statement };
+ghost { from RattleLanguage.Types use Concrete as AnyType };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from Wasm.Syntax use Code };
+ghost { from std.List use List, [] };
+ghost { from std.Option use Option, map as option_map, some };
+
+use crate::bodies::{
+    Homes, OVERFLOWS, comparison, reads_home, stops, store_flag, trap_host,
+};
+use crate::mini::calls::is_one_of;
+use crate::mini::program::Inside;
+use crate::mini::words::{Binary, Command, Number, Width, Word};
+use crate::selecting::{branch_code, select_code};
+use crate::syntax::{Code, Instr, Ty, plain, push_if};
+use crate::words::{framed, framed_command};
+use layout::Concrete;
+use mir::{Arm, Body, FunctionRef, List, Operand, Rvalue, Statement};
+
+/// A comparison whose result the next statement tests.
+#[partial]
+#[derive(Drop)]
+struct Compared<'m> {
+    first: Statement<'m>,
+    command: Option<Command>,
+    ways: Ways,
+}
+
+/// The code of a comparison, and that of the two ways to set its result.
+#[derive(Drop)]
+struct Ways {
+    compare: Code,
+    set_true: Code,
+    set_false: Code,
+    opposite: bool,
+}
+
+/// What an `if` tests.
+#[partial]
+#[derive(Drop)]
+struct Test<'m> {
+    code: Code,
+    compared: Option<Compared<'m>>,
+}
+
+/// Statements that are left. `depth` counts the WebAssembly labels around their code, and `top` is where the storage
+/// around them ends.
+#[derive(Drop)]
+struct Rest<'m> {
+    body: Body<'m>,
+    top: u64,
+    depth: u64,
+}
+
+/// What is left of a `Switch` on these bits.
+#[partial]
+#[derive(Drop)]
+struct Switching<'m> {
+    arms: List<'m, Arm<'m>>,
+    otherwise: Body<'m>,
+    is_long: bool,
+    bits: Number,
+    top: u64,
+    depth: u64,
+}
+
+/// A body that is being compiled, by what holds it. `rest` follows it.
+#[partial]
+#[derive(Drop)]
+enum Level<'m> {
+    /// Its code goes on with that around it: a storage's body, or a `Switch`.
+    Same(Rest<'m>),
+    Block(Rest<'m>),
+    Loop(Rest<'m>),
+    /// The first arm of a `Cond`. `before` is the code around it.
+    First { before: Code, test: Test<'m>, on_false: Body<'m>, rest: Rest<'m> },
+    Second { before: Code, test: Test<'m>, on_true: Code, rest: Rest<'m> },
+    /// An arm of a `Switch`, whose test is the last of `before`.
+    Arm { before: Code, left: Switching<'m> },
+    /// The arms after that one, whose code this is.
+    Else(Code),
+}
+
+/// A comparison of two words whose result, or its opposite if the second is true, goes to the byte this far below the
+/// frame pointer.
+fn compared_in(command: &Command) -> Option<(u64, bool, Binary, &Word, &Word)>
+    ensures value { (m : Meaning) → option_map (compared_of m) result ≡ B.compared_in (command_of m command.now) }
+    ensures noted {
+        (own : Places) → CommandNoted own command.now
+        → IfSome result λ found. WordNoted own found.3.now × WordNoted own found.4.now
+    }
+{
+    let Command::Store(Width::Bits8, to, word) = command else {
+        return None;
+    };
+    let Word::Below(depth) = to else {
+        return None;
+    };
+    let (opposite, inner) = match word {
+        Word::Binary(Binary::Xor, inner, one) if matches!(&**one, Word::Number(1)) => (true, &**inner),
+        _ => (false, word),
+    };
+    match inner {
+        Word::Binary(op, a, b) if framed(a) && framed(b) => Some((*depth, opposite, *op, &**a, &**b)),
+        _ => None,
+    }
+}
+
+
+/// The statements whose accesses at addresses that are not in the frame miss the promoted homes.
+fn is_access(statement: &Statement<'_>) -> bool
+    ensures { result ≡ B.is_access (statement_of statement.now) }
+{
+    match statement {
+        Statement::Assign(_, rvalue) => matches!(
+            rvalue,
+            Rvalue::Load(_)
+                | Rvalue::VariantAt(_)
+                | Rvalue::SizeFrom(_)
+                | Rvalue::AlignFrom(_)
+                | Rvalue::IsSame(..)
+                | Rvalue::FunctionPointer(_)
+                | Rvalue::TablePointer(_)
+        ),
+        Statement::Store(..) | Statement::ReadConstant(..) | Statement::Bulk(..) => true,
+        _ => false,
+    }
+}
+
+
+/// The code of an `if` that takes the comparison itself. Each arm begins by setting the result, which it knows.
+fn pair_code(out: &mut Code, it: Ways, on_true: Code, on_false: Code)
+    ensures {
+        (names : Names) (compare set_true set_false a b : Code)
+        → WaysAre names it compare set_true set_false
+        → IsCode names on_true a
+        → IsCode names on_false b
+        → Emits names out.old out.new (taken it.opposite compare set_true set_false a b)
+    }
+{
+    let Ways { mut compare, mut set_true, mut set_false, opposite } = it;
+    let (mut on_true, mut on_false) = (on_true, on_false);
+    set_true.append(&mut on_true);
+    set_false.append(&mut on_false);
+    out.append(&mut compare);
+    if opposite {
+        push_if(out, plain(), set_false, set_true);
+    } else {
+        push_if(out, plain(), set_true, set_false);
+    }
+}
+
+/// Whether it names a `dyn`'s generic method, whose table would be built as it runs: `late_method`.
+pub fn is_late(statement: &Statement<'_>) -> bool
+    ensures { result ≡ is_some (late_method (statement_of statement.now)) }
+{
+    let name = match statement {
+        Statement::Assign(_, Rvalue::FunctionPointer(name)) => name,
+        Statement::Call(_, name, _) => name,
+        _ => return false,
+    };
+    match name {
+        FunctionRef::Method(mir::GenericArg::Known(_), ..) => false,
+        FunctionRef::Method(_, _, _, more) => more.len() != 0,
+        _ => false,
+    }
+}
+
+impl<'c, 'a> Inside<'c, 'a> {
+    /// A simple statement's command. Inside, `None` if it has none; outside, if `layout` gives up.
+    fn command_of(&mut self, statement: &Statement<'_>) -> Option<Option<Command>>
+        ensures value {
+            Notes self.old self.new λ m context plan places.
+              IfSome result (IsSimple m context plan places statement.now)
+        }
+        ensures noted { IfSome result (MayRun self.new.program.old.places) }
+    {
+        match statement {
+            Statement::Assign(_, rvalue) => match self.simple(statement) {
+                Some(command) => Some(Some(command)),
+                None => if self.is_beyond_commands(rvalue) { Some(None) } else { None },
+            },
+            Statement::Store(..) | Statement::Vector(..) | Statement::Bulk(..) | Statement::ReadConstant(..) => {
+                Some(Some(self.simple(statement)?))
+            }
+            _ => Some(None),
+        }
+    }
+
+    /// A simple statement's command, with the promoted homes in their locals.
+    fn placed_code(&self, out: &mut Code, h: Homes<'_>, is_access: bool, command: &Command) -> Option<()>
+        ensures {
+            Codes self.now h λ m names context plan frame. (statement : Statement)
+              → is_access ≡ B.is_access statement
+              → CommandNoted self.now.program.old.places command.now
+              → SpreadsFit command.now
+              → SameCode names result out.old out.new
+                  (B.placed_code frame h.temporary statement (command_of m command.now))
+        }
+    {
+        if !is_access && !framed_command(command) {
+            return None;
+        }
+        self.command_code(out, h, command)
+    }
+
+    /// With the promoted homes in their locals if it has code so, else with every home in the frame.
+    fn simply(&self, out: &mut Code, h: Homes<'_>, is_access: bool, command: &Command) -> Option<()>
+        ensures {
+            Codes self.now h λ m names context plan frame. (statement : Statement)
+              → is_access ≡ B.is_access statement
+              → CommandNoted self.now.program.old.places command.now
+              → SpreadsFit command.now
+              → Simple.simple context plan frame.places statement ≡ some (command_of m command.now)
+              → SameCode names result out.old out.new
+                  (B.simply frame self.now.program.old.stack_bottom context plan h.temporary statement)
+        }
+    {
+        let mut code = Vec::new();
+        if self.placed_code(&mut code, h, is_access, command).is_some() {
+            out.append(&mut code);
+            return Some(());
+        }
+        self.command_around(out, h, command)
+    }
+
+    /// The code of a statement that keeps the promoted homes in their locals, if it has any so. This only helps to pick
+    /// the homes.
+    pub fn direct_code(&mut self, out: &mut Code, h: Homes<'_>, statement: &Statement<'_>) -> Option<()>
+        ensures { Wanders self.old self.new }
+    {
+        if let Statement::Call(to, name, arguments) = statement {
+            let arguments: Vec<Operand> = arguments.clone().collect();
+            return self.direct_call(out, h, *to, name, &arguments);
+        }
+        if let Some(command) = self.simple(statement) {
+            let mut code = Vec::new();
+            if self.placed_code(&mut code, h, is_access(statement), &command).is_some() {
+                out.append(&mut code);
+                return Some(());
+            }
+        }
+        match statement {
+            Statement::Assign(to, rvalue) => self.assign_code(out, h, *to, rvalue, true),
+            _ => None,
+        }
+    }
+
+    /// Of a statement with no body in it, whose command this is.
+    fn run_statement(
+        &mut self,
+        out: &mut Code,
+        h: Homes<'_>,
+        returned: Concrete,
+        statement: &Statement<'_>,
+        command: &Option<Command>,
+        top: u64,
+        depth: u64,
+        exits: &[u64],
+    ) -> Option<()>
+        ensures value {
+            Makes self.old self.new h λ m names context plan frame. (index : List ℕ)
+              → IsSimple m context plan frame.places statement.now command.now
+              → MayRun self.old.program.old.places command.now
+              → reversed exits.now ≡ index
+              → Written names result out.old out.new
+                  (run_one m names frame self.old.program.old.stack_bottom context plan h.temporary (value_of m returned) statement.now top depth index)
+        }
+    {
+        if let Some(command) = command {
+            let mut code = Vec::new();
+            if self.simply(&mut code, h, is_access(statement), command).is_some() {
+                out.append(&mut code);
+                return Some(());
+            }
+        }
+        match statement {
+            Statement::Assign(to, rvalue) => self.assign_code(out, h, *to, rvalue, false),
+            Statement::Call(to, name, arguments) => {
+                let arguments: Vec<Operand> = arguments.clone().collect();
+                self.call_code(out, h, *to, name, &arguments, top)
+            }
+            Statement::WithWitness(..) => {
+                stops(out, OVERFLOWS);
+                Some(())
+            }
+            Statement::Exit(index) => {
+                let inner = (exits.len() as u64).checked_sub(*index as u64)?.checked_sub(1)?;
+                let target = *exits.get(inner as usize)?;
+                if target >= depth {
+                    return None;
+                }
+                out.push(Instr::Br(depth - 1 - target));
+                Some(())
+            }
+            Statement::Return(a) => self.return_code(out, h, returned, a),
+            Statement::Label(_) => Some(()),
+            Statement::Abort(kind) => {
+                stops(out, trap_host(*kind, h.lacks_memory));
+                Some(())
+            }
+            Statement::Unreachable => {
+                out.push(Instr::Unreachable);
+                Some(())
+            }
+            _ => None,
+        }
+    }
+
+    /// The first statement's comparison, if the next one tests its result. `None` if the AnTT backend doesn't take them
+    /// as a pair either.
+    fn compared(&self, h: Homes<'_>, command: &Command, test: &Word) -> Option<Ways>
+        ensures {
+            Codes self.now h λ m names context plan frame.
+              WordNoted self.now.program.old.places test.now
+              → CommandNoted self.now.program.old.places command.now
+              → HasWays names frame h.temporary (command_of m command.now) (word_of m test.now) result
+        }
+    {
+        let (depth, opposite, op, left, right) = compared_in(command)?;
+        if !reads_home(depth, test) {
+            return None;
+        }
+        let op = comparison(op)?;
+        let (mut compare, mut set_true, mut set_false) = (Vec::new(), Vec::new(), Vec::new());
+        self.word_code(&mut compare, h, left)?;
+        self.word_code(&mut compare, h, right)?;
+        compare.push(Instr::Compare(Ty::I64, op));
+        self.command_code(&mut set_true, h, &store_flag(depth, 1))?;
+        self.command_code(&mut set_false, h, &store_flag(depth, 0))?;
+        Some(Ways { compare, set_true, set_false, opposite })
+    }
+
+    /// The code of a body, with `top` where the storage around it ends.
+    pub fn run_body(
+        &mut self,
+        out: &mut Code,
+        h: Homes<'_>,
+        returned: Concrete,
+        body: &Body<'_>,
+        top: u64,
+    ) -> Option<()>
+        ensures value {
+            Makes self.old self.new h λ m names context plan frame.
+              Written names result out.old out.new
+                (B.run_body frame self.old.program.old.stack_bottom context plan h.temporary (value_of m returned) (body_of body.now) top 0 [])
+        }
+    {
+        let (mut levels, mut exits) = (Vec::new(), Vec::new());
+        let mut next = Some(Rest { body: body.clone(), top, depth: 0 });
+        while let Some(it) = next {
+            next = match self.run_to_nested(out, h, returned, it, &mut levels, &mut exits)? {
+                Some(inner) => Some(inner),
+                None => self.leave(out, h, returned, &mut levels, &mut exits)?,
+            };
+        }
+        Some(())
+    }
+
+    /// Runs the statements up to one that holds others, and gives the first body of that. Inside, `None` at the end.
+    fn run_to_nested<'m>(
+        &mut self,
+        out: &mut Code,
+        h: Homes<'_>,
+        returned: Concrete,
+        it: Rest<'m>,
+        levels: &mut Vec<Level<'m>>,
+        exits: &mut Vec<u64>,
+    ) -> Option<Option<Rest<'m>>>
+        ensures value {
+            Makes self.old self.new h λ m names context plan frame. (total : Option Code) (start : List Token)
+              → Stage m names frame self.old.program.old.stack_bottom context plan h.temporary (value_of m returned) total start levels.old exits.old out.old
+                  (run m names frame self.old.program.old.stack_bottom context plan h.temporary (value_of m returned) it)
+              → IfSome result (Stops m names frame self.old.program.old.stack_bottom context plan h.temporary (value_of m returned) total start levels.new exits.new out.new)
+        }
+    {
+        let Rest { body: mut rest, top, depth } = it;
+        while let Some(statement) = rest.next() {
+            if is_late(&statement) {
+                stops(out, OVERFLOWS);
+                return Some(None);
+            }
+            if holds_others(&statement) {
+                return Some(Some(self.enter(out, h, statement, Rest { body: rest, top, depth }, levels, exits)?));
+            }
+            let command = self.command_of(&statement)?;
+            if let Some(it) = &command {
+                let mut after = rest.clone();
+                if let Some(Statement::Cond(condition, on_true, on_false)) = after.next() {
+                    let word = self.read_noted(&condition)?;
+                    if let Some(ways) = self.compared(h, it, &word) {
+                        let mut test = Vec::new();
+                        self.word_code(&mut test, h, &word)?;
+                        let test = Test { code: test, compared: Some(Compared { first: statement, command, ways }) };
+                        let rest = Rest { body: after, top, depth };
+                        return Some(Some(begin_arms(out, test, on_true, on_false, rest, levels)?));
+                    }
+                }
+            }
+            self.run_statement(out, h, returned, &statement, &command, top, depth, exits)?;
+        }
+        Some(None)
+    }
+
+    /// Begins the code of a statement that holds others.
+    fn enter<'m>(
+        &mut self,
+        out: &mut Code,
+        h: Homes<'_>,
+        statement: Statement<'m>,
+        rest: Rest<'m>,
+        levels: &mut Vec<Level<'m>>,
+        exits: &mut Vec<u64>,
+    ) -> Option<Rest<'m>>
+        ensures value {
+            Makes self.old self.new h λ m names context plan frame. (returned : AnyType) (total : Option Code) (start : List Token)
+              → Stage m names frame self.old.program.old.stack_bottom context plan h.temporary returned total start levels.old exits.old out.old
+                  (λ exits. and_then m names frame self.old.program.old.stack_bottom context plan h.temporary returned
+                    (run_one m names frame self.old.program.old.stack_bottom context plan h.temporary returned statement rest.top rest.depth exits) rest exits)
+              → IfSome result λ next. Stage m names frame self.old.program.old.stack_bottom context plan h.temporary returned total start levels.new exits.new out.new
+                  (run m names frame self.old.program.old.stack_bottom context plan h.temporary returned next)
+        }
+    {
+        let (top, depth) = (rest.top, rest.depth);
+        match statement {
+            Statement::WithStorage(pointer, ty, body) => {
+                let (command, end) = self.begin_storage(pointer, ty, top)?;
+                self.command_code(out, h, &command)?;
+                levels.push(Level::Same(rest));
+                Some(Rest { body, top: end, depth })
+            }
+            Statement::Cond(condition, on_true, on_false) => {
+                let word = self.read_noted(&condition)?;
+                let mut test = Vec::new();
+                self.word_code(&mut test, h, &word)?;
+                begin_arms(out, Test { code: test, compared: None }, on_true, on_false, rest, levels)
+            }
+            Statement::Switch(a, arms, otherwise) => {
+                let (is_long, bits) = self.bits_of(&a)?;
+                levels.push(Level::Same(rest));
+                self.next_arm(out, h, Switching { arms, otherwise, is_long, bits, top, depth }, levels)
+            }
+            Statement::Block(body) => {
+                let inside = depth.checked_add(1)?;
+                out.push(Instr::Block(plain()));
+                exits.push(depth);
+                levels.push(Level::Block(rest));
+                Some(Rest { body, top, depth: inside })
+            }
+            Statement::Loop(body) => {
+                let inside = depth.checked_add(1)?;
+                out.push(Instr::Loop(plain()));
+                exits.push(depth);
+                levels.push(Level::Loop(rest));
+                Some(Rest { body, top, depth: inside })
+            }
+            _ => None,
+        }
+    }
+
+    /// The next arm of a `Switch`, or its last body.
+    fn next_arm<'m>(
+        &mut self,
+        out: &mut Code,
+        h: Homes<'_>,
+        it: Switching<'m>,
+        levels: &mut Vec<Level<'m>>,
+    ) -> Option<Rest<'m>>
+        ensures value {
+            Makes self.old self.new h λ m names context plan frame. (returned : AnyType) (total : Option Code) (start : List Token) (exits : List ℕ)
+              → Stage m names frame self.old.program.old.stack_bottom context plan h.temporary returned total start levels.old exits out.old
+                  (run_left m names frame self.old.program.old.stack_bottom context plan h.temporary returned it)
+              → IfSome result λ next. Stage m names frame self.old.program.old.stack_bottom context plan h.temporary returned total start levels.new exits out.new
+                  (run m names frame self.old.program.old.stack_bottom context plan h.temporary returned next)
+        }
+    {
+        let Switching { mut arms, otherwise, is_long, bits, top, depth } = it;
+        let Some(arm) = arms.next() else {
+            return Some(Rest { body: otherwise, top, depth });
+        };
+        let keys: Vec<u128> = arm.keys.clone().collect();
+        let test = is_one_of(is_long, &bits, &keys);
+        self.program.places.check_word(&test, &mut Vec::new())?;
+        self.word_code(out, h, &test)?;
+        let inside = depth.checked_add(1)?;
+        let left = Switching { arms, otherwise, is_long, bits, top, depth: inside };
+        levels.push(Level::Arm { before: std::mem::take(out), left });
+        Some(Rest { body: arm.body, top, depth: inside })
+    }
+
+    /// At the end of a body: ends the code around it, up to where statements follow. Inside, `None` if all is done.
+    fn leave<'m>(
+        &mut self,
+        out: &mut Code,
+        h: Homes<'_>,
+        returned: Concrete,
+        levels: &mut Vec<Level<'m>>,
+        exits: &mut Vec<u64>,
+    ) -> Option<Option<Rest<'m>>>
+        ensures value {
+            Makes self.old self.new h λ m names context plan frame. (total : Option Code) (start : List Token)
+              → Stage m names frame self.old.program.old.stack_bottom context plan h.temporary (value_of m returned) total start levels.old exits.old out.old
+                  (nothing_left m names frame self.old.program.old.stack_bottom context plan h.temporary (value_of m returned))
+              → IfSome result (Goes m names frame self.old.program.old.stack_bottom context plan h.temporary (value_of m returned) total start levels.new exits.new out.new)
+        }
+    {
+        while let Some(level) = levels.pop() {
+            match level {
+                Level::Same(rest) => return Some(Some(rest)),
+                Level::Block(rest) => {
+                    exits.pop();
+                    out.push(Instr::End);
+                    return Some(Some(rest));
+                }
+                Level::Loop(rest) => {
+                    exits.pop();
+                    out.push(Instr::Br(0));
+                    out.push(Instr::End);
+                    return Some(Some(rest));
+                }
+                Level::First { before, test, on_false, rest } => {
+                    let inside = Rest { body: on_false, top: rest.top, depth: rest.depth.checked_add(1)? };
+                    let on_true = std::mem::take(out);
+                    levels.push(Level::Second { before, test, on_true, rest });
+                    return Some(Some(inside));
+                }
+                Level::Second { before, test, on_true, rest } => {
+                    let on_false = std::mem::replace(out, before);
+                    self.join(out, h, returned, test, on_true, on_false, &rest, exits)?;
+                    return Some(Some(rest));
+                }
+                Level::Arm { before, left } => {
+                    let arm = std::mem::replace(out, before);
+                    out.push(Instr::Eqz(Ty::I64));
+                    out.push(Instr::If(plain()));
+                    levels.push(Level::Else(arm));
+                    return Some(Some(self.next_arm(out, h, left, levels)?));
+                }
+                Level::Else(mut arm) => {
+                    out.push(Instr::Else);
+                    out.append(&mut arm);
+                    out.push(Instr::End);
+                }
+            }
+        }
+        Some(None)
+    }
+
+    /// Both arms are done. A pair that `branch_code` gives selects is left to it.
+    fn join(
+        &mut self,
+        out: &mut Code,
+        h: Homes<'_>,
+        returned: Concrete,
+        test: Test<'_>,
+        on_true: Code,
+        on_false: Code,
+        rest: &Rest<'_>,
+        exits: &[u64],
+    ) -> Option<()>
+        ensures value {
+            Makes self.old self.new h λ m names context plan frame.
+              (index : List ℕ) (joined : (a b : Code) → Option Code) (a b : Code)
+              → reversed exits.now ≡ index
+              → Joins m names frame self.old.program.old.stack_bottom context plan h.temporary (value_of m returned) test rest.now index joined
+              → IsCode names on_true a
+              → IsCode names on_false b
+              → Written names result out.old out.new (joined a b)
+        }
+    {
+        let Test { mut code, compared } = test;
+        let Some(it) = compared else {
+            return branch_code(out, h.promoted, &mut code, on_true, on_false);
+        };
+        let Some(mut selects) = select_code(h.promoted, &code, &on_true, &on_false)? else {
+            pair_code(out, it.ways, on_true, on_false);
+            return Some(());
+        };
+        // It was when the comparison was compiled, and a name isn't forgotten.
+        if let Some(command) = &it.command {
+            self.program.places.check_command(command)?;
+        }
+        self.run_statement(out, h, returned, &it.first, &it.command, rest.top, rest.depth, exits)?;
+        out.append(&mut selects);
+        Some(())
+    }
+}
+
+/// Whether `enter` takes it.
+fn holds_others(statement: &Statement<'_>) -> bool
+    ensures { result ≡ has_bodies (statement_of statement.now) }
+{
+    matches!(
+        statement,
+        Statement::WithStorage(..)
+            | Statement::Cond(..)
+            | Statement::Switch(..)
+            | Statement::Block(_)
+            | Statement::Loop(_)
+    )
+}
+
+/// The arms of an `if`: gives the first, whose code has a buffer of its own.
+fn begin_arms<'m>(
+    out: &mut Code,
+    test: Test<'m>,
+    on_true: Body<'m>,
+    on_false: Body<'m>,
+    rest: Rest<'m>,
+    levels: &mut Vec<Level<'m>>,
+) -> Option<Rest<'m>>
+    ensures {
+        (m : Meaning) (names : Names) (frame : W.Frame) (limit : ℕ) (context : Context) (plan : F.Plan) (t : ℕ)
+        (returned : AnyType) (total : Option Code) (start : List Token) (exits : List ℕ)
+        (joined : (a b : Code) → Option Code)
+        → Joins m names frame limit context plan t returned test rest (exits_of (reversed levels.old)) joined
+        → Stage m names frame limit context plan t returned total start levels.old exits out.old
+            (both_arms m names frame limit context plan t returned on_true on_false joined rest)
+        → IfSome result λ next. Stage m names frame limit context plan t returned total start levels.new exits out.new
+            (run m names frame limit context plan t returned next)
+    }
+{
+    let inside = Rest { body: on_true, top: rest.top, depth: rest.depth.checked_add(1)? };
+    levels.push(Level::First { before: std::mem::take(out), test, on_false, rest });
+    Some(inside)
+}

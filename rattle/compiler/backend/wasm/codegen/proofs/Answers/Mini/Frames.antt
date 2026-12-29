@@ -3,12 +3,24 @@
 
 from RattleGenerated.Prelude use ThisTarget
 mod Frames {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ◌+◌, ◌<◌
+from Prim.Native.Nat use ◌*◌, ◌+◌, ◌-◌, ◌<◌
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.mir.specs.Meaning use ty_of
+from Rattle.wasm32.crate.proofs.Needs use HasCode, goes_in, goes_past, in_body_is, plan_is
+from Rattle.wasm32.specs.Frames use needs_left, own_needs
+from Rattle.mir.specs.Bodies use body_of, statement_of
+from Rattle.mir.specs.Left use tagged_left
+from Rattle.wasm32.specs.Commands use chain, learn, stay
+from Rattle.wasm32.specs.Meant use home_of
 use Rattle.wasm_theory.specs.Mini.Control as C
+from Rattle.mir.specs.Items use written_function_of
+from RattleLanguage.Syntax use local_types
+use Rattle.wasm_theory.specs.Mini.Frames as F
+from std.Option use some
+from std.List use map, [], append-nil, append_assoc, map-append, ◌∷◌
 from std.Logic use inl, inr
-from std.Path use ap, ◌∙◌, ◌≡◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
 
 pub mini-frames-storage_at-returns-then-align-eq0 : goal.mini-frames-storage_at-returns-then-align-eq0-goal
 unfolding C.storage_at
@@ -27,3 +39,125 @@ mini-frames-storage_at-returns known fits context m =
       | inl way ↦ grind (usual, fits, end)
       | inr way ↦ grind (usual, fits, end)
     ]
+
+pub mini-frames-storage_end-returns : goal.mini-frames-storage_end-returns-goal
+mini-frames-storage_end-returns known m context =
+    grind (usual, ap (λ it. it.0) (known.storage_at.ensures.value (grind usual) context m))
+
+pub mini-frames-impl-Program-a-size_of-returns : goal.mini-frames-impl-Program-a-size_of-returns-goal
+unfolding C.size_for
+mini-frames-impl-Program-a-size_of-returns k =
+    learn k.size.ensures.value λ m is sized context own agrees.
+      grind (usual, sized, k.concrete.ensures.value m context own agrees)
+
+pub mini-frames-impl-Program-a-homes_from-loop-ty-preserved :
+    goal.mini-frames-impl-Program-a-homes_from-loop-ty-preserved-goal
+unfolding C.homes_from
+mini-frames-impl-Program-a-homes_from-loop-ty-preserved k =
+    let (same, before) = k.loop-ty.invariant in
+    (grind usual, chain before k.size-size.ensures.value λ m is earlier sized context own agrees later end found.
+      let ty = k.concrete-own.ensures.value m context own agrees in
+      let more = earlier context own agrees (home_of m (record { depth = k.in_ok-depth.field-0; size = k.in_ok-size.field-0; ty = k.in_ok-own.field-0 }) ∷ later) end (grind (usual, sized, ty, found)) in
+      grind (usual, more, map-append (home_of m), append_assoc))
+
+pub mini-frames-impl-Program-a-homes_from-returns : goal.mini-frames-impl-Program-a-homes_from-returns-goal
+unfolding C.homes_from
+mini-frames-impl-Program-a-homes_from-returns k =
+    let (same, before) = k.loop-ty.invariant in
+    rw k.end-self (learn before λ m is earlier context own agrees.
+      grind (usual, earlier context own agrees [] k.loop-ty.depth, append-nil))
+
+pub mini-frames-impl-Program-a-call_needs-loop-it-preserved :
+    goal.mini-frames-impl-Program-a-call_needs-loop-it-preserved-goal
+mini-frames-impl-Program-a-call_needs-loop-it-preserved k =
+    let (same, before) = k.loop-it.invariant in
+    elim k.after-match-it.branch [
+      | inl w ↦ (grind usual, rw w.self-is (chain before w.size_of.ensures.value λ m is earlier sized context own agrees.
+          grind (usual, earlier context own agrees, sized context own agrees, w.after-match-it-3.branch)))
+      | inr w ↦ (grind usual, rw w.self-is (learn before λ m is earlier context own agrees.
+          grind (usual, earlier context own agrees)))
+    ]
+
+pub mini-frames-impl-Program-a-call_needs-returns : goal.mini-frames-impl-Program-a-call_needs-returns-goal
+mini-frames-impl-Program-a-call_needs-returns k =
+    let (same, before) = k.loop-it.invariant in
+    rw k.end-self (learn before λ m is earlier context own agrees. grind (usual, earlier context own agrees))
+
+pub mini-frames-impl-Program-a-body_needs-loop-walk-preserved :
+    goal.mini-frames-impl-Program-a-body_needs-loop-walk-preserved-goal
+mini-frames-impl-Program-a-body_needs-loop-walk-preserved k =
+    let (same, before) = k.loop-walk.invariant in
+    (grind usual, chain before k.statement_needs-own.ensures.value λ m is earlier found context own agrees.
+      let now = found context own agrees in
+      let was = earlier context own agrees in
+      let it = statement_of k.in-Some.field-0.0 in
+      let top = k.in-Some.field-0.1 in
+      let rest = tagged_left k.borrow-next.new in
+      let own_ones = k.in_ok-own.field-0 in
+      let own_is : own_ones ≡ own_needs context it top = grind (usual, now) in
+      let found_is : k.most-found.result ≡ C.most context k.loop-walk.found own_ones = k.most-found.ensures.value context in
+      let left : needs_left context (tagged_left k.loop-walk.walk) ≡ needs_left context ((it, top) ∷ rest) =
+        ap (needs_left context) {x = tagged_left k.loop-walk.walk} {y = (it, top) ∷ rest} (grind usual) in
+      elim k.if-not-matches.branch [
+        | inl w ↦
+            let code : HasCode context it = grind usual in
+            rw (w.walk-is, w.enter.ensures.value, found_is)
+              (goes_in context k.loop-walk.found own_ones it top rest code own_is ∙ ap (C.most context _) (sym left) ∙ was)
+        | inr w ↦
+            let none : HasCode context it → ⊥ = grind usual in
+            rw (w.walk-is, found_is)
+              (goes_past context k.loop-walk.found own_ones it top rest none own_is ∙ ap (C.most context _) (sym left) ∙ was)
+      ])
+
+pub mini-frames-impl-Program-a-body_needs-loop-walk-init : goal.mini-frames-impl-Program-a-body_needs-loop-walk-init-goal
+mini-frames-impl-Program-a-body_needs-loop-walk-init k =
+    (grind usual, stay λ m is context own agrees.
+      rw (k.new-walk.ensures.value, k.clone.ensures.value)
+        (in_body_is context (body_of k.args.body.now) k.args.top [] ∙ grind))
+
+pub mini-frames-impl-Program-a-statement_needs-returns : goal.mini-frames-impl-Program-a-statement_needs-returns-goal
+mini-frames-impl-Program-a-statement_needs-returns k = elim k.match-statement.branch [
+  | inl w ↦ learn w.call_needs.ensures.value λ m is found context own agrees. grind (usual, found context own agrees)
+  | inr (inl w) ↦
+      chain w.alignment_of-align.ensures.value w.size_of-bytes.ensures.value λ m is align bytes context own agrees.
+        grind (usual, align context own agrees, bytes context own agrees, w.storage_end.ensures.value m context)
+  | inr (inr w) ↦ rw w.end-self (stay λ m is context own agrees. grind (usual, w.in_default.is))
+]
+
+pub mini-frames-impl-Program-a-plan_for-returns : goal.mini-frames-impl-Program-a-plan_for-returns-goal
+unfolding C.plan_for C.plan_with
+mini-frames-impl-Program-a-plan_for-returns k =
+    chain k.homes_from-homes.ensures.value k.body_needs-limit.ensures.value λ m is homes needs context own agrees.
+      let found = homes context own agrees in
+      let needed = needs context own agrees in
+      elim k.after-if-homes_end-limit.branch [
+        | inl w ↦
+            let homes_are : C.homes_from context F.first_home (local_types (written_function_of k.args.f.now))
+                  ≡ some (map (home_of m) k.in_ok-homes.field-0.0, k.in_ok-homes.field-0.1) =
+              grind (usual, found, k.local_types.ensures.value) in
+            let size : k.in_ok-size.field-0 ≡ C.round_up (k.in_ok-limit.field-0.0 + 8 * (k.in_ok-limit.field-0.1 - 6)) 16 =
+              grind usual in
+            rw (w.value-is, homes_are)
+              (grind (usual, needed, size,
+                plan_is context (home_of m) k.in_ok-homes.field-0.0 k.in_ok-homes.field-0.1 k.in_ok-limit.field-0.0
+                  k.in_ok-size.field-0 (grind usual) (grind usual) (grind usual) (grind (usual, size))))
+        | inr w ↦ rw w.value-is tt
+      ]
+
+pub mini-frames-impl-Program-a-body_needs-returns : goal.mini-frames-impl-Program-a-body_needs-returns-goal
+mini-frames-impl-Program-a-body_needs-returns k =
+    let (same, before) = k.loop-walk.invariant in
+    rw k.end-self (learn before λ m is earlier context own agrees. grind (usual, earlier context own agrees))
+
+
+pub mini-frames-local_types-loop-ty-preserved : goal.mini-frames-local_types-loop-ty-preserved-goal
+mini-frames-local_types-loop-ty-preserved k = grind (usual, append_assoc)
+
+pub mini-frames-local_types-loop-ty-2-preserved : goal.mini-frames-local_types-loop-ty-2-preserved-goal
+mini-frames-local_types-loop-ty-2-preserved k = grind (usual, append_assoc)
+
+pub mini-frames-local_types-loop-ty-2-init : goal.mini-frames-local_types-loop-ty-2-init-goal
+mini-frames-local_types-loop-ty-2-init k = grind (usual, append-nil)
+
+pub mini-frames-local_types-returns : goal.mini-frames-local_types-returns-goal
+mini-frames-local_types-returns k = grind (usual, append-nil, map-append ty_of)

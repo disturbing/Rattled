@@ -1,0 +1,132 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Passing ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.layout.specs.Handles use Meaning
+from Rattle.mir.specs.Meaning use operand_of
+from Rattle.wasm32.crate.given use
+    bodies-passing-all_passed-given, bodies-passing-check_words-given, bodies-passing-impl-Inside-c-a-is_passed-given,
+    bodies-passing-impl-Inside-c-a-passed_homes-given, bodies-passing-impl-Inside-c-a-words_code-given,
+    bodies-passing-impl-Inside-c-a-words_to_pass-given, bodies-passing-padded_passed-given,
+    bodies-passing-padded_words-given, bodies-passing-spared-given, bodies-passing-spared_words-given,
+    bodies-passing-spilled-given, bodies-passing-spilled_words-given
+from Rattle.wasm32.specs.Commands use Reads
+from Rattle.wasm32.specs.Emitted use Names, token_of, tokens
+from Rattle.wasm32.specs.Held use command_of, word_of
+from Rattle.wasm32.specs.Meant use passed_of
+from Rattle.wasm32.specs.Noted use Every, WordNoted
+from Rattle.wasm32.specs.ObjectLayout use followed_by
+from Rattle.wasm32.specs.Ready use AllCode, Codes
+from Rattle.wasm32.specs.Same use promoted_of
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+use Rattle.wasm_theory.specs.Backend.Words as W
+from native.List use length, take
+from std.List use List, map, ◌++◌
+from std.Option use some
+from std.Path use ◌≡◌
+use Rattle.wasm_theory.specs.Mini.Words as M
+
+-- What the code before `at` and that of the rest have in common.
+abbrev pub bodies-passing-all_passed {𝓁} : bodies-passing-all_passed-given {𝓁, 0}
+bodies-passing-all_passed = record {
+  loop-it = λ at. (names : Names) (frame : W.Frame) (limit : ℕ)
+      → map (token_of names) at.out.old ++ tokens (B.all_passed frame limit (map passed_of at.it-iterator))
+        ≡ map (token_of names) at.args.out.old ++ tokens (B.all_passed frame limit (map passed_of at.args.passed.now));
+}
+
+abbrev pub bodies-passing-spilled {𝓁} : bodies-passing-spilled-given {𝓁, 0}
+bodies-passing-spilled = record {
+  loop-it = λ at. (at.index + length at.it-iterator ≡ length at.args.passed.now)
+      × (8 * length at.args.passed.now < 2 ^ 64 → (names : Names) (frame : W.Frame) (limit : ℕ)
+        → map (token_of names) at.out.old
+            ++ tokens (B.spilled frame limit at.args.size at.index (map passed_of at.it-iterator))
+          ≡ map (token_of names) at.args.out.old
+            ++ tokens (B.spilled frame limit at.args.size 0 (map passed_of at.args.passed.now)));
+}
+
+abbrev pub bodies-passing-spared {𝓁} : bodies-passing-spared-given {𝓁, 0}
+bodies-passing-spared = record {
+  loop-it = λ at. (length at.args.passed.now ≤ 2 → at.index + length at.it-iterator ≡ 4 + length at.args.passed.now)
+      × (at.args.size < 2 ^ 30 → length at.args.passed.now ≤ 2 → (names : Names) (frame : W.Frame) (limit : ℕ)
+        → map (token_of names) at.out.old
+            ++ tokens (B.spared frame limit at.args.size at.index (map passed_of at.it-iterator))
+          ≡ map (token_of names) at.args.out.old
+            ++ tokens (B.spared frame limit at.args.size 4 (map passed_of at.args.passed.now)));
+}
+
+abbrev pub bodies-passing-padded_passed {𝓁} : bodies-passing-padded_passed-given {𝓁, 0}
+bodies-passing-padded_passed = record {
+  loop-it = λ at. (length at.found ≤ 4)
+      × (B.padded (map passed_of at.found ++ map passed_of at.it-iterator) ≡ B.padded (map passed_of at.args.passed.now));
+  loop-found = λ at. (length at.found ≤ 4)
+      × (B.padded (map passed_of at.found) ≡ B.padded (map passed_of at.args.passed.now));
+}
+
+abbrev pub bodies-passing-padded_words {𝓁} : bodies-passing-padded_words-given {𝓁, 0}
+bodies-passing-padded_words = record {
+  loop-it = λ at. (length at.found ≤ 4) × ((m : Meaning)
+      → B.padded_words (map (word_of m) at.found ++ map (word_of m) at.it-iterator)
+        ≡ B.padded_words (map (word_of m) at.args.given.now));
+  loop-found = λ at. (length at.found ≤ 4) × ((m : Meaning)
+      → B.padded_words (map (word_of m) at.found) ≡ B.padded_words (map (word_of m) at.args.given.now));
+}
+
+abbrev pub bodies-passing-spilled_words {𝓁} : bodies-passing-spilled_words-given {𝓁, 0}
+bodies-passing-spilled_words = record {
+  loop-it = λ at. (at.index + length at.it-iterator ≡ 0 + length at.args.words.now)
+      × (8 * length at.args.words.now < 2 ^ 64 → (m : Meaning)
+        → B.words_to (B.spill_place at.args.size) 0 (map (word_of m) at.args.words.now)
+          ≡ followed_by (map (command_of m) at.found)
+              (B.words_to (B.spill_place at.args.size) at.index (map (word_of m) at.it-iterator)));
+}
+
+abbrev pub bodies-passing-spared_words {𝓁} : bodies-passing-spared_words-given {𝓁, 0}
+bodies-passing-spared_words = record {
+  loop-it = λ at. (length at.args.words.now ≤ 2 → at.index + length at.it-iterator ≡ 4 + length at.args.words.now)
+      × (at.args.size < 2 ^ 30 → length at.args.words.now ≤ 2 → (m : Meaning)
+        → B.words_to (B.spare_place at.args.size) 4 (map (word_of m) at.args.words.now)
+          ≡ followed_by (map (command_of m) at.found)
+              (B.words_to (B.spare_place at.args.size) at.index (map (word_of m) at.it-iterator)));
+}
+
+abbrev pub bodies-passing-check_words {𝓁} : bodies-passing-check_words-given {𝓁, 0}
+bodies-passing-check_words = record {
+  loop-it = λ at. Every (WordNoted at.args.places.now) at.it-iterator
+      → Every (WordNoted at.args.places.now) at.args.words.now;
+}
+
+abbrev pub bodies-passing-impl-Inside-c-a-words_to_pass {𝓁} : bodies-passing-impl-Inside-c-a-words_to_pass-given {𝓁, 0}
+bodies-passing-impl-Inside-c-a-words_to_pass = record {
+  loop-a = λ at. (length at.found + length at.rest.now ≡ length at.args.passed.now)
+      × Reads at.args.self.now λ m context plan places. (later : List M.Word)
+        → B.words_to_pass context plan (map operand_of at.a-iterator) (map passed_of at.rest.now) ≡ some later
+        → B.words_to_pass context plan (map operand_of at.args.arguments.now) (map passed_of at.args.passed.now)
+          ≡ some (map (word_of m) at.found ++ later);
+}
+
+abbrev pub bodies-passing-impl-Inside-c-a-is_passed {𝓁} : bodies-passing-impl-Inside-c-a-is_passed-given {𝓁, 0}
+bodies-passing-impl-Inside-c-a-is_passed = record {
+  loop-a = λ at. Reads at.args.self.now λ m context plan places.
+      B.is_passed plan (map operand_of at.a-iterator) (promoted_of at.args.p.now)
+      ≡ B.is_passed plan (map operand_of at.args.arguments.now) (promoted_of at.args.p.now);
+}
+
+abbrev pub bodies-passing-impl-Inside-c-a-passed_homes {𝓁} : bodies-passing-impl-Inside-c-a-passed_homes-given {𝓁, 0}
+bodies-passing-impl-Inside-c-a-passed_homes = record {
+  loop-p = λ at. Reads at.args.self.now λ m context plan places.
+      map promoted_of at.found
+        ++ B.passed_homes plan (map operand_of at.args.arguments.now) (map promoted_of at.p-iterator)
+      ≡ B.passed_homes plan (map operand_of at.args.arguments.now) (map promoted_of at.args.promoted.now);
+}
+
+abbrev pub bodies-passing-impl-Inside-c-a-words_code {𝓁} : bodies-passing-impl-Inside-c-a-words_code-given {𝓁, 0}
+bodies-passing-impl-Inside-c-a-words_code = record {
+  loop-it = λ at. Codes at.args.self.now at.args.h λ m names context plan frame.
+      Every (WordNoted at.args.self.now.program.old.places) at.args.words.now
+      → Every (WordNoted at.args.self.now.program.old.places) at.it-iterator
+        × AllCode names at.args.out.old at.out.old
+            (B.all_words frame at.args.self.now.program.old.stack_bottom (map (word_of m) at.args.words.now))
+            (B.all_words frame at.args.self.now.program.old.stack_bottom (map (word_of m) at.it-iterator));
+}

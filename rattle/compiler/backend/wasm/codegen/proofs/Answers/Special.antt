@@ -1,0 +1,594 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Floats and casts, atomics, and the host.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Special {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.crate.proofs.Specials use
+    Assigns, AtomicGives, HasFloat, also, as_notes, at_most, binary_beyond, binary_is, cast_beyond, cast_is, cast_to,
+    constant_beyond, constant_is, first_six, is_cast, is_for, map_is, nan_beyond, no_map, no_remap, no_unmap, one_less,
+    remap_is, rounding_beyond, rounding_to, saturating_beyond, saturating_to, since, taken, spawn_is, system_is,
+    traverse_length, truncating_beyond, truncating_to, type_for, unary_beyond, unary_is, unmap_is, wait_is, wake_is,
+    whole_six
+from Rattle.wasm32.crate.proofs.Emitting use tokens-then
+from Rattle.wasm32.crate.proofs.Ready use and_so, around_code, noted, stands_in
+from Rattle.wasm32.crate.proofs.Running use gathered
+from Rattle.wasm32.specs.Commands use learn, plan_of, stay
+from Rattle.wasm32.specs.Emitted use float_ty_of, token_of
+from Rattle.wasm32.specs.Pushed use Emits
+from Rattle.wasm32.specs.Special use IsHosted, floats_around, form_of, hosts, passes
+from Wasm.Syntax use ◌then◌
+from Rattle.wasm32.specs.Meant use home_of, passed_of
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+use Rattle.wasm_theory.specs.Backend.Words as W
+use Rattle.wasm_theory.specs.Mini.Operands as P
+use Rattle.wasm_theory.specs.Mini.Simple as Simple
+use Rattle.wasm_theory.specs.Mini.Statements.Calls as C
+use Rattle.wasm_theory.specs.Mini.Statements.Scalars as Scalars
+from Prim.Native.Nat use ◌-◌
+from native.List use length, replicate
+from std.List use append-nil, append_assoc, map, map-append
+from RattleLanguage.Syntax use intrinsic
+from RattleLanguage.Options use bind, traverse
+from RattleLanguage.Proofs.Usable.Lists use split_option
+from Rattle.mir.specs.Meaning use format_of, intrinsic_of, mode_of, operand_of, ty_of
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use refl, subst, ◌∙◌, ◌≡◌
+
+pub bodies-special-hosted-returns : goal.bodies-special-hosted-returns-goal
+bodies-special-hosted-returns k proved =
+    elim k.after-match-name.branch [
+      | inl w ↦ rw w.value-is (λ c plan. rw w.in-MapPages.is (map_is c plan k.args.operands (grind (usual))))
+      | inr (inl w) ↦ rw w.value-is (λ c plan. rw w.in-UnmapPages.is (unmap_is c plan k.args.operands (grind (usual))))
+      | inr (inr (inl w)) ↦ rw w.value-is (λ c plan. rw w.in-RemapPages.is (remap_is c plan k.args.operands (grind
+            (usual))))
+      | inr (inr (inr (inl w))) ↦ rw w.value-is (λ c plan. rw w.in-SystemCall.is
+          (system_is c plan _ _ (map operand_of k.args.operands.now) w.in_ok-call_number.field-0
+            (grind (usual, w.get.ensures, at_most 6 k.args.operands.now))
+            (grind (usual, w.call_number.ensures.value proved))
+            (grind (usual, w.get.ensures, first_six operand_of 6 k.args.operands.now,
+                whole_six 6 k.args.operands.now))))
+      | inr (inr (inr (inr (inl w)))) ↦ rw w.value-is (λ c plan. elim w.after-match-name-3.branch [
+          | inl v ↦ rw v.in-Wait.is (wait_is c plan _)
+          | inr (inl v) ↦ rw v.in-Wake.is (wake_is c plan _)
+          | inr (inr v) ↦ rw v.in-Spawn.is (spawn_is c plan _)
+        ])
+      | inr (inr (inr (inr (inr w)))) ↦ rw w.value-is (λ c plan. elim w.after-match-name-2.branch [
+          | inl v ↦ rw v.in-MapPages.is (no_map c plan _ (grind (usual)))
+          | inr (inl v) ↦ rw v.in-UnmapPages.is (no_unmap c plan _ (grind (usual)))
+          | inr (inr (inl v)) ↦ rw v.in-RemapPages.is (no_remap c plan _ (grind (usual)))
+          | inr (inr (inr v)) ↦ λ frame limit t to. grind (usual, v.in_default.is)
+        ])
+    ]
+
+pub bodies-special-impl-Inside-c-a-casting-returns : goal.bodies-special-impl-Inside-c-a-casting-returns-goal
+bodies-special-impl-Inside-c-a-casting-returns k m is c places d a =
+    let (_, old_is, first) = taken k.in_ok-number_form.is (k.number_form.ensures.value m is c places d a) in
+    let (_, new_is, second) = taken k.in_ok-number_form-2.is (k.number_form-2.ensures.value m is c places d a) in
+    let (same, goes) = taken k.in_ok-read_as_word.is (k.read_as_word.ensures.value m is c places d a) in
+    is_cast c _ _ _ _ _ _ _ old_is first new_is second same goes
+
+pub bodies-special-impl-Inside-c-a-floating-returns : goal.bodies-special-impl-Inside-c-a-floating-returns-goal
+bodies-special-impl-Inside-c-a-floating-returns k m is c places d a =
+    let plan = plan_of m k.args.self.now.plan.now in
+    elim k.after-match-rvalue.branch [
+      | inl w ↦
+          let (same, goes) = taken w.in_ok-read_as_word.is (w.read_as_word.ensures.value m is c places d a) in
+          let (same', goes') = taken w.in_ok-read_as_word-2.is
+              (w.read_as_word-in-Binary.ensures.value m is c places d a) in
+          rw w.value-is (rw w.in-Binary.is (binary_is c plan w.in-Binary.field-0 (ty_of w.in-Binary.field-1)
+              (operand_of w.in-Binary.field-2) (operand_of w.in-Binary.field-3) _ _ _
+            (taken w.in_ok-float_type.is (w.float_type.ensures.value m is c places d a)) same goes same' goes'))
+      | inr (inl w) ↦
+          let (same, goes) = taken w.in_ok-read_as_word-3.is
+              (w.read_as_word-in-Unary.ensures.value m is c places d a) in
+          rw w.value-is (rw w.in-Unary.is (unary_is c plan w.in-Unary.field-0 (ty_of w.in-Unary.field-1)
+              (operand_of w.in-Unary.field-2) _ _
+            (taken w.in_ok-float_type-2.is (w.float_type-in-Unary.ensures.value m is c places d a)) same goes))
+      | inr (inr (inl w)) ↦
+          let casts = w.casting.ensures.value m is c places d a in
+          rw w.value-is (elim w.after-match-rvalue-in-Cast-2.branch [
+            | inl v ↦ rw v.in-Cast-rvalue.is (cast_to c plan w.casting.result (ty_of v.in-Cast-rvalue.field-0)
+                  (ty_of v.in-Cast-rvalue.field-1) (operand_of v.in-Cast-rvalue.field-2) (rw (v.old-is, v.new-is,
+                  v.a-is) at casts))
+            | inr (inl v) ↦ rw v.in-TruncatingCast.is (truncating_to c plan w.casting.result
+                  (ty_of v.in-TruncatingCast.field-0) (ty_of v.in-TruncatingCast.field-1)
+                  (operand_of v.in-TruncatingCast.field-2) (rw (v.old-is, v.new-is, v.a-is) at casts))
+            | inr (inr (inl v)) ↦ rw v.in-SaturatingCast.is (saturating_to c plan w.casting.result
+                  (ty_of v.in-SaturatingCast.field-0) (ty_of v.in-SaturatingCast.field-1)
+                  (operand_of v.in-SaturatingCast.field-2) (rw (v.old-is, v.new-is, v.a-is) at casts))
+            | inr (inr (inr v)) ↦ rw v.in-RoundingCast.is (rounding_to c plan w.casting.result
+                  (ty_of v.in-RoundingCast.field-1) (ty_of v.in-RoundingCast.field-2)
+                  (operand_of v.in-RoundingCast.field-3) (rw (v.old-is, v.new-is, v.a-is) at casts) _)
+          ])
+      | inr (inr (inr (inl w))) ↦
+          let (same, nan) = taken w.in_ok-nan_constant.is (w.nan_constant.ensures.value m is c places d a) in
+          rw w.value-is (rw w.in-ChooseBits.is (rw w.in-Constant.is (constant_is c plan _
+              (ty_of w.in-Constant.field-0) _ _ same nan)))
+      | inr (inr (inr (inr (inl w)))) ↦
+          let (same, nan) = taken w.in_ok-nan_constant-2.is
+              (w.nan_constant-in-WideConstant.ensures.value m is c places d a) in
+          rw w.value-is (rw w.in-ChooseBits.is (rw w.in-WideConstant.is (constant_is c plan _
+              (ty_of w.in-WideConstant.field-0) _ _ same nan)))
+      | inr (inr (inr (inr (inr w)))) ↦ rw w.value-is tt
+    ]
+
+pub bodies-special-impl-Inside-c-a-is_beyond_commands-returns : goal.bodies-special-impl-Inside-c-a-is_beyond_commands-returns-goal
+unfolding Simple.simple Simple.evaluate Simple.run_intrinsic Scalars.computed
+bodies-special-impl-Inside-c-a-is_beyond_commands-returns k m is c places d a it to =
+    let plan = plan_of m k.args.self.now.plan.now in
+    elim k.after-match-rvalue.branch [
+      | inl w ↦ rw w.in-Binary.is (binary_beyond c plan places _ (ty_of w.in-Binary.field-1) _ _
+          (w.is_float.ensures.value m is c places d a (grind (usual))) to)
+      | inr (inl w) ↦
+          let typed = w.scalar_of.ensures.value m is c places d a in
+          rw w.in-Unary.is (elim w.after-match-scalar_of-in-Unary.branch [
+            | inl v ↦ nan_beyond c plan places _ (ty_of w.in-Unary.field-1) _ (format_of v.in-MaybeNan.field-0) (grind
+                  (usual, typed)) to
+            | inr (inl v) ↦ unary_beyond c plan places w.in-Unary.field-0 (ty_of w.in-Unary.field-1) _
+                  (format_of v.in-Float.field-0) (grind (usual, typed))
+                (grind (usual)) (grind (usual)) to
+            | inr (inr v) ↦ absurd (grind (usual))
+          ])
+      | inr (inr (inl w)) ↦
+          let first = w.is_float-in-Cast.ensures.value m is c places d a in
+          let floats : HasFloat c plan places (ty_of w.after-match-rvalue-in-Cast-2.old.now) ⊎ HasFloat c plan places
+              (ty_of w.after-match-rvalue-in-Cast-2.new.now) =
+            elim w.after-if-is_float.branch [
+              | inl v ↦ elim v.after-if-is_float-in-Cast.branch [
+                  | inl u ↦ inl (first u.if-is_float.is)
+                  | inr u ↦ inr (u.is_float-else-is_float.ensures.value m is c places d a u.if-is_float-else-is_float.is)
+                ]
+              | inr v ↦ absurd (grind (usual))
+            ] in
+          elim w.after-match-rvalue-in-Cast-2.branch [
+            | inl v ↦ rw v.in-Cast-rvalue.is (cast_beyond c plan places (ty_of v.in-Cast-rvalue.field-0)
+                  (ty_of v.in-Cast-rvalue.field-1) _ (rw (v.old-is, v.new-is) at floats) to)
+            | inr (inl v) ↦ rw v.in-TruncatingCast.is (truncating_beyond c plan places
+                  (ty_of v.in-TruncatingCast.field-0) (ty_of v.in-TruncatingCast.field-1) _ (rw (v.old-is,
+                  v.new-is) at floats) to)
+            | inr (inr v) ↦ rw v.in-SaturatingCast.is (saturating_beyond c plan places
+                  (ty_of v.in-SaturatingCast.field-0) (ty_of v.in-SaturatingCast.field-1) _ (rw (v.old-is,
+                  v.new-is) at floats) to)
+          ]
+      | inr (inr (inr (inl w))) ↦ elim w.after-match-rvalue-in-RoundingCast.branch [
+          | inl v ↦ rw v.in-RoundingCast-rvalue.is (rounding_beyond c plan places
+                (mode_of v.in-RoundingCast-rvalue.field-0) (ty_of v.in-RoundingCast-rvalue.field-1)
+                (ty_of v.in-RoundingCast-rvalue.field-2) (operand_of v.in-RoundingCast-rvalue.field-3) to)
+          | inr v ↦ rw v.in-ChooseBits.is (elim v.after-match-rvalue-in-ChooseBits.branch [
+              | inl u ↦ rw u.in-Constant.is (constant_beyond c plan places (format_of v.in-ChooseBits.field-0)
+                    (ty_of u.in-Constant.field-0) u.in-Constant.field-1 to)
+              | inr u ↦ rw u.in-WideConstant.is (constant_beyond c plan places (format_of v.in-ChooseBits.field-0)
+                    (ty_of u.in-WideConstant.field-0) u.in-WideConstant.field-1 to)
+            ])
+        ]
+      | inr (inr (inr (inr (inl w)))) ↦ elim w.matches!match-name.branch [
+          | inl v ↦ grind (usual, v.matches!in-MapPages.is)
+          | inr v ↦ absurd (grind (usual))
+        ]
+      | inr (inr (inr (inr (inr w)))) ↦ absurd (grind (usual))
+    ]
+
+pub bodies-special-impl-Inside-c-a-call_word-returns : goal.bodies-special-impl-Inside-c-a-call_word-returns-goal
+unfolding B.call_word P.type_of P.local
+bodies-special-impl-Inside-c-a-call_word-returns k m is c places d a names frame t =
+    let limit = k.args.self.now.program.old.stack_bottom in
+    grind (usual, k.as_word-passed.ensures.value m is c places d a, k.type_of.ensures.value m is c places d a,
+        k.scalar.ensures.value m is, k.passed_code.ensures.value names frame limit, map-append (token_of names),
+        append_assoc, append-nil, tokens-then)
+
+pub bodies-special-impl-Inside-c-a-call_words-loop-a-preserved : goal.bodies-special-impl-Inside-c-a-call_words-loop-a-preserved-goal
+unfolding B.all_codes traverse
+bodies-special-impl-Inside-c-a-call_words-loop-a-preserved k m is c places d a names frame t =
+    grind (usual, k.loop-a.invariant m is c places d a names frame t,
+        k.call_word.ensures.value m is c places d a names frame t, map-append (token_of names), append_assoc,
+        append-nil, tokens-then)
+
+pub bodies-special-impl-Inside-c-a-call_words-returns : goal.bodies-special-impl-Inside-c-a-call_words-returns-goal
+unfolding B.all_codes traverse
+bodies-special-impl-Inside-c-a-call_words-returns k m is c places d a names frame t =
+    grind (usual, k.loop-a.invariant m is c places d a names frame t, append-nil)
+
+pub bodies-special-impl-Inside-c-a-host_words-loop-a-preserved : goal.bodies-special-impl-Inside-c-a-host_words-loop-a-preserved-goal
+unfolding B.all_passed traverse
+bodies-special-impl-Inside-c-a-host_words-loop-a-preserved k m is c places d a names frame =
+    let limit = k.args.self.now.program.old.stack_bottom in
+    grind (usual, k.loop-a.invariant m is c places d a names frame, k.as_word.ensures.value m is c places d a,
+        k.passed_code.ensures.value names frame limit, map-append (token_of names), append_assoc, append-nil,
+        tokens-then)
+
+pub bodies-special-impl-Inside-c-a-host_words-returns : goal.bodies-special-impl-Inside-c-a-host_words-returns-goal
+unfolding B.all_passed traverse
+bodies-special-impl-Inside-c-a-host_words-returns k m is c places d a names frame =
+    grind (usual, k.loop-a.invariant m is c places d a names frame, append-nil)
+
+pub bodies-special-impl-Inside-c-a-hosted_code-returns : goal.bodies-special-impl-Inside-c-a-hosted_code-returns-goal
+unfolding B.all_passed replicate
+bodies-special-impl-Inside-c-a-hosted_code-returns k fits m is names c frame ready own =
+    let limit = k.args.self.now.program.old.stack_bottom in
+    let kept = k.keep.ensures.value m names own limit in
+    elim k.match-it.branch [
+      | inl w ↦ grind (usual, fits, kept,
+            w.host_words.ensures.value m is c frame.places ready.declarations ready.environment names own, ready.hosts,
+            append_assoc, tokens-then, map-append (token_of names), append-nil)
+      | inr (inl w) ↦
+          let words = w.call_words.ensures.value m is c frame.places ready.declarations ready.environment names own k.args.h.temporary in
+          let looped = w.loop-out.invariant names own limit in
+          elim (split_option (traverse (B.call_word own limit c
+              (plan_of m k.args.self.now.plan.now) k.args.h.temporary) (map operand_of w.in-System.field-1.now))) [
+            | inl absent ↦ absurd (grind (usual, words, absent))
+            | inr (passed, there) ↦
+                let count = traverse_length (B.call_word own limit c
+                    (plan_of m k.args.self.now.plan.now) k.args.h.temporary)
+                    (map operand_of w.in-System.field-1.now) there in
+                let over : 6 - w.loop-out.for-counter ≡ 0 = grind (usual) in
+                let filled : Emits names w.borrow-call_words.new w.loop-out.out (B.all_passed own limit (replicate
+                    (6 - length passed) (C.a_number 0))) =
+                  grind (usual, looped, count, over, append-nil) in
+                let early : Emits names k.args.out.old w.borrow-call_words.new
+                    (W.number_code w.in-System.field-0 then B.all_codes passed) =
+                  grind (usual, words, there, w.number_code.ensures.value names, append_assoc, tokens-then) in
+                grind (usual, early, filled, there, fits, kept, w.number_code.ensures.value names, ready.hosts,
+                    append_assoc, tokens-then, map-append (token_of names), append-nil)
+          ]
+      | inr (inr w) ↦ grind (usual, kept, w.number_code-in-Zero.ensures.value names, append_assoc, tokens-then)
+    ]
+
+pub bodies-special-impl-Inside-c-a-floating_around-returns-in_err-float_steps : goal.bodies-special-impl-Inside-c-a-floating_around-returns-in_err-float_steps-goal
+bodies-special-impl-Inside-c-a-floating_around-returns-in_err-float_steps k m names frame limit =
+    let pushed = passes frame limit k.in-Unary.field-2 then B.to_float (float_ty_of k.in-Unary.field-1) in
+    let made : Emits names k.args.out.old k.borrow-to_float-in-Unary.new pushed =
+      grind (usual, k.passed_code-in-Unary.ensures.value names frame limit, k.to_float-in-Unary.ensures.value names,
+          append_assoc, tokens-then) in
+    let parts = since k.args.out.old k.borrow-to_float-in-Unary.new pushed made in
+    let steps = k.float_steps.ensures.value names pushed (grind (usual, parts.longer)) (grind (usual, parts.new)) in
+    grind (usual, steps)
+
+pub bodies-special-impl-Inside-c-a-floating_around-returns-in_err-cast_code : goal.bodies-special-impl-Inside-c-a-floating_around-returns-in_err-cast_code-goal
+bodies-special-impl-Inside-c-a-floating_around-returns-in_err-cast_code k m names frame limit =
+    let from = k.in-Cast.field-0 in
+    let into = k.in-Cast.field-1 in
+    let code = k.cast_code.ensures.value names (type_for from) (type_for into) (is_for from) (is_for into) in
+    grind (usual, code, cast_is from into (type_for from) (type_for into) (is_for from) (is_for into))
+
+pub bodies-special-impl-Inside-c-a-floating_around-returns : goal.bodies-special-impl-Inside-c-a-floating_around-returns-goal
+bodies-special-impl-Inside-c-a-floating_around-returns k m names frame limit =
+    let kept = k.keep.ensures.value m names frame limit in
+    elim k.match-it.branch [
+      | inl w ↦ grind (usual, kept, w.passed_code.ensures.value names frame limit,
+            w.passed_code-in-Binary.ensures.value names frame limit, w.to_float.ensures.value names,
+            w.to_float-in-Binary.ensures.value names, w.float_operation.ensures.value names, append_assoc, tokens-then)
+      | inr (inl w) ↦
+          let pushed = passes frame limit w.in-Unary.field-2 then B.to_float (float_ty_of w.in-Unary.field-1) in
+          let made : Emits names k.args.out.old w.borrow-to_float-in-Unary.new pushed =
+            grind (usual, w.passed_code-in-Unary.ensures.value names frame limit,
+                w.to_float-in-Unary.ensures.value names, append_assoc, tokens-then) in
+          let parts = since k.args.out.old w.borrow-to_float-in-Unary.new pushed made in
+          let steps = w.float_steps.ensures.value names pushed (grind (usual, parts.longer)) (grind (usual,
+              parts.new)) in
+          grind (usual, kept, steps, parts.old, w.from_float.ensures.value names, append_assoc, tokens-then)
+      | inr (inr (inl w)) ↦
+          let from = w.in-Cast.field-0 in
+          let into = w.in-Cast.field-1 in
+          let code = w.cast_code.ensures.value names (type_for from) (type_for into) (is_for from) (is_for into) in
+          let same = cast_is from into (type_for from) (type_for into) (is_for from) (is_for into) in
+          let pushed : Emits names k.args.out.old w.after-match-from.out
+              (passes frame limit w.in-Cast.field-2 then B.to_form (form_of from)) =
+            elim w.after-match-from.branch [
+              | inl v ↦ grind (usual, w.passed_code-in-Cast.ensures.value names frame limit,
+                    v.to_float-in-AsAFloat.ensures.value names, append_assoc, tokens-then)
+              | inr v ↦ grind (usual, w.passed_code-in-Cast.ensures.value names frame limit, append-nil, tokens-then)
+            ] in
+          elim w.after-match-into.branch [
+            | inl v ↦ grind (usual, kept, pushed, code, same, v.from_float-in-AsAFloat.ensures.value names,
+                  append_assoc, tokens-then)
+            | inr v ↦ grind (usual, kept, pushed, code, same, append_assoc, append-nil, tokens-then)
+          ]
+      | inr (inr (inr w)) ↦ grind (usual, kept, w.number_code.ensures.value names, append_assoc, tokens-then)
+    ]
+
+pub bodies-special-impl-Inside-c-a-keep_in-returns-then-size-eq0 : goal.bodies-special-impl-Inside-c-a-keep_in-returns-then-size-eq0-goal
+bodies-special-impl-Inside-c-a-keep_in-returns-then-size-eq0 k m is names c frame ready =
+    grind (usual, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub bodies-special-impl-Inside-c-a-keep_in-returns-in-InLocal : goal.bodies-special-impl-Inside-c-a-keep_in-returns-in-InLocal-goal
+bodies-special-impl-Inside-c-a-keep_in-returns-in-InLocal k m is names c frame ready =
+    grind (usual, ready.promoted, k.width_for.ensures.value, k.home_access.ensures.value,
+        k.low_part.ensures.value names, k.of_word.ensures.value names, map-append (token_of names), append_assoc,
+        append-nil, tokens-then)
+
+pub bodies-special-impl-Inside-c-a-passed_word-returns-in-WordAt : goal.bodies-special-impl-Inside-c-a-passed_word-returns-in-WordAt-goal
+unfolding W.word_code W.home_access
+bodies-special-impl-Inside-c-a-passed_word-returns-in-WordAt k m is names c frame ready =
+    grind (usual, ready.promoted, k.load_below.ensures.value m names frame (grind (usual, stands_in ready)))
+
+pub bodies-special-impl-Inside-c-a-operand_pushed-returns-then-is_some : goal.bodies-special-impl-Inside-c-a-operand_pushed-returns-then-is_some-goal
+bodies-special-impl-Inside-c-a-operand_pushed-returns-then-is_some k m is names c frame ready =
+    grind (usual, k.passed_word.ensures.value m is names c frame ready, map-append (token_of names))
+
+pub bodies-special-impl-Inside-c-a-operand_pushed-returns : goal.bodies-special-impl-Inside-c-a-operand_pushed-returns-goal
+unfolding W.word_code W.home_access
+bodies-special-impl-Inside-c-a-operand_pushed-returns k m is names c frame ready =
+    grind (usual, ready.promoted, k.passed_word.ensures.value m is names c frame ready,
+        k.load_below.ensures.value m names frame (grind (usual, stands_in ready)))
+
+pub bodies-special-impl-Inside-c-a-float_pushed-returns-then-home_access-eq : goal.bodies-special-impl-Inside-c-a-float_pushed-returns-then-home_access-eq-goal
+bodies-special-impl-Inside-c-a-float_pushed-returns-then-home_access-eq k m is names c frame ready =
+    grind (usual, ready.promoted, k.home_access.ensures.value, map-append (token_of names), append_assoc, append-nil,
+        tokens-then)
+
+pub bodies-special-impl-Inside-c-a-float_pushed-returns : goal.bodies-special-impl-Inside-c-a-float_pushed-returns-goal
+bodies-special-impl-Inside-c-a-float_pushed-returns k m is names c frame ready =
+    elim k.after-match.branch [
+      | inl w ↦ grind (usual, ready.promoted, w.home_access.ensures.value,
+            k.operand_pushed.ensures.value m is names c frame ready, k.to_float.ensures.value names, append_assoc,
+            tokens-then)
+      | inr w ↦ grind (usual, ready.promoted, k.operand_pushed.ensures.value m is names c frame ready,
+            k.to_float.ensures.value names, append_assoc, tokens-then)
+    ]
+
+pub bodies-special-impl-Inside-c-a-keep_float-returns-then-home_access-eq : goal.bodies-special-impl-Inside-c-a-keep_float-returns-then-home_access-eq-goal
+bodies-special-impl-Inside-c-a-keep_float-returns-then-home_access-eq k m is names c frame ready =
+    grind (usual, ready.promoted, k.home_access.ensures.value, map-append (token_of names), append_assoc, append-nil,
+        tokens-then)
+
+pub bodies-special-impl-Inside-c-a-keep_float-returns : goal.bodies-special-impl-Inside-c-a-keep_float-returns-goal
+bodies-special-impl-Inside-c-a-keep_float-returns k m is names c frame ready =
+    elim k.if-size-eq8.branch [
+      | inl w ↦ grind (usual, ready.promoted, w.home_access.ensures.value, k.to_word.ensures.value names,
+            k.keep_in.ensures.value m is names c frame ready, append_assoc, tokens-then)
+      | inr w ↦ grind (usual, ready.promoted, k.to_word.ensures.value names,
+            k.keep_in.ensures.value m is names c frame ready, append_assoc, tokens-then)
+    ]
+
+pub bodies-special-impl-Inside-c-a-keep_form-returns : goal.bodies-special-impl-Inside-c-a-keep_form-returns-goal
+bodies-special-impl-Inside-c-a-keep_form-returns k m is names c frame ready =
+    elim k.match-it.branch [
+      | inl w ↦ grind (usual, k.keep_in.ensures.value m is names c frame ready)
+      | inr w ↦ grind (usual, w.from_float.ensures.value names, k.keep_in.ensures.value m is names c frame ready,
+            append_assoc, tokens-then)
+    ]
+
+pub bodies-special-impl-Inside-c-a-floating_in-returns-in-Some : goal.bodies-special-impl-Inside-c-a-floating_in-returns-in-Some-goal
+bodies-special-impl-Inside-c-a-floating_in-returns-in-Some k m is names c frame ready =
+    grind (usual, k.float_pushed.ensures.value m is names c frame ready,
+        k.float_pushed-in-Binary.ensures.value m is names c frame ready, k.float_arithmetic.ensures.value,
+        k.keep_float.ensures.value m is names c frame ready, map-append (token_of names), append_assoc, append-nil,
+        tokens-then)
+
+pub bodies-special-impl-Inside-c-a-floating_in-returns-in_err-float_steps : goal.bodies-special-impl-Inside-c-a-floating_in-returns-in_err-float_steps-goal
+bodies-special-impl-Inside-c-a-floating_in-returns-in_err-float_steps k m is names c frame ready =
+    let limit = k.args.self.now.program.old.stack_bottom in
+          let pushes = k.float_pushed-in-Unary.ensures.value m is names c frame ready in
+          elim (split_option (B.float_pushed frame limit c (plan_of m k.args.self.now.plan.now) k.args.h.temporary
+              (float_ty_of k.in-Unary.field-1)
+              (operand_of k.in-Unary.field-2.a) (passed_of k.in-Unary.field-2.it))) [
+            | inl absent ↦ absurd (grind (usual, pushes, absent))
+            | inr (pushed, there) ↦
+                let made : Emits names k.args.out.old k.borrow-float_pushed-in-Unary.new pushed = grind (usual, pushes,
+                    there) in
+                let parts = since k.args.out.old k.borrow-float_pushed-in-Unary.new pushed made in
+                let steps = k.float_steps.ensures.value names pushed (grind (usual, parts.longer)) (grind (usual,
+                    parts.new)) in
+                grind (usual, steps, there)
+          ]
+
+pub bodies-special-impl-Inside-c-a-floating_in-returns-in_err-cast_code : goal.bodies-special-impl-Inside-c-a-floating_in-returns-in_err-cast_code-goal
+bodies-special-impl-Inside-c-a-floating_in-returns-in_err-cast_code k m is names c frame ready =
+    let from = k.in-Cast.field-0 in
+    let into = k.in-Cast.field-1 in
+    let code = k.cast_code.ensures.value names (type_for from) (type_for into) (is_for from) (is_for into) in
+    grind (usual, code, k.form_pushed.ensures.value m is names c frame ready,
+        cast_is from into (type_for from) (type_for into) (is_for from) (is_for into))
+
+pub bodies-special-impl-Inside-c-a-floating_in-returns : goal.bodies-special-impl-Inside-c-a-floating_in-returns-goal
+bodies-special-impl-Inside-c-a-floating_in-returns k m is names c frame ready =
+    elim k.match-it.branch [
+      | inl w ↦ grind (usual, w.float_pushed.ensures.value m is names c frame ready,
+            w.float_pushed-in-Binary.ensures.value m is names c frame ready, w.float_arithmetic.ensures.value,
+            w.float_operation.ensures.value names, w.keep_in.ensures.value m is names c frame ready, append_assoc,
+            tokens-then)
+      | inr (inl w) ↦ let limit = k.args.self.now.program.old.stack_bottom in
+          let pushes = w.float_pushed-in-Unary.ensures.value m is names c frame ready in
+          elim (split_option (B.float_pushed frame limit c (plan_of m k.args.self.now.plan.now) k.args.h.temporary
+              (float_ty_of w.in-Unary.field-1)
+              (operand_of w.in-Unary.field-2.a) (passed_of w.in-Unary.field-2.it))) [
+            | inl absent ↦ absurd (grind (usual, pushes, absent))
+            | inr (pushed, there) ↦
+                let made : Emits names k.args.out.old w.borrow-float_pushed-in-Unary.new pushed = grind (usual, pushes,
+                    there) in
+                let parts = since k.args.out.old w.borrow-float_pushed-in-Unary.new pushed made in
+                let steps = w.float_steps.ensures.value names pushed (grind (usual, parts.longer)) (grind (usual,
+                    parts.new)) in
+                 grind (usual, steps, there, parts.old, w.keep_form.ensures.value m is names c frame ready,
+                     append_assoc, tokens-then)
+          ]
+      | inr (inr (inl w)) ↦
+          let from = w.in-Cast.field-0 in
+          let into = w.in-Cast.field-1 in
+          let code = w.cast_code.ensures.value names (type_for from) (type_for into) (is_for from) (is_for into) in
+          let same = cast_is from into (type_for from) (type_for into) (is_for from) (is_for into) in
+          grind (usual, code, same, w.form_pushed.ensures.value m is names c frame ready,
+              w.keep_form-in-Cast.ensures.value m is names c frame ready, append_assoc, tokens-then)
+      | inr (inr (inr w)) ↦ grind (usual, w.number_code.ensures.value names,
+            w.keep_in-in-Constant.ensures.value m is names c frame ready, append_assoc, tokens-then)
+    ]
+
+pub bodies-special-impl-Inside-c-a-fetch_with-returns : goal.bodies-special-impl-Inside-c-a-fetch_with-returns-goal
+unfolding B.fetch_with
+bodies-special-impl-Inside-c-a-fetch_with-returns k =
+    rw k.end-self (stay (λ m is c places d a frame limit t same.
+      grind (usual, same, k.atomic_type-own.ensures.value m is c places d a,
+          k.read_word-address.ensures.value m is c places d a,
+        k.read-value.ensures.value m is c places d a, k.local-home.ensures.value m is c places d a,
+            k.load_integer.ensures.value m,
+        k.set-old.ensures.value m is, k.get-now.ensures.value m is, k.binary.ensures.value, k.of_word-new.ensures.value,
+        k.store_integer.ensures.value m, k.both.ensures.value)), grind)
+
+pub bodies-special-impl-Inside-c-a-atomic-returns : goal.bodies-special-impl-Inside-c-a-atomic-returns-goal
+unfolding B.atomic P.unless_among
+bodies-special-impl-Inside-c-a-atomic-returns k =
+    elim k.after-match.branch [
+      | inl w ↦ rw (w.value-is, w.end-self) (stay (λ m is c places d a. also w.set.result
+            (w.set.ensures.value m is) λ found done frame limit t same.
+          grind (usual, same, done, w.element-value-field-1.starts, w.atomic_type-own.ensures.value m is c places d a,
+              w.read_word-address.ensures.value m is c places d a, w.local-home.ensures.value m is c places d a,
+              w.load_integer.ensures.value m)), grind)
+      | inr (inl w) ↦ rw (w.value-is, w.end-self) (stay (λ m is c places d a frame limit t same. grind (usual, same,
+            w.element-value-field-1.starts, w.element-value-field-1-2.starts,
+            w.atomic_type-own-then-len-eq2.ensures.value m is c places d a,
+            w.read_word-address-then-len-eq2.ensures.value m is c places d a, w.read.ensures.value m is c places d a,
+            w.store_integer.ensures.value m)), grind)
+      | inr (inr (inl w)) ↦ rw (w.value-is, w.end-self) (stay (λ m is c places d a frame limit t same. grind (usual,
+            same)), grind)
+      | inr (inr (inr (inl w))) ↦ rw (w.value-is, w.end-self) (stay (λ m is c places d a. tt), grind)
+      | inr (inr (inr (inr (inl w)))) ↦ rw (w.value-is, w.end-self) (stay
+            (λ m is c places d a frame limit t same. grind (usual, same, w.element-value-field-1.starts,
+            w.element-value-field-1-2.starts, w.is_among.ensures.value,
+            w.atomic_type-own-then-len-eq2-2.ensures.value m is c places d a,
+            w.read_word-address-then-len-eq2-2.ensures.value m is c places d a,
+            w.read-value.ensures.value m is c places d a, w.local-home-then-len-eq2.ensures.value m is c places d a,
+            w.load_integer-then-len-eq2.ensures.value m, w.set-old.ensures.value m is,
+            w.store_integer-then-len-eq2.ensures.value m, w.both.ensures.value)), grind)
+      | inr (inr (inr (inr (inr (inl w))))) ↦ rw (w.value-is, w.end-self) (stay
+            (λ m is c places d a frame limit t same. grind (usual, same, w.element-value-field-1.starts,
+            w.element-value-field-1-2.starts, w.element-value-field-1-3.starts, w.is_among.ensures.value,
+            w.atomic_type-own-then-len-eq3.ensures.value m is c places d a,
+            w.read_word-address-then-len-eq3.ensures.value m is c places d a,
+            w.read-wanted.ensures.value m is c places d a, w.read-value-then-len-eq3.ensures.value m is c places d a,
+            w.local-home-then-len-eq3.ensures.value m is c places d a, w.load_integer-then-len-eq3.ensures.value m,
+            w.set-old-then-len-eq3.ensures.value m is, w.get-now.ensures.value m is, w.binary-test.ensures.value,
+            w.store_integer-store.ensures.value m, w.new.ensures.value, w.new-then-len-eq3.ensures.value,
+            w.both-then-len-eq3.ensures.value)), grind)
+      | inr (inr (inr (inr (inr (inr (inl w)))))) ↦ rw w.value-is (learn w.fetch_with.ensures.value.0
+            (λ m is holds c places d a. also w.fetch_with.result
+            (holds c places d a) λ found it frame limit t same. grind (usual, it frame limit t same,
+            w.element-value-field-1.starts, w.element-value-field-1-2.starts, w.is_among.ensures.value)),
+            w.fetch_with.ensures.value.1)
+      | inr (inr (inr (inr (inr (inr (inr (inl w))))))) ↦ rw w.value-is
+            (learn w.fetch_with-then-len-eq2.ensures.value.0
+            (λ m is holds c places d a. also w.fetch_with-then-len-eq2.result
+            (holds c places d a) λ found it frame limit t same. grind (usual, it frame limit t same,
+            w.element-value-field-1.starts, w.element-value-field-1-2.starts, w.is_among.ensures.value)),
+            w.fetch_with-then-len-eq2.ensures.value.1)
+      | inr (inr (inr (inr (inr (inr (inr (inr w))))))) ↦ rw (w.value-is, w.end-self) (stay (λ m is c places d a. tt),
+            grind)
+    ]
+
+pub bodies-special-impl-Inside-c-a-assign_code-returns-then-is_some : goal.bodies-special-impl-Inside-c-a-assign_code-returns-then-is_some-goal
+bodies-special-impl-Inside-c-a-assign_code-returns-then-is_some k =
+    rw k.end-self (stay (λ m is names c frame ready _.
+          let limit = k.args.self.old.program.old.stack_bottom in
+          let floats = taken k.in_ok-it.is
+              (k.floating-it.ensures.value m is c frame.places ready.declarations ready.environment) in
+          let there = k.floating_in.ensures.value m is names c frame ready in
+          grind (usual, floats.direct frame limit k.args.h.temporary k.args.to, there, map-append (token_of names))),
+              ((λ _ _ at. at, refl, refl), (refl, refl, refl)))
+
+pub bodies-special-impl-Inside-c-a-assign_code-returns : goal.bodies-special-impl-Inside-c-a-assign_code-returns-goal
+bodies-special-impl-Inside-c-a-assign_code-returns k =
+    elim k.match-rvalue.branch [
+      | inl w ↦ (learn w.intrinsic_code.ensures.value.0 λ m is it names c frame ready direct.
+          let list : w.deref.result.now ≡ w.in-Intrinsic.field-1 = w.deref.ensures.value
+            ∙ gathered w.clone.result w.collect-operands.result w.collect-operands.ensures.value ∙ w.clone.ensures.value in
+          grind (usual, list, it names c frame ready direct), w.intrinsic_code.ensures.value.1)
+      | inr w ↦ rw w.end-self (stay (λ m is names c frame ready _.
+          let limit = k.args.self.old.program.old.stack_bottom in
+          let floats = taken w.in_ok-it.is
+              (w.floating-it.ensures.value m is c frame.places ready.declarations ready.environment) in
+          let tried = w.floating_in.ensures.value m is names c frame ready in
+          let inside = w.floating_around.ensures.value m names frame limit in
+          let flushes = w.flush_for_around.ensures.value.1 names in
+          let below = w.flush_for_around.ensures.value.0 in
+          elim (split_option (bind (floats_around frame limit w.in_ok-it.field-0) λ code. some
+              (code then B.keep frame limit k.args.h.temporary (home_of m w.in_ok-home.field-0)))) [
+            | inl absent ↦ absurd (grind (usual, inside, absent))
+            | inr (code, there) ↦
+                let whole = around_code {names = names} {a = k.args.out.old} {b = w.borrow-flush_for_around.new} {c = w.borrow-floating_around.new} {d = k.args.out.new}
+                  frame.promoted k.args.h.temporary code (grind (usual, ready.promoted, below)) (grind (usual,
+                      ready.promoted, flushes))
+                  (grind (usual, inside, there)) (grind (usual, ready.promoted, w.fill_code.ensures.value names)) in
+                grind (usual, w.in_default.is, floats.direct frame limit k.args.h.temporary k.args.to,
+                    floats.around frame limit k.args.h.temporary k.args.to, tried, there, whole)
+          ]), ((λ _ _ at. at, refl, refl), (refl, refl, refl)))
+    ]
+
+pub bodies-special-impl-Inside-c-a-intrinsic_code-returns-then-is_some : goal.bodies-special-impl-Inside-c-a-intrinsic_code-returns-then-is_some-goal
+bodies-special-impl-Inside-c-a-intrinsic_code-returns-then-is_some k =
+    rw k.end-self (and_so {h = k.args.h} {old = k.args.self.old} {new = k.borrow-atomic.new}
+      {first = λ m _ context plan frame. AtomicGives k.atomic-command.result (intrinsic_of k.args.name.now)
+          (map operand_of k.args.operands.now) k.args.to m context plan frame.places}
+      {goal = Assigns (some tt) k.args.direct k.args.out.old k.args.out.new k.args.self.old.program.old.stack_bottom k.args.h.temporary k.args.to (intrinsic (intrinsic_of k.args.name.now) (map operand_of k.args.operands.now))}
+      (noted {h = k.args.h} {old = k.args.self.old} {new = k.borrow-atomic.new} {goal = AtomicGives k.atomic-command.result (intrinsic_of k.args.name.now) (map operand_of k.args.operands.now) k.args.to}
+        (as_notes {a = k.args.self.old} {b = k.borrow-atomic.new} {goal = AtomicGives k.atomic-command.result
+            (intrinsic_of k.args.name.now)
+            (map operand_of k.args.operands.now) k.args.to} k.atomic-command.ensures.value))
+      λ m is names c frame ready it _.
+        let limit = k.args.self.old.program.old.stack_bottom in
+        let plan = plan_of m k.args.self.old.plan.now in
+        let found = taken k.in_ok-command.is it frame limit k.args.h.temporary refl in
+        let (same, (noted, fits)) = taken k.in_ok-command-2.is k.checked-command.ensures.value in
+        let other : IsHosted c plan (intrinsic_of k.args.name.now) (map operand_of k.args.operands.now) none =
+          subst (IsHosted c plan (intrinsic_of k.args.name.now) (map operand_of k.args.operands.now)) k.in-None.is
+              (taken k.in_ok-hosted.is (k.hosted.ensures.value ready.calls) c plan) in
+        let code = k.command_code.ensures.value m is names c frame ready noted fits in
+        grind (usual, found, same, code, map-append (token_of names)))
+
+pub bodies-special-impl-Inside-c-a-intrinsic_code-returns-else-hosted : goal.bodies-special-impl-Inside-c-a-intrinsic_code-returns-else-hosted-goal
+bodies-special-impl-Inside-c-a-intrinsic_code-returns-else-hosted k =
+    rw k.end-self (and_so {h = k.args.h} {old = k.args.self.old} {new = k.borrow-atomic.new}
+      {first = λ m _ context plan frame. AtomicGives k.atomic-command.result (intrinsic_of k.args.name.now)
+          (map operand_of k.args.operands.now) k.args.to m context plan frame.places}
+      {goal = Assigns k.if-direct.value k.args.direct k.args.out.old k.args.out.new k.args.self.old.program.old.stack_bottom k.args.h.temporary k.args.to (intrinsic (intrinsic_of k.args.name.now) (map operand_of k.args.operands.now))}
+      (noted {h = k.args.h} {old = k.args.self.old} {new = k.borrow-atomic.new} {goal = AtomicGives k.atomic-command.result (intrinsic_of k.args.name.now) (map operand_of k.args.operands.now) k.args.to}
+        (as_notes {a = k.args.self.old} {b = k.borrow-atomic.new} {goal = AtomicGives k.atomic-command.result
+            (intrinsic_of k.args.name.now)
+            (map operand_of k.args.operands.now) k.args.to} k.atomic-command.ensures.value))
+      λ m is names c frame ready it _.
+        let limit = k.args.self.old.program.old.stack_bottom in
+        let plan = plan_of m k.args.self.old.plan.now in
+        let found = taken k.in_ok-command.is it frame limit k.args.h.temporary refl in
+        let (same, (noted, fits)) = taken k.in_ok-command-2.is k.checked-command.ensures.value in
+        let other : IsHosted c plan (intrinsic_of k.args.name.now) (map operand_of k.args.operands.now) none =
+          subst (IsHosted c plan (intrinsic_of k.args.name.now) (map operand_of k.args.operands.now)) k.in-None.is
+              (taken k.in_ok-hosted.is (k.hosted.ensures.value ready.calls) c plan) in
+        let code = k.command_code.ensures.value m is names c frame ready noted fits in
+        elim k.if-direct.branch [
+          | inl w ↦ grind (usual)
+          | inr w ↦ grind (usual, found, same, code, other frame limit k.args.h.temporary k.args.to,
+                w.command_around.ensures.value m is names c frame ready noted fits)
+        ])
+
+pub bodies-special-impl-Inside-c-a-intrinsic_code-returns : goal.bodies-special-impl-Inside-c-a-intrinsic_code-returns-goal
+bodies-special-impl-Inside-c-a-intrinsic_code-returns k =
+    rw k.end-self (stay (λ m is names c frame ready _.
+          let limit = k.args.self.old.program.old.stack_bottom in
+          let plan = plan_of m k.args.self.old.plan.now in
+          let (fits, gives) : IsHosted c plan (intrinsic_of k.args.name.now) (map operand_of k.args.operands.now)
+              (some k.in-Some.field-0) =
+            subst (IsHosted c plan (intrinsic_of k.args.name.now) (map operand_of k.args.operands.now)) k.in-Some.is
+                (taken k.in_ok-hosted.is (k.hosted.ensures.value ready.calls) c plan) in
+          let (special, atomic) = gives frame limit k.args.h.temporary k.args.to in
+          let inside = k.hosted_code.ensures.value fits m is names c frame ready frame in
+          let flushes = k.flush_for_around.ensures.value.1 names in
+          let below = k.flush_for_around.ensures.value.0 in
+          elim (split_option (bind (hosts frame limit c plan k.args.h.temporary k.in-Some.field-0) λ code. some
+              (code then B.keep frame limit k.args.h.temporary (home_of m k.in_ok-home.field-0)))) [
+            | inl absent ↦ absurd (grind (usual, inside, absent))
+            | inr (code, there) ↦
+                let whole = around_code {names = names} {a = k.args.out.old} {b = k.borrow-flush_for_around.new} {c = k.borrow-hosted_code.new} {d = k.args.out.new}
+                  frame.promoted k.args.h.temporary code (grind (usual, ready.promoted, below)) (grind (usual,
+                      ready.promoted, flushes))
+                  (grind (usual, inside, there)) (grind (usual, ready.promoted, k.fill_code.ensures.value names)) in
+                grind (usual, special, atomic, there, whole)
+          ]), ((λ _ _ at. at, refl, refl), (refl, refl, refl)))
+
+pub bodies-special-impl-Inside-c-a-hosted_code-loop-out-preserved : goal.bodies-special-impl-Inside-c-a-hosted_code-loop-out-preserved-goal
+unfolding B.all_passed
+bodies-special-impl-Inside-c-a-hosted_code-loop-out-preserved k names frame limit =
+    grind (usual, k.loop-out.invariant names frame limit, one_less k.loop-out.for-counter (C.a_number 0) (grind
+        (usual)), k.number_code.ensures.value names, map-append (token_of names), append_assoc, append-nil, tokens-then)

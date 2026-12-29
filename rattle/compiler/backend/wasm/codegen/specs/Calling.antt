@@ -1,0 +1,77 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What is known of a call's parts, before either way to write its code is tried.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌^◌, ◌≤◌
+from Rattle.layout.specs.Handles use Meaning
+from Rattle.wasm32.specs.Held use Word, command_of, word_of
+from Rattle.wasm32.specs.Meant use home_of, passed_of
+from Rattle.wasm32.specs.Noted use CommandNoted, Every, WordNoted
+from Rattle.wasm32.specs.Walk use SpreadsFit
+from Rattle.wasm32.types use
+    bodies-passing-Calling as Calling, mini-calls-Laid as Laid, mini-program-Places as Places
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+use Rattle.wasm_theory.specs.Backend.Words as W
+use Rattle.wasm_theory.specs.Mini.Frames as F
+use Rattle.wasm_theory.specs.Mini.Item as I
+use Rattle.wasm_theory.specs.Mini.Operands as P
+use Rattle.wasm_theory.specs.Mini.Statements.Calls as C
+use Rattle.wasm_theory.specs.Mini.Words as M
+use Rattle.wasm_theory.specs.Mini.Objects as O
+from Rattle.x64_refinement.specs.Convention use padded
+from RattleDenotation.Context use Context, concrete
+from RattleLanguage.Options use bind, only_if
+from RattleLanguage.Syntax use FunctionRef, Operand, Ty
+use Wasm.Syntax as S
+from Wasm.Syntax use Code, done, ◌then◌, ◌⨾◌
+from native.Bool use leb
+from native.List use length
+from std.Bool use true
+from std.List use List, map
+from std.Option use Option, some
+from std.Path use ◌≡◌
+
+abbrev pub laid_of : Meaning → Laid Word → C.Laid
+laid_of m it = record { command = command_of m it.command; passed = map passed_of it.passed }
+
+mod _ (m : Meaning) (own : Places) (context : Context) (plan : F.Plan) (places : I.Places) where
+  pub record Called (to : ℕ) (name : FunctionRef) (arguments : List Operand) (top : ℕ) (it : Calling Word) : Type 0 where
+    pub given : List M.Word
+    pub home : plan.home to ≡ some (home_of m it.home)
+    pub inside : it.home.size ≤ plan.size
+    pub target : P.callee_code context plan places name ≡ some (word_of m it.target)
+    pub laid : C.lay context plan places arguments top ≡ some (laid_of m it.laid)
+    pub passes : B.words_to_pass context plan arguments (map passed_of it.laid.passed) ≡ some given
+    pub counted : length given ≡ length it.laid.passed
+    pub room : leb (plan.limit + 8 * (length given - 6)) plan.size ≡ true
+    pub others : command_of m it.others ≡ B.other_words plan given
+    pub words : map (word_of m) it.words ≡ B.padded_words given
+    pub target_noted : WordNoted own it.target
+    pub laid_noted : CommandNoted own it.laid.command
+    pub laid_fits : SpreadsFit it.laid.command
+    pub others_noted : CommandNoted own it.others
+    pub others_fit : SpreadsFit it.others
+    pub words_noted : Every (WordNoted own) it.words
+
+-- A word that a call passes, stored in the frame.
+abbrev pub stored_at : W.Frame → (limit depth : ℕ) → C.Passed → Code
+stored_at frame limit depth it =
+    S.local_get W.frame_pointer ⨾ W.number_code depth
+    then S.binary S.i64 S.sub ⨾ W.as_address then B.passed_code frame limit it
+    then S.store S.i64 S.bits64 0 ⨾ done
+
+-- The command that writes a constant below `top`, and its depth: a step of `C.lay`.
+-- A word's code has the low 64 bits of a number, which is all of a wide constant that a word here holds.
+abbrev pub wrapped : M.Word → M.Word
+wrapped (M.number n) = M.number (n % 2 ^ 64)
+wrapped it = it
+
+abbrev pub both_wrapped : M.Word × M.Word → M.Word × M.Word
+both_wrapped (first, second) = (wrapped first, wrapped second)
+
+abbrev pub constant_laid : Context → F.Plan → I.Places → Operand → Ty → (top : ℕ) → Option (M.Command × ℕ)
+constant_laid context plan places it ty top =
+    bind (concrete context ty) λ own. bind (O.size context.declarations own) λ bytes.
+      bind (only_if (leb (top + padded bytes) plan.limit) (top + padded bytes)) λ depth.
+        bind (P.write context plan places it (O.object (M.below depth) own)) λ writes. some (writes, depth)

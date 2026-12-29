@@ -1,0 +1,177 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What holds of a frame holds with fewer items named, and with no home promoted.
+
+mod Ready where
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌
+from Rattle.layout.specs.Handles use Agrees, Meaning
+from Rattle.layout.specs.Interpreting use IsMeaningOf
+from Rattle.wasm32.specs.Commands use
+    Claim, Continues, Fixed, HasPlaces, KeepsNumbers, Notes, Writes, chain, learn, plan_of, stay
+from Rattle.wasm32.crate.proofs.Emitting use tokens-then
+from Rattle.wasm32.specs.Emitted use Names, token_of, tokens
+from Rattle.wasm32.specs.Held use item_of
+from Rattle.wasm32.specs.Placed use number_in
+from Rattle.wasm32.specs.Pushed use Emits, SameCode
+from Rattle.wasm32.specs.Ready use Codes, Goal, Makes, Ready, Written
+from Rattle.wasm32.specs.Walk use Stands
+from Rattle.wasm32.types use
+    bodies-Homes as Homes, mini-frames-Plan as Plan, mini-program-Inside as Inside, mini-program-Places as Places, mini-words-Item as Item,
+    syntax-Instr as Instr
+use Rattle.wasm_theory.specs.Backend.Words as W
+use Rattle.wasm_theory.specs.Mini.Item as I
+from RattleDenotation.Context use Context
+from RattleLanguage.Proofs.Usable.Lists use split_option
+from Wasm.Syntax use Code
+from std.Bool use false, true
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub earlier_places : {m : Meaning} {old new : Places} {places : I.Places}
+    → KeepsNumbers old new → HasPlaces m new places → HasPlaces m old places
+earlier_places {old = old} keeps has item noted = has item (elim (split_option (number_in old item)) [
+  | inl absent ↦ absurd (grind only (noted, absent))
+  | inr (n, there) ↦ grind only (keeps item n there)
+])
+
+mod _ {m : Meaning} {names : Names} {own : Inside} {h : Homes} {context : Context} {frame : W.Frame} where
+  pub stands_in : Ready m names own h context frame
+      → Stands m names (record { places = record { now = own.program.old.places }; promoted = h.promoted }) frame
+  stands_in it = record {
+    promoted = it.promoted;
+    thread = it.thread;
+    items = it.addresses;
+    multiply_high = it.hosts 6 omega;
+    long_division = it.hosts 7 omega;
+    compare_bytes = it.hosts 8 omega;
+  }
+
+  -- `Homes::none`.
+  pub without : Ready m names own h context frame
+      → Ready m names own (record h { promoted = record { now = [] } }) context (record frame { promoted = [] })
+  without it = record {
+    declarations = it.declarations; environment = it.environment; places = it.places; addresses = it.addresses;
+    functions = it.functions; hosts = it.hosts; thread = it.thread; promoted = refl; temporary = it.temporary;
+    memory = it.memory; calls = it.calls; room = it.room;
+  }
+
+  pub without_as : {none : Homes} → none ≡ record h { promoted = record { now = [] } }
+      → Ready m names own h context frame
+      → Ready m names own none context (record frame { promoted = [] })
+  without_as {none} is it = subst (λ (g : Homes). Ready m names own g context (record frame { promoted = [] })) (sym is) (without it)
+
+  pub earlier : {old : Inside}
+      → Continues old.program.old own.program.old × Fixed old own
+      → Ready m names own h context frame
+      → Ready m names old h context frame
+  earlier {old = old} (went, fixed) it = record {
+    declarations = it.declarations;
+    environment = grind (it.environment, fixed);
+    places = earlier_places {m = m} {old = old.program.old.places} {new = own.program.old.places}
+        {places = frame.places} went.0 it.places;
+    addresses = λ item number at. it.addresses item number (went.0 item number at);
+    functions = λ item number place at there. it.functions item number place (went.0 item number at) there;
+    hosts = it.hosts; thread = it.thread; promoted = it.promoted; temporary = it.temporary; memory = it.memory; calls = it.calls;
+    room = grind (it.room, fixed);
+  }
+
+-- ---- Code in turn
+
+pub went_on : {a b c : Inside}
+    → Continues a.program.old b.program.old × Fixed a b
+    → Continues b.program.old c.program.old × Fixed b c
+    → Continues a.program.old c.program.old × Fixed a c
+went_on (first, fixed) (second, also) =
+    ((λ item number at. second.0 item number (first.0 item number at), second.1 ∙ first.1, second.2 ∙ first.2),
+      grind (fixed, also))
+
+pub exact : {A : Type 0} (names : Names) (result : Option A) (before after : List Instr) (its : Option Code)
+    → SameCode names result before after its → Written names result before after its
+exact _ (some _) _ _ (some _) is = is
+exact _ (some _) _ _ none never = never
+exact _ none _ _ _ _ = tt
+
+-- ---- What is made, step by step
+
+mod _ {h : Homes} where
+  -- What needs the items' places alone.
+  pub noted : {old new : Inside} {goal : Claim}
+      → Notes old new goal → Makes old new h (λ m _ context plan frame. goal m context plan frame.places)
+  noted {old} {new} {goal} (made, (went, fixed)) =
+      (learn made λ m _ it names context frame ready. it context frame.places ready.declarations
+        (subst (λ (e : List _). Agrees m e context.environment) (ap (λ own. own.now) fixed.0) ready.environment)
+        ready.places, (went, fixed))
+
+  pub and_so : {old new : Inside} {first goal : Goal} → Makes old new h first
+      → ((m : Meaning) → IsMeaningOf m new.program.old.types → (names : Names) (context : Context) (frame : W.Frame)
+        → Ready m names new h context frame
+        → first m names context (plan_of m old.plan.now) frame → goal m names context (plan_of m old.plan.now) frame)
+      → Makes old new h goal
+  and_so (made, kept) prove = (learn made λ m is it names context frame ready.
+      prove m is names context frame ready (it names context frame ready), kept)
+
+  pub and_then : {a b c : Inside} {first second goal : Goal} → Makes a b h first → Makes b c h second
+      → ((m : Meaning) → IsMeaningOf m c.program.old.types → IsMeaningOf m b.program.old.types
+        → (names : Names) (context : Context) (frame : W.Frame)
+        → Ready m names c h context frame → Ready m names b h context frame
+        → first m names context (plan_of m a.plan.now) frame → second m names context (plan_of m a.plan.now) frame
+        → goal m names context (plan_of m a.plan.now) frame)
+      → Makes a c h goal
+  and_then {a} {b} {c} {second = second} (made, kept) (more, also) prove =
+      (chain made more λ m is it that names context frame ready.
+        let before = earlier {h = h} also ready in
+        prove m is (more.at m is).0 names context frame ready before (it names context frame before)
+          (subst (λ (p : Plan). second m names context (plan_of m p) frame) (ap (λ own. own.now) kept.1.1)
+            (that names context frame ready)), went_on {a = a} {b = b} {c = c} kept also)
+
+  pub unmoved : {own : Inside} {goal : Goal} → Codes own h goal → Makes own own h goal
+  unmoved it = (stay it, ((λ _ _ at. at, refl, refl), (refl, refl, refl)))
+
+-- After items may have been named, something that names none.
+pub then_writes : {a b c : Inside} {first second goal : Claim} → Notes a b first → Writes b c second
+    → ((m : Meaning) → IsMeaningOf m c.program.old.types → (context : Context) (places : I.Places)
+      → context.declarations ≡ m.program → Agrees m a.environment.now context.environment
+      → HasPlaces m c.program.old.places places
+      → first m context (plan_of m a.plan.now) places → second m context (plan_of m a.plan.now) places
+      → goal m context (plan_of m a.plan.now) places)
+    → Notes a c goal
+then_writes {a} {b} {c} {second = second} (made, kept) (more, (same, fixed)) prove =
+    let also : Continues b.program.old c.program.old × Fixed b c =
+      ((λ item number at. grind (same, at), same.1, same.2), fixed) in
+    (chain made more λ m is it that context places d e has.
+      let agrees : Agrees m b.environment.now context.environment =
+        subst (λ (e : List _). Agrees m e context.environment) (sym (ap (λ own. own.now) kept.1.0)) e in
+      let there : HasPlaces m b.program.old.places places =
+        subst (λ (p : Places). HasPlaces m p places) same.0 has in
+      prove m is context places d e has (it context places d e there)
+        (subst (λ (p : Plan). second m context (plan_of m p) places) (ap (λ own. own.now) kept.1.1)
+          (that context places d agrees)), went_on {a = a} {b = b} {c = c} kept also)
+
+-- With nothing written, `Written` promises nothing.
+pub gave_up : {A : Type 0} {names : Names} {before after : List Instr} (its : Option Code)
+    → Written {A = A} names none before after its
+gave_up _ = tt
+
+-- The homes go back to the frame before the code, and to their locals after it.
+pub around_code : {names : Names} {a b c d : List Instr} (homes : List W.Promoted) (t : ℕ) (code : Code)
+    → W.indexed_below t homes ≡ true → Emits names a b (W.flush_code homes) → Emits names b c code
+    → Emits names c d (W.fill_code homes)
+    → SameCode {A = Unit {0}} names (some tt) a d (W.around homes t (some code))
+unfolding W.flush_code W.fill_code
+around_code {names} [] t code below before inside after = grind (before, inside, after, append-nil)
+around_code {names} (p ∷ rest) t code below before inside after =
+    grind (before, inside, after, below, tokens-then, append_assoc)
+
+pub around_none : (homes : List W.Promoted) (t : ℕ) → W.around homes t none ≡ none
+around_none [] _ = refl
+around_none (p ∷ rest) t = grind
+
+-- Where the homes' locals could be the temporary, there is no code.
+pub around_never : (homes : List W.Promoted) (t : ℕ) (code : Option Code)
+    → W.indexed_below t homes ≡ false → W.around homes t code ≡ none
+unfolding W.indexed_below
+around_never [] _ _ never = absurd (grind only (never))
+around_never (p ∷ rest) t code never = grind only (never)

@@ -1,0 +1,56 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Running ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.layout.specs.Handles use Meaning, value_of
+from Rattle.mir.specs.Bodies use body_of
+from Rattle.wasm32.crate.given use
+    bodies-running-impl-Inside-c-a-leave-given, bodies-running-impl-Inside-c-a-run_body-given,
+    bodies-running-impl-Inside-c-a-run_to_nested-given
+from Rattle.wasm32.specs.Emitted use Names, Token, token_of
+from Rattle.wasm32.specs.Levels use Goes, Stage, nothing_left, run
+from Rattle.wasm32.specs.Ready use Makes
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+use Rattle.wasm_theory.specs.Backend.Words as W
+use Rattle.wasm_theory.specs.Mini.Frames as F
+from RattleDenotation.Context use Context
+from RattleLanguage.Types use Concrete
+from Wasm.Syntax use Code
+from std.List use List, [], map
+from std.Option use Option
+
+-- The arms of a `Switch` that end give the code around them, which has nothing after it either.
+abbrev pub bodies-running-impl-Inside-c-a-leave {𝓁} : bodies-running-impl-Inside-c-a-leave-given {𝓁, 0}
+bodies-running-impl-Inside-c-a-leave = record {
+  loop-levels = λ at. (m : Meaning) (names : Names) (frame : W.Frame) (limit : ℕ) (context : Context) (plan : F.Plan)
+      (t : ℕ) (result : Concrete) (total : Option Code) (start : List Token)
+      → Stage m names frame limit context plan t result total start at.args.levels.old at.args.exits.old at.args.out.old
+          (nothing_left m names frame limit context plan t result)
+      → Stage m names frame limit context plan t result total start at.levels.old at.args.exits.old at.out.old
+          (nothing_left m names frame limit context plan t result);
+}
+
+-- The statements so far have their code, and `rest` is left.
+abbrev pub bodies-running-impl-Inside-c-a-run_to_nested {𝓁} : bodies-running-impl-Inside-c-a-run_to_nested-given {𝓁, 0}
+bodies-running-impl-Inside-c-a-run_to_nested = record {
+  loop-rest = λ at. Makes at.args.self.old at.self.old at.args.h λ m names context plan frame.
+      (total : Option Code) (start : List Token)
+      → Stage m names frame at.args.self.old.program.old.stack_bottom context plan at.args.h.temporary (value_of m at.args.returned)
+          total start at.args.levels.old at.args.exits.old at.args.out.old
+          (run m names frame at.args.self.old.program.old.stack_bottom context plan at.args.h.temporary (value_of m at.args.returned) at.args.it)
+      → Stage m names frame at.args.self.old.program.old.stack_bottom context plan at.args.h.temporary (value_of m at.args.returned)
+          total start at.args.levels.old at.args.exits.old at.out.old
+          (run m names frame at.args.self.old.program.old.stack_bottom context plan at.args.h.temporary (value_of m at.args.returned)
+            (record { body = at.rest; top = at.args.it.top; depth = at.args.it.depth }));
+}
+
+abbrev pub bodies-running-impl-Inside-c-a-run_body {𝓁} : bodies-running-impl-Inside-c-a-run_body-given {𝓁, 0}
+bodies-running-impl-Inside-c-a-run_body = record {
+  loop-next = λ at. Makes at.args.self.old at.self.old at.args.h λ m names context plan frame.
+      Goes m names frame at.args.self.old.program.old.stack_bottom context plan at.args.h.temporary (value_of m at.args.returned)
+        (B.run_body frame at.args.self.old.program.old.stack_bottom context plan at.args.h.temporary (value_of m at.args.returned)
+          (body_of at.args.body.now) at.args.top 0 [])
+        (map (token_of names) at.args.out.old) at.levels at.exits at.out.old at.next;
+}

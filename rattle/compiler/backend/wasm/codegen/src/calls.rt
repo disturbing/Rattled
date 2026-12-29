@@ -3,7 +3,13 @@
 
 //! The system calls that a program may make, by name, with their numbers on x86-64, which the host takes.
 //! `tests/calls.sh` checks these against `../../runtime/src/calls.rt`, which has a proof that they are the
-//! logic's (`RattleLinux.Calls.allowed`).
+//! logic's (`RattleLinux.Calls.allowed`). `UNPROVED_CALLS` are not among those, and the AnTT backend has no code for them.
+
+ghost { from Rattle.mir.specs.Meaning use name_of };
+ghost { use Rattle.wasm_theory.specs.Backend.Bodies as B };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from std.Bool use false };
+ghost { from std.Option use some };
 
 /// The runtime's own, which Linux has no number for.
 const REPORT_NUMBER: u64 = 1 << 32;
@@ -11,11 +17,22 @@ const REPORT_NUMBER: u64 = 1 << 32;
 /// The call that the entry makes when `main` returns.
 pub const EXIT_NUMBER: u64 = 231;
 
-pub fn call_number(name: &[u8]) -> Option<u64> {
+/// With `all_calls`, also that of a call that has no proof.
+pub fn call_number(name: &[u8], all_calls: bool) -> Option<u64>
+    ensures { all_calls ≡ false → IfSome result λ found. B.call_number (name_of name.now) ≡ some found }
+{
     if name == b"report" {
         return Some(REPORT_NUMBER);
     }
-    CALLS.iter().find(|it| it.0.as_bytes() == name).map(|it| it.1 as u64)
+    for it in CALLS {
+        if it.0.as_bytes() == name {
+            return Some(it.1 as u64);
+        }
+    }
+    if !all_calls {
+        return None;
+    }
+    UNPROVED_CALLS.iter().find(|it| it.0.as_bytes() == name).map(|it| it.1 as u64)
 }
 
 const CALLS: &[(&str, u16)] = &[
@@ -320,6 +337,10 @@ const CALLS: &[(&str, u16)] = &[
     ("getxattrat", 464),
     ("setxattrat", 463),
     ("exit_group", 231),
+];
+
+/// Those that only a build with `--unproved` may make.
+const UNPROVED_CALLS: &[(&str, u16)] = &[
     ("fork", 57),
     ("execve", 59),
     ("wait4", 61),

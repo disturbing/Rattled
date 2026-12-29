@@ -26,9 +26,5 @@ GivesCode names (some code) (some it) = IsCode names code it
 GivesCode _ none none = Unit {0}
 GivesCode _ _ _ = ⊥
 
--- No name's address is 0, which an instruction that divides by it would trap on.
-abbrev pub HasNoNull : Names → Type 0
-HasNoNull names = (name : ℕ) → ¬ (names.address name ≡ 0)
-
 abbrev pub promoted_of : Promoted → B.Promoted
 promoted_of p = record { depth = p.depth; index = p.index; width = width_of p.width; float = p.float; }
