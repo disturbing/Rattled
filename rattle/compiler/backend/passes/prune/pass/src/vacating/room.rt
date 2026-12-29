@@ -4,7 +4,7 @@
 //! How much room the hidden statics take.
 
 ghost { from Rattle.layout.specs.Internal.Memos use Includes };
-ghost { from Rattle.mir.specs.Items use written_static_of };
+ghost { from Rattle.mir.specs.Items use static_of };
 ghost { from Rattle.pruning.specs.Shown use AreDeclared, HasRoom, Measures, declarations_in };
 ghost { from Rattle.pruning.specs.Walk use is_gone };
 ghost { from RattleLanguage.Types use Declarations };
@@ -136,7 +136,7 @@ fn measure_one(
 #[partial]
 #[never_panics]
 pub fn room_of(item: &Static<'_>, items: &ItemMap) -> Option<u64>
-    ensures { IfSome result (HasRoom items.now (written_static_of item.now)) }
+    ensures { IfSome result (HasRoom items.now (static_of item.now)) }
 {
     let generics = Generics {
         parameter_count: 0,

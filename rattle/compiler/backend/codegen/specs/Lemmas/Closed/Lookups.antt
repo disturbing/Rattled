@@ -15,7 +15,7 @@ from Rattle.codegen.specs.Program use
     as_impl, as_static, as_thread_local, as_type, code_of, function_entry, selected, with_entry,
     without_id
 from Rattle.codegen.types use unit-Named as Named
-from Rattle.mir.specs.Items use written_static_of
+from Rattle.mir.specs.Items use static_of
 from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
 from Rattle.mir.specs.Types.Items.ItemFunction use Function
 from Rattle.mir.types use item-Declaration as Kinds
@@ -198,7 +198,7 @@ pub static_has_id : {item : Mir.Static} (id : ℕ) (it : Declaration)
     → as_static it ≡ some item
     → item.id ≡ id
 static_has_id {item} _ (Kinds.Static it) has_id is_picked =
-    ap (λ (other : Mir.Static). other.id) (the (item ≡ written_static_of it) grind_qf) ∙ has_id
+    ap (λ (other : Mir.Static). other.id) (the (item ≡ static_of it) grind_qf) ∙ has_id
 static_has_id _ _ _ is_picked = grind_qf
 
 pub statics_are_distinct : (declarations : List (Named Declaration))

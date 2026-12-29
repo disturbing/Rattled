@@ -18,7 +18,7 @@ from Rattle.codegen.specs.Types.CompareSides use Sides
 from Rattle.codegen.types use unit-Named as Named
 from Rattle.mir.specs.Bodies use body_of
 from Rattle.mir.specs.Constants use constant_of
-from Rattle.mir.specs.Items use method_of, written_static_of
+from Rattle.mir.specs.Items use method_of, static_of
 from Rattle.mir.specs.Meaning use term_of
 from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
 from Rattle.mir.specs.Types.Items.ItemFunction use Function
@@ -84,7 +84,7 @@ led_to_by _ is_kept (Kinds.«Type» it) = cond is_kept (heads_in it.generics) []
 led_to_by _ is_kept (Kinds.Impl it) =
     cond is_kept (heads_in it.generics ++ ids_of (map method_of it.methods)) []
 led_to_by id _ (Kinds.Static it) =
-    [ id ] ++ (functions_in (constant_of it.initial) ++ static_heads (written_static_of it))
+    [ id ] ++ (functions_in (constant_of it.initial) ++ static_heads (static_of it))
 led_to_by id _ (Kinds.ThreadLocal _) = [ id ]
 
 pub record Fits (sides : Sides) (origin : Origin) : Type 0 where

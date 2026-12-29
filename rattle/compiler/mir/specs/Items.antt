@@ -3,7 +3,7 @@
 
 -- The syntax that functions and declarations stand for.
 
-from Prim.Native.Nat use zero, ℕ
+from Prim.Native.Nat use ℕ
 from Rattle.mir.specs.Bodies use body_of
 from Rattle.mir.specs.Constants use constant_of
 from Rattle.mir.specs.Meaning use impl_constant_of, int_ty_of, option_of, place_of, term_of, ty_of
@@ -21,8 +21,7 @@ from RattleDenotation.Coroutine use resumed
 use RattleIntegers.Integer
 from RattleIntegers.Integer use negsuc, pos, ℤ
 use RattleLanguage.Syntax
-from std.Bool use Bool, cond, false, true, ◌&&◌
-from std.List use List, map, [], ◌∷◌
+from std.List use List, map
 from std.Option use map as option_map
 
 abbrev pub method_of : Method → ℕ × List ℕ
@@ -86,48 +85,11 @@ impl_of item = record {
 abbrev pub thread_local_of : ThreadLocal → Syntax.ThreadLocal
 thread_local_of item = record { terms = map term_of item.terms; type = ty_of item.ty }
 
--- Keep the term indices when quoting or transforming a crate.
-abbrev pub written_static_of : Static → Syntax.Static
-written_static_of item = record {
+abbrev pub static_of : Static → Syntax.Static
+static_of item = record {
   id = item.id;
   terms = map term_of item.terms;
   type = ty_of item.ty;
   initial = constant_of item.initial;
   writable = item.writable;
 }
-
--- In a flat array of literals and addresses, the elements can be read
--- without a term environment. A scalar whose type is a term, a witness
--- or a function with type arguments would still need that environment.
-abbrev pub independent : Syntax.Ty → Bool
-independent (Syntax.generic _) = false
-independent (Syntax.array t _) = independent t
-independent (Syntax.simd t _) = independent t
-independent (Syntax.maybe_uninit t) = independent t
-independent _ = true
-
-abbrev pub flat : Syntax.Constants → Bool
-flat Syntax.no_constants = true
-flat (Syntax.next_constant (Syntax.scalar_constant t _) rest) = independent t && flat rest
-flat (Syntax.next_constant (Syntax.static_constant _ _) rest) = flat rest
-flat (Syntax.next_constant (Syntax.function_constant _ []) rest) = flat rest
-flat _ = false
-
--- Compound types in packed MIR always go through a term. For a fixed
--- array whose only uses of that term are the two type annotations, give
--- the corresponding syntax with the type written out in both places.
-abbrev pub expand_array : ℕ → Bool → List Syntax.Term → Syntax.Ty → Syntax.Constant → Syntax.Static
-expand_array id w (Syntax.type_term (Syntax.array t n) ∷ []) (Syntax.generic zero)
-    (Syntax.aggregate_constant (Syntax.generic zero) v fields) =
-    let ty = Syntax.array t n in
-    cond (flat fields)
-      (record { id = id; terms = []; type = ty; initial = Syntax.aggregate_constant ty v fields; writable = w })
-      (record { id = id; terms = [ Syntax.type_term ty ]; type = Syntax.generic 0;
-        initial = Syntax.aggregate_constant (Syntax.generic 0) v fields; writable = w })
-expand_array id w terms ty initial =
-    record { id = id; terms = terms; type = ty; initial = initial; writable = w }
-
-abbrev pub static_of : Static → Syntax.Static
-static_of item =
-    let it = written_static_of item in
-    expand_array it.id it.writable it.terms it.type it.initial

@@ -9,7 +9,7 @@ from Rattle.codegen.specs.Program use
     as_impl, as_static, as_thread_local, as_type, code_of, function_entry, program_of, selected,
     with_entry, without_id
 from Rattle.codegen.types use unit-Named as Named
-from Rattle.mir.specs.Items use function_of, impl_of, written_static_of, thread_local_of, type_definition_of
+from Rattle.mir.specs.Items use function_of, impl_of, static_of, thread_local_of, type_definition_of
 from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
 from Rattle.mir.specs.Types.Items.ItemFunction use Function
 from Rattle.mir.types use item-Declaration as Kinds
@@ -253,7 +253,7 @@ static_names (first ∷ rest) =
         → in_statics items ≡ gather in_static (map without_id (selected as_static items))
     each [] = refl
     each (record { id = _; name = _; item = Kinds.Static it } ∷ others) =
-        ap (λ list. in_static (written_static_of it) ++ list) (each others)
+        ap (λ list. in_static (static_of it) ++ list) (each others)
     each (_ ∷ others) = each others
 
 seconds : (items : List (ℕ × Mir.Static)) (it : ℕ × Mir.Static)
@@ -297,9 +297,9 @@ mod _ (limits : CompilationConfig) (crates : List Crate) (main : ℕ) where
         sym (ap (λ list. with_id list own) (all_impls crates))
         ∙ is_found (declared as_impl) _ own (a_declaration (Kinds.Impl it)) _ distinct listed refl)
   names_are_reached (own, a_declaration (Kinds.Static it)) _ _ listed _ =
-      from_static (written_static_of it) (
-        subst (IsIn (written_static_of it)) (all_statics crates) (
-          seconds _ (own, written_static_of it)
+      from_static (static_of it) (
+        subst (IsIn (static_of it)) (all_statics crates) (
+          seconds _ (own, static_of it)
             (in_picked (declared as_static) (all_entries crates) own
               (a_declaration (Kinds.Static it)) _ listed refl)))
   names_are_reached (own, a_declaration (Kinds.ThreadLocal it)) _ distinct listed reached =

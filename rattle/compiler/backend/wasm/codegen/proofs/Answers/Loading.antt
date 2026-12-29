@@ -28,10 +28,6 @@ loading-read_only_array-loop-it-preserved k =
     grind (usual, push (unpack k.loop-it.initial) (constant_of k.in-Some.field-0.now)
       (constants_of (map constant_of k.borrow-next.new)))
 
-pub loading-read_only_array-returns-clause-written : goal.loading-read_only_array-returns-clause-written-goal
-loading-read_only_array-returns-clause-written k =
-    grind (usual, end (unpack k.loop-it.initial), length-map k.args.items.now constant_of)
-
 pub loading-read_only_array-returns : goal.loading-read_only_array-returns-goal
 loading-read_only_array-returns k =
     grind (usual, end (unpack k.loop-it.initial), length-map k.args.items.now constant_of)

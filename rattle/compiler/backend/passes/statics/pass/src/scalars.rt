@@ -5,7 +5,7 @@
 
 ghost { from Rattle.folded.specs.Folded use statics_of };
 ghost { from Rattle.folded.specs.Listed use AreAmong, IsAmong };
-ghost { from Rattle.mir.specs.Items use written_static_of };
+ghost { from Rattle.mir.specs.Items use static_of };
 ghost { from Rattle.mir.specs.Meaning use ty_of };
 ghost { from Rattle.static_loads.specs.Scalars use AreListed };
 ghost { use RattleLanguage.Syntax };
@@ -120,7 +120,7 @@ fn add_scalar(found: &mut Statics<'_>, declaration: &PackedDeclaration)
 }
 
 pub fn scalar_in(item: &Static<'_>) -> Option<Scalar>
-    ensures { IfSome result λ it. HoldsConstant (written_static_of item.now) (ty_of it.ty) it.bits }
+    ensures { IfSome result λ it. HoldsConstant (static_of item.now) (ty_of it.ty) it.bits }
 {
     let Constant::Scalar(ty, bits) = &item.initial else {
         return None;

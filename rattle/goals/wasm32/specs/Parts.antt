@@ -26,6 +26,7 @@ use Rattle.wasm_theory.specs.Backend.Bodies as B
 from Rattle.wasm_theory.specs.Backend.Program use chunk_bytes, datum_of
 use Rattle.wasm_theory.specs.Backend.Words as W
 use Rattle.wasm_theory.specs.Mini.Chunks as C
+use Rattle.wasm_theory.specs.Mini.Data as D
 use Rattle.wasm_theory.specs.Mini.Frames as F
 use Rattle.wasm_theory.specs.Mini.Item as I
 from Rattle.wasm_theory.specs.Mini.Program use is_among
@@ -41,8 +42,9 @@ from native.Bool use eqb
 from native.List use get_elem?
 from std.Bool use true
 from std.List use List, map
+from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, map as option_map, none, some
-from std.Path use ◌≡◌
+from std.Path use refl, sym, ◌≡◌
 
 -- ---- What every part keeps
 
@@ -112,12 +114,35 @@ abbrev pub static_in : Declaration → Option Static
 static_in (Declaration-variants.Static it) = some (static_of it)
 static_in _ = none
 
--- The program's statics are those of the source, and `ids` lists the same as `listed`.
+-- What the program and the source say of a static gives the same data, and `ids` lists the same as `listed`. It isn't the same
+-- syntax: the packed form names an array's type by a term, and the source has the loader's arrays with their types inside.
 pub record HasStatics (statics : Map ℕ (RefValue Declaration)) (listed : Set ℕ) (source : Mini.Source)
     (ids : List StaticId) : Type 0 where
-  pub found : (id : ℕ)
-      → source.statics id ≡ bind (lookup statics (eqb id)) λ it. static_in it.now
+  pub found : (id : ℕ) (places : I.Places)
+      → datum_of source ids places (I.static_item id)
+        ≡ bind (bind (lookup statics (eqb id)) λ it. static_in it.now)
+            (D.static_datum source.declarations (is_among ids) places)
   pub lists : (id : ℕ) → has listed (eqb id) ≡ is_among ids id
+
+-- A real source meets this. Each static is there as it is packed, or in another form with the same data, as `data` says of the
+-- loader's in `input_statics`.
+pub real_source : {statics : Map ℕ (RefValue Declaration)} {listed : Set ℕ} {s : Mini.Source} {ids : List StaticId}
+    → ((id : ℕ) → (s.statics id ≡ bind (lookup statics (eqb id)) (λ it. static_in it.now))
+        ⊎ ((own there : Static)
+          × (bind (lookup statics (eqb id)) (λ it. static_in it.now) ≡ some own)
+          × (s.statics id ≡ some there)
+          × ((p : I.Places) → D.static_datum s.declarations (is_among ids) p own
+              ≡ D.static_datum s.declarations (is_among ids) p there)))
+    → ((id : ℕ) → has listed (eqb id) ≡ is_among ids id)
+    → HasStatics statics listed s ids
+unfolding datum_of
+real_source each lists = record {
+  found = λ id p. elim (each id) [
+    | inl same ↦ rw same refl
+    | inr (own, there, packed, given, same) ↦ rw (given, packed) (sym (same p))
+  ];
+  lists = lists;
+}
 
 -- The datum has the bytes that the AnTT backend's has, wherever things are. It may have other chunks.
 pub record IsDatum (m : Meaning) (source : Mini.Source) (ids : List StaticId) (places : I.Places) (item : I.Item)

@@ -11,7 +11,7 @@ ghost {
 };
 ghost { from Rattle.mir.specs.Bodies use body_of, statement_of };
 ghost { from Rattle.mir.specs.Constants use constant_of };
-ghost { from Rattle.mir.specs.Items use method_of, written_static_of };
+ghost { from Rattle.mir.specs.Items use method_of, static_of };
 ghost { from Rattle.mir.specs.Left use tagged_left };
 ghost { from Rattle.mir.specs.Meaning use function_ref_of, term_of };
 ghost { from Rattle.mir.specs.Parts use without_fields };
@@ -187,7 +187,7 @@ fn mark_part(part: Constant<'_>, out: &mut Vec<u8>)
 /// The types and impls that a static's recipe may list.
 #[never_panics]
 pub fn add_static_heads(item: &Static<'_>, out: &mut Vec<ItemId>)
-    ensures { Appends out.old (static_heads (written_static_of item.now)) out.new }
+    ensures { Appends out.old (static_heads (static_of item.now)) out.new }
 {
     if holds_table(&item.initial) {
         add_heads(item.terms.clone(), out);

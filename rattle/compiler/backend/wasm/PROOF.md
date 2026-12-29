@@ -66,7 +66,7 @@ what the AnTT function gives, or `None` where that gives `none`. Step 4 proves a
 - [ ] 8. `mini/data.rt`, `loading.rt`, `table.rt`, `survey.rt`, `program.rt`: the same data and the same module.
       The data of statics, tables and thread locals is proved, including the loader's statics. For each datum
       that codegen gives, the alignment, size and bytes agree at every placement of the items it names.
-      `codegen/specs/Arrays.antt` shows that writing out a packed array's type preserves its datum.
+      The loader's arrays have their types inside, and ours name them by a term: other syntax, but the same data.
 - [x] 9. `resume.rt`, `sinking.rt`, `checks.rt`: the same MIR.
 - [ ] 10. `lib.rt`: the theorem above. Its second half is done: `goals/wasm32/specs/Claim.antt` proves that the claim
       follows from it. What that leaves to trust is under "What the claim says of a file".

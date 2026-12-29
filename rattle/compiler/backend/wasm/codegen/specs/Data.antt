@@ -3,11 +3,10 @@
 
 from Prim.Native.Nat use ℕ
 from Rattle.layout.specs.Handles use Meaning
-from Rattle.mir.specs.Items use static_of, written_static_of
+from Rattle.mir.specs.Items use static_of
 from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
 from Rattle.mir.types use item-Declaration as Declaration-variants
 from Rattle.std.specs.Collections.Hashed use Map, Set, has, lookup
-from Rattle.wasm32.specs.Arrays use same_datum
 pub from Rattle.wasm32.specs.Commands use Unchanged, both_steps, chain, learn, stay
 from Rattle.wasm32.specs.Held use item_of
 from Rattle.wasm32.types use mini-data-Chunk as Chunk, mini-data-Datum as Datum, mini-program-Program as Program
@@ -25,59 +24,26 @@ from native.Bool use eqb
 from std.Bool use true
 from std.List use List, map
 from std.Option use Option, none, some
-from std.Path use refl, ◌≡◌
+from std.Path use ◌≡◌
 
 abbrev pub chunk_of : Meaning → Chunk → C.Chunk
 chunk_of _ (Chunk.Literal bytes) = C.literal bytes
 chunk_of _ (Chunk.Zeros size) = C.zeros size
 chunk_of m (Chunk.Pointer item addend) = C.pointer (item_of m item) addend
 
-abbrev pub written_in : Declaration → Option Static
-written_in (Declaration-variants.Static it) = some (written_static_of it)
-written_in _ = none
-
 abbrev pub static_in : Declaration → Option Static
 static_in (Declaration-variants.Static it) = some (static_of it)
 static_in _ = none
 
--- The program's statics are those of the source, and `ids` lists the same as `listed`.
+-- What the program and the source say of a static gives the same data, and `ids` lists the same as `listed`. It isn't the same
+-- syntax: the packed form names an array's type by a term, and the source has the loader's arrays with their types inside.
 pub record HasStatics (statics : Map ℕ (RefValue Declaration)) (listed : Set ℕ) (source : Mini.Source)
     (ids : List StaticId) : Type 0 where
-  pub found : (id : ℕ)
-      → source.statics id ≡ bind (lookup statics (eqb id)) λ it. static_in it.now
+  pub found : (id : ℕ) (places : I.Places)
+      → datum_of source ids places (I.static_item id)
+        ≡ bind (bind (lookup statics (eqb id)) λ it. static_in it.now)
+            (D.static_datum source.declarations (is_among ids) places)
   pub lists : (id : ℕ) → has listed (eqb id) ≡ is_among ids id
-
--- Crate statics can retain their original terms while the loader writes out
--- its array types. In either case read the packed declaration as written.
-pub record HasStaticData (statics : Map ℕ (RefValue Declaration)) (listed : Set ℕ) (source : Mini.Source)
-    (ids : List StaticId) : Type 0 where
-  pub found : (id : ℕ) (p : I.Places)
-      → datum_of source ids p (I.static_item id)
-        ≡ bind (bind (lookup statics (eqb id)) λ it. written_in it.now)
-            (D.static_datum source.declarations (is_among ids) p)
-  pub lists : (id : ℕ) → has listed (eqb id) ≡ is_among ids id
-
-mod _ (s : Mini.Source) (ids : List StaticId) (p : I.Places) where
-  abbrev read : Static → Option C.Datum
-  read = D.static_datum s.declarations (is_among ids) p
-
-  same_static : (it : Declaration) → bind (static_in it) read ≡ bind (written_in it) read
-  same_static (Declaration-variants.Static it) =
-      same_datum s.declarations (is_among ids) p (written_static_of it)
-  same_static _ = refl
-
-  same_lookup : (opt : Option (RefValue Declaration))
-      → bind (bind opt λ it. static_in it.now) read ≡ bind (bind opt λ it. written_in it.now) read
-  same_lookup none = refl
-  same_lookup (some it) = same_static it.now
-
-pub as_data : {statics : Map ℕ (RefValue Declaration)} {listed : Set ℕ} {s : Mini.Source} {ids : List StaticId}
-    → HasStatics statics listed s ids → HasStaticData statics listed s ids
-unfolding datum_of
-as_data {statics} {s} {ids} h = record {
-  found = λ id p. rw (h.found id) (same_lookup s ids p (lookup statics (eqb id)));
-  lists = h.lists;
-}
 
 -- The datum has the bytes that the AnTT backend's has, wherever things are. It may have other chunks.
 pub record IsDatum (m : Meaning) (source : Mini.Source) (ids : List StaticId) (places : I.Places) (item : I.Item)

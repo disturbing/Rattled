@@ -6,7 +6,7 @@ mod Parts {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌-◌
 use Rattle.goal_lemmas.specs.Bridge {𝓁} as bridge
 from Rattle.mir.specs.Constants use TakesConstant
-from Rattle.mir.specs.Items use written_static_of
+from Rattle.mir.specs.Items use static_of
 from Rattle.mir.specs.Meaning use operand_of, ty_of
 use Rattle.static_loads.crate.needs {𝓁} as goal
 from RattleLanguage.Syntax use array
@@ -29,7 +29,7 @@ parts-built_from-returns known = bridge.but known.len.result (
                   bridge.got known.args.statics.now.read_only known.in_ok-id.field-0
                     known.get-declared.result
                     (known.get-declared.ensures.value bridge.default_hasher)))) in
-            let same : written_static_of known.in-Static.field-0 ≡ kept.item =
+            let same : static_of known.in-Static.field-0 ≡ kept.item =
               some-injective _ _ (
                 rw (← (rw known.in-Static.is at known.get-item.ensures.value)) at kept.is_static) in
             let is_whole : known.in-Load.field-0.projections ≡ [] =
@@ -42,7 +42,7 @@ parts-built_from-returns known = bridge.but known.len.result (
                   pointer = known.in-Copy.field-0;
                   ty = ty_of known.in-Load.field-0.ty;
                   id = id;
-                  item = written_static_of known.in-Static.field-0;
+                  item = static_of known.in-Static.field-0;
                   points = rw known.in_ok-id.is at known.points_to-id.ensures.value;
                   is_read_only = rw same kept.is_read_only;
                   no_parameters = rw own (omega only known.if-parameter_count-ne0.is);
@@ -69,7 +69,7 @@ parts-item_bits-returns known = record {
             bridge.got known.args.statics.now.read_only known.in_ok-id.field-0
               known.get-declared.result
               (known.get-declared.ensures.value bridge.default_hasher)))) in
-      let same : written_static_of known.in-Static.field-0 ≡ kept.item =
+      let same : static_of known.in-Static.field-0 ≡ kept.item =
         some-injective _ _
           (rw (← (rw known.in-Static.is at known.get-item.ensures.value)) at kept.is_static) in
       let scalar = (rw known.if-not-is_same_scalar.is at known.is_same_scalar.ensures.value) refl in
@@ -79,7 +79,7 @@ parts-item_bits-returns known = record {
           pointer = known.args.at.pointer;
           ty = array (ty_of known.args.ty) count;
           id = id;
-          item = written_static_of known.in-Static.field-0;
+          item = static_of known.in-Static.field-0;
           points = rw known.in_ok-id.is at known.points_to-id.ensures.value;
           is_read_only = rw same kept.is_read_only;
           no_parameters = rw own (omega only known.if-parameter_count-ne0.is);
@@ -101,14 +101,14 @@ parts-part_at-returns known = record {
             bridge.got known.args.statics.now.read_only known.in_ok-id.field-0
               known.get-declared.result
               (known.get-declared.ensures.value bridge.default_hasher)))) in
-      let same : written_static_of known.in-Static.field-0 ≡ kept.item =
+      let same : static_of known.in-Static.field-0 ≡ kept.item =
         some-injective _ _
           (rw (← (rw known.in-Static.is at known.get-item.ensures.value)) at kept.is_static) in
       record {
         pointer = known.in-Copy.field-0;
         ty = ty_of known.args.place.now.ty;
         id = id;
-        item = written_static_of known.in-Static.field-0;
+        item = static_of known.in-Static.field-0;
         points = rw known.in_ok-id.is at known.points_to-id.ensures.value;
         is_read_only = rw same kept.is_read_only;
         no_parameters = rw own (omega only known.if-parameter_count-ne0.is);

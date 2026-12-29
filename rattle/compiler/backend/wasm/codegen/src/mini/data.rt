@@ -7,7 +7,7 @@ ghost { from Rattle.layout.specs.Handles use Agrees, Meaning, value_of };
 ghost { from Rattle.layout.specs.Interpreting use IsMeaningOf, Learns };
 ghost { from Rattle.mir.specs.Constants use constant_of, constants_of };
 ghost { from Rattle.mir.specs.Meaning use ty_of };
-ghost { from Rattle.wasm32.specs.Data use GivesDatum, HasStaticData, HasStatics, Unchanged, chunk_of };
+ghost { from Rattle.wasm32.specs.Data use GivesDatum, HasStatics, Unchanged, chunk_of };
 ghost { from Rattle.wasm32.specs.StaticData use InContext, Initializer, Lays };
 ghost { use Rattle.wasm_theory.specs.Mini.Data as D };
 ghost { use Rattle.wasm_theory.specs.Mini.Item as I };
@@ -240,12 +240,6 @@ impl<'a> Program<'a> {
             Learns self.old.types self.new.types λ m.
               (source : Mini.Source) (ids : List ℕ)
               → HasStatics self.old.statics.now listed.now source ids
-              → IfSome result (GivesDatum m source ids (I.static_item id))
-        }
-        ensures written {
-            Learns self.old.types self.new.types λ m.
-              (source : Mini.Source) (ids : List ℕ)
-              → HasStaticData self.old.statics.now listed.now source ids
               → IfSome result (GivesDatum m source ids (I.static_item id))
         }
         ensures same { Unchanged self.old self.new }

@@ -24,13 +24,16 @@ ghost { from Prim.Native.Nat use ℕ };
 ghost { from Rattle.layout.specs.Handles use value_of };
 ghost { from Rattle.layout.specs.Interpreting use Learns };
 ghost { from Rattle.wasm32_goal.specs.Parts use Continues, GivesDatum, HasStatics, static_in };
+ghost { use Rattle.wasm_theory.specs.Mini.Data as D };
 ghost { use Rattle.wasm_theory.specs.Mini.Item as I };
 ghost { use Rattle.wasm_theory.specs.Mini.Source as Mini };
 ghost { from Rattle.wasm_theory.specs.Backend.Loading use input_ids, no_inputs };
+ghost { from RattleLanguage.Options use bind };
+ghost { from RattleLanguage.Types use Declarations };
 ghost { from RattleLemmas.Options use IfSome };
 ghost { from RattleLinuxInputs.Inputs use input_statics };
+ghost { from std.Bool use Bool };
 ghost { from std.List use List, map };
-ghost { from std.Option use some };
 
 use base::ItemId;
 use layout::Concrete;
@@ -38,11 +41,16 @@ use mir::PackedDeclaration;
 use std::collections::HashSet;
 use wasm32::{Datum, Program};
 
-/// The statics that follow the crates' own, in that order, each with its id.
+/// The statics that follow the crates' own, in that order, each with its id. They have the data of the loader's, and not the same
+/// syntax: here an array names its type by a term, and the loader's has it inside.
 #[total]
 pub fn input_statics() -> Vec<(ItemId, PackedDeclaration)>
     ensures ids { map (λ it. it.0) result ≡ input_ids }
-    ensures statics { map (λ it. static_in it.1) result ≡ map some (input_statics no_inputs) }
+    ensures data {
+        (d : Declarations) (test : ℕ → Bool) (p : I.Places)
+        → map (λ it. bind (static_in it.1) (D.static_datum d test p)) result
+          ≡ map (D.static_datum d test p) (input_statics no_inputs)
+    }
 {
     wasm32::input_statics()
 }

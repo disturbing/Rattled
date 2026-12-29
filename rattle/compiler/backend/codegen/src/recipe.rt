@@ -10,7 +10,7 @@ ghost {
 };
 ghost { from Rattle.codegen.specs.Internal.Index use Every };
 ghost { from Rattle.codegen.specs.Internal.Names use IsNamedOrUsed, NamesOwn };
-ghost { from Rattle.mir.specs.Items use impl_of, written_static_of, type_definition_of };
+ghost { from Rattle.mir.specs.Items use impl_of, static_of, type_definition_of };
 ghost { from RattleLemmas.Results use IfOk };
 
 use crate::define::define;
@@ -157,7 +157,7 @@ pub(crate) fn define_startup(
 ) -> Result<(), Refusal>
     ensures {
         IfOk result λ _.
-          Adds out.old out.new (MakesTables (written_static_of item.now) slots.now pointers.now)
+          Adds out.old out.new (MakesTables (static_of item.now) slots.now pointers.now)
     }
 {
     if pointed::holds_table(&item.initial) {
@@ -179,7 +179,7 @@ fn define_static_recipe(
 ) -> Result<(), Refusal>
     ensures {
         IfOk result
-          λ _. Adds out.old out.new (HasStaticRecipe (written_static_of item.now) slots.now)
+          λ _. Adds out.old out.new (HasStaticRecipe (static_of item.now) slots.now)
     }
 {
     let generics = Generics {

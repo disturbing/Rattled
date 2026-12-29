@@ -120,7 +120,7 @@ pub fn quote_thread_local(it: ThreadLocal<'_>) -> Term
 }
 
 pub fn quote_static(it: Static<'_>) -> Term
-    ensures { term_of result ≡ spec.quote_static (Items.written_static_of it) }
+    ensures { term_of result ≡ spec.quote_static (Items.static_of it) }
 {
     let Static {
         id,
