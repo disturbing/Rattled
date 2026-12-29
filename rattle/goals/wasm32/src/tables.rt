@@ -1,0 +1,45 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The table of a type or a witness, which a `dyn` points to. A piece of step 8 of `PROOF.md`.
+//!
+//! Goes into `mini/tables.rt` of `compiler/backend/wasm/codegen`. Uses no other part: what it needs of `layout` is in the contracts
+//! of `Types`: `view`, `declaration`, `method`, `part` and `layout`.
+//!
+//! It gives `None` where `layout` gives up. A witness whose impl the program lacks needs the same: today's code takes it for a
+//! type, and gives it a type's table.
+//!
+//! **A body that gives up is no solution,** though `None` meets the contract: whoever reviews this has to see that only the lines with
+//! `todo!` went, and that `codegen` refuses no more than before, but where `layout` gives up. See `lib.rt`.
+//!
+//! Not `#[total]`, as nothing proves that `layout` ends (`#[partial]` there). `#[unconfined]` is only here since a loop reads
+//! `#[never_panics]` with it alone: the functions do no IO.
+//! Scope: rattle/compiler/backend/wasm/codegen/src/mini/tables.rt, rattle/compiler/backend/wasm/codegen/proofs/Answers/Mini/Tables.antt
+//! Size: medium
+
+ghost { from Prim.Native.Nat use ℕ };
+ghost { from Rattle.layout.specs.Handles use value_of };
+ghost { from Rattle.layout.specs.Interpreting use Learns };
+ghost { from Rattle.wasm32_goal.specs.Parts use Continues, GivesDatum };
+ghost { use Rattle.wasm_theory.specs.Mini.Item as I };
+ghost { use Rattle.wasm_theory.specs.Mini.Source as Mini };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from std.List use List };
+
+use layout::Concrete;
+use wasm32::{Datum, Program};
+
+/// Of a type or a witness.
+#[never_panics]
+#[unconfined]
+pub fn table_datum(program: &mut Program<'_>, it: Concrete) -> Option<Datum>
+    ensures value {
+        Learns program.old.types program.new.types λ m.
+          (source : Mini.Source) (ids : List ℕ)
+          → IfSome result (GivesDatum m source ids (I.table_item (value_of m it)))
+    }
+    ensures continues { Continues program.old program.new }
+{
+    todo!("tables: table_datum");
+    program.table_datum(it)
+}

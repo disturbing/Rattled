@@ -1,0 +1,52 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Where a witness's constants are. A piece of step 4 of `PROOF.md`.
+//!
+//! Goes into `mini/trait_constants.rt` of `compiler/backend/wasm/codegen`. Uses no other part: what it needs of `layout` is in the
+//! contracts of `Types`: `try_view`, `declaration` and `argument`.
+//!
+//! **A body that gives up is no solution,** though `None` meets these contracts: whoever reviews this has to see that only the lines with
+//! `todo!` went, and that `codegen` refuses no more than before, but where `layout` gives up. See `lib.rt`.
+//!
+//! Not `#[total]`, as nothing proves that `layout` ends (`#[partial]` there). `#[unconfined]` is only here since a loop reads
+//! `#[never_panics]` with it alone: the functions do no IO.
+//! Scope: rattle/compiler/backend/wasm/codegen/src/mini/trait_constants.rt, rattle/compiler/backend/wasm/codegen/proofs/Answers/Mini/TraitConstants.antt
+//! Size: small
+
+ghost { from Rattle.layout.specs.Handles use Meaning, value_of };
+ghost { from Rattle.layout.specs.Interpreting use IsMeaningOf };
+ghost { from Rattle.wasm32_goal.specs.Parts use held_of };
+ghost { use RattleDenotation.Constants as T };
+ghost { from RattleLanguage.Types use as_const };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from std.Option use some };
+
+use base::ItemId;
+use layout::Concrete;
+use wasm32::Program;
+use wasm32::trait_constants::Held;
+
+#[never_panics]
+#[unconfined]
+pub fn trait_constant(program: &Program<'_>, witness: Concrete, trait_id: ItemId, index: u32) -> Option<Held>
+    ensures {
+        (m : Meaning)
+        → IsMeaningOf m program.now.types
+        → IfSome result λ it. T.constant_of m.program (value_of m witness) trait_id index ≡ some (held_of it)
+    }
+{
+    todo!("trait_constants: trait_constant");
+    program.trait_constant(witness, trait_id, index)
+}
+
+#[never_panics]
+#[unconfined]
+pub fn as_const(program: &Program<'_>, it: Concrete) -> Option<u64>
+    ensures {
+        (m : Meaning) → IsMeaningOf m program.now.types → IfSome result λ n. as_const (value_of m it) ≡ some n
+    }
+{
+    todo!("trait_constants: as_const");
+    program.as_const(it)
+}

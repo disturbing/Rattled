@@ -1,12 +1,12 @@
 // Copyright 2026 d-rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The commands for simple statements: assignments, stores, places, constants, tags and tables. Step 4 of `PROOF.md`.
+//! The command of a simple statement: assignments, stores, bulk copies and the constants of traits. The last piece of step 4 of
+//! `PROOF.md`.
 //!
-//! Goes into `mini/{program,operands,objects,scalars,simple}.rt` of `compiler/backend/wasm/codegen`. Uses no other part.
-//!
-//! The finished function is `simple` of `Inside`. Each function below it gives what the function of the same name in
-//! `RattleMini.{Operands,Objects,Simple}` and `RattleMini.Statements.{Scalars,Floats,Vectors}` gives, or `None`.
+//! Goes into `mini/simple.rt` of `compiler/backend/wasm/codegen`: `simple` of `Inside`, with `evaluate` and `run_intrinsic`, gives what
+//! the function of the same name in `RattleMini.Simple` gives. Uses `places`, `tags`, `trait_constants`, `operands`, `callees`, `scalars`,
+//! `building` and `vectors`, by their contracts alone. What is left is mostly one case for each kind of value.
 //!
 //! **Where `layout` gives up, this gives `None`,** and the whole function is refused: see `lib.rt`. So today's code has to change
 //! where it tries another way or takes 0 for a size then.
@@ -16,8 +16,8 @@
 //!
 //! Not `#[total]`, as nothing proves that `layout` ends (`#[partial]` there). `#[unconfined]` is only here since a loop reads
 //! `#[never_panics]` with it alone: the function does no IO.
-//! Scope: rattle/compiler/backend/wasm/codegen/src/mini/program.rt, rattle/compiler/backend/wasm/codegen/src/mini/operands.rt, rattle/compiler/backend/wasm/codegen/src/mini/objects.rt, rattle/compiler/backend/wasm/codegen/src/mini/scalars.rt, rattle/compiler/backend/wasm/codegen/src/mini/simple.rt
-//! Size: large
+//! Scope: rattle/compiler/backend/wasm/codegen/src/mini/simple.rt, rattle/compiler/backend/wasm/codegen/proofs/Answers/Mini/Simple.antt
+//! Size: medium
 
 ghost { from Rattle.layout.specs.Interpreting use Learns, OwnsAll };
 ghost { from Rattle.mir.specs.Bodies use statement_of };

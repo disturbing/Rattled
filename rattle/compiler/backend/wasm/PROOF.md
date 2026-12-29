@@ -54,13 +54,13 @@ AnTT function gives, or `None` where that gives `none`.
       says, and leaves".
 - [x] 2. `helpers.rt`: the same three functions, for any numbers that the module gives its names.
 - [x] 3. `mini/words.rt`, `mini/terms.rt`, `mini/arithmetic.rt`: the same words, on numbers below their bounds.
-- [ ] 4. `mini/program.rt`, `mini/operands.rt`, `mini/objects.rt`, `mini/scalars.rt`, `mini/simple.rt`: the same
+- [ ] 4. `mini/{program,objects,tags,operands,callees,scalars,building,vectors,trait_constants,simple}.rt`: the same
       commands. This rests on what `compiler/backend/abi/layout` already ensures about types and layouts.
 - [ ] 5. `mini/frames.rt`, `mini/calls.rt`, `calls.rt`: the same frames and call numbers.
 - [x] 6. `selecting.rt`, `words.rt`: the same instructions for a word and for a command.
 - [ ] 7. `bodies.rt`, `bodies/functions.rt`: the same function, for the homes that `Choice` says, or a stub where it says none.
       `bodies/uses.rt` and `bodies/choices.rt` pick the homes, and need nothing but step 0.
-- [ ] 8. `mini/data.rt`, `loading.rt`, `table.rt`, `survey.rt`, `program.rt`: the same data and the same module.
+- [ ] 8. `mini/{chunks,leaves,tables,data}.rt`, `loading.rt`, `table.rt`, `survey.rt`, `program.rt`: the same data and the same module.
 - [x] 9. `resume.rt`, `sinking.rt`, `checks.rt`: the same MIR.
 - [ ] 10. `lib.rt`: the theorem above. Its second half is done: `goals/wasm32/specs/Claim.antt` proves that the claim
       follows from it. What that leaves to trust is under "What the claim says of a file".
@@ -113,7 +113,7 @@ These need a lemma of their own, not just an induction along both functions.
 |---|---|---|
 | `checks.rt` keeps facts as a set, and what a body changes as a set | lists, looked through for each fact | Only membership is ever asked |
 | `sinking.rt` goes on after a window | starts over without it | If the rest fails, both fail |
-| `mini/data.rt` `scalar_bytes`, `is_within` | `by_semantics` encodes a value by the semantics | One case for each scalar type |
+| `mini/leaves.rt` `scalar_bytes`, `mini/data.rt` `is_within` | `by_semantics` encodes a value by the semantics | One case for each scalar type |
 | `survey.rt` compiles a function once, with the numbers of functions, addresses and types left open, and `encoder.rt` `close` fills them in | `function_code` takes the places | The places are used only as numbers in the code (`number_code`, `call`), and every item that code names has one |
 | `lib.rt` `compile_again` takes what an earlier build made of an item | makes all of them | An item's contents depend only on the sources that `sources.rt` lists, and those are compared byte by byte |
 | `encoder.rt` `code` has a stack | recurs | The same steps in the same order |
@@ -291,14 +291,22 @@ needn't give the same.
   - as in `Wasm.Floats`: `least`
   - as in `RattleMini.Arithmetic.Terms`: `each`
   - otherwise: `unsigned_of` (`unsigned` of `RattleLanguage.Value`); `power` (`2 ^ n`); `greatest` (`greatest`, by cases of the width); `extended_bits` (`literal ∘ from_bits`)
+- [ ] **`mini/building.rt`**
+  - as in `RattleMini.Objects`: `build`, `fill_array`
+- [ ] **`mini/callees.rt`**
+  - as in `RattleMini.Operands`: `code_behind`, `item_address`, `table`, `known_callee`, `callee_pointer`, `callee_code`
+  - otherwise: `method_of` (`method_of` of `RattleLanguage.Types`); `read_known` (`read_known` of `RattleDenotation.Expressions`)
 - [ ] **`mini/calls.rt`**
   - as in `RattleMini.Statements.Calls`: `word_in`, `incoming`, `is_word`, `as_word`, `lay`
   - as in `RattleMini.Control`: `has_key`, `is_one_of`, `bits_of`
   - proved: `word_in`, `has_key`, `is_one_of`; `incoming`, for a number below 2^32
-- [ ] **`mini/data.rt`**
+- [ ] **`mini/chunks.rt`**
   - as in `RattleMini.Chunks`: `size_of`, `total`, `is_zero`, `repeated`, `lay`
-  - as in `RattleMini.Data`: `digits`, `word`, `points`, `scalar_chunks`, `chunks_of`, `elements_of`, `fields_of`, `static_datum`, `rows`, `table_datum`
-  - otherwise: `begin` (a step of `chunks_of`); `simple_chunks` (its cases with no constant inside); `go_on` (a step of `elements_of` and `fields_of`); `is_over` (`n < 2 ^ (8 * size)`, negated); `push_gap` (`lay`); `are_closed` (`closed` gives a value for each); `is_same` (`if_same`); `scalar_bytes` (`by_semantics` of a scalar); `restriction` (`is_restricted`); `canonical_nan` (`some_nan format 0`); `size_of_float` (`float_size`); `is_within` (`if_outside`, in `restricted`); `closed_environment` (`closed_context`); `local_datum` (`local_contents`); `declares_method` (`declares_method` of `RattleLanguage.Types`)
+  - as in `RattleMini.Data`: `digits`
+  - otherwise: `push_gap` (`lay`)
+- [ ] **`mini/data.rt`**
+  - as in `RattleMini.Data`: `chunks_of`, `elements_of`, `fields_of`, `static_datum`
+  - otherwise: `begin` (a step of `chunks_of`); `go_on` (a step of `elements_of` and `fields_of`); `are_closed` (`closed` gives a value for each); `restriction` (`is_restricted`); `is_within` (`if_outside`, in `restricted`); `closed_environment` (`closed_context`); `local_datum` (`local_contents`)
 - [ ] **`mini/frames.rt`**
   - as in `RattleMini.Frames`: `spare_depth`, `home`
   - as in `WasmBackend.Bodies`: `padded`
@@ -306,16 +314,19 @@ needn't give the same.
   - otherwise: `size_or_zero` (`extent`, or 0); `alignment_or_zero` (`extent`, or 0)
   - proved: `spare_depth`, `padded`, `round_up`, `storage_at`, `most`, where no sum reaches 2^64. The others need what
     `mini/program.rt` says of sizes, so they come with it (step 4).
+- [ ] **`mini/leaves.rt`**
+  - as in `RattleMini.Data`: `points`, `scalar_chunks`
+  - otherwise: `simple_chunks` (its cases with no constant inside); `is_over` (`n < 2 ^ (8 * size)`, negated); `is_same` (`if_same`); `scalar_bytes` (`by_semantics` of a scalar); `canonical_nan` (`some_nan format 0`); `size_of_float` (`float_size`)
 - [ ] **`mini/objects.rt`**
-  - as in `RattleMini.Objects`: `plus`, `times`, `width_for`, `load_integer`, `store_integer`, `minus`, `look_up`, `as_integer`, `get`, `set`, `field`, `advance`, `element`, `runs`, `get_variant`, `set_tag`
+  - as in `RattleMini.Objects`: `plus`, `times`, `width_for`, `load_integer`, `store_integer`, `minus`, `look_up`, `as_integer`, `get`, `set`, `field`, `advance`, `element`
   - as in `Wasm.Valid`: `all`
   - otherwise: `bits_type` (`bits_type` of `RattleLanguage`); `move_object` (`move`)
   - proved: `plus`, `times`, `width_for`, `bits_type`, `load_integer`, `store_integer`, `minus`; `look_up`, if the runs fit;
     `as_integer`, `get`, `set`, where they give something
 - [ ] **`mini/operands.rt`**
   - as in `WasmBackend.Sinking`: `is_among`
-  - as in `RattleMini.Operands`: `word_at`, `code_behind`, `constant_number`, `item_address`, `local`, `source`, `type_of`, `read`, `read_word`, `write`, `place`, `table`, `known_callee`, `callee_pointer`, `callee_code`
-  - otherwise: `constant_of` (`constant_number`); `nan_bits` (`nan_bits` of `RattleLanguage.Floats`); `method_of` (`method_of` of `RattleLanguage.Types`); `concrete` (`concrete` of `RattleDenotation.Context`); `read_known` (`read_known` of `RattleDenotation.Expressions`)
+  - as in `RattleMini.Operands`: `word_at`, `constant_number`, `local`, `source`, `type_of`, `read`, `read_word`, `write`, `place`
+  - otherwise: `constant_of` (`constant_number`); `nan_bits` (`nan_bits` of `RattleLanguage.Floats`); `concrete` (`concrete` of `RattleDenotation.Context`)
 - [ ] **`mini/program.rt`**
   - as in `RattleMini.Index`: `find`
   - as in `RattleMini.Data`: `as_elements`
@@ -325,17 +336,25 @@ needn't give the same.
   - proved: `find`; `scalar`, `as_elements`, where they give something
 - [ ] **`mini/scalars.rt`**
   - as in `RattleMini.Statements.Scalars`: `by_sign`, `without_sign`, `negated`, `absolute`, `apply_unary`, `apply_binary`, `as_int`, `resized`, `on_words`, `funneled`, `computed_intrinsic`, `computed`
-  - as in `RattleMini.Statements.Vectors`: `as_bits`, `lane_of`, `top_bit`, `lane_number`, `convert`, `vector`
+  - as in `RattleMini.Statements.Vectors`: `as_bits`, `lane_of`
   - otherwise: `sign_bit` (`2 ^ (width - 1)`); `reader_type` (`Reader.type`); `reader_number` (`Reader.number`)
   - proved: `sign_bit`, `by_sign`, `without_sign`, `negated`, `absolute`, `apply_unary`, `apply_binary`, `as_bits`; `as_int`,
     where it gives something
 - [ ] **`mini/simple.rt`**
   - as in `RattleMini.Simple`: `run_bulk`, `set_word`, `sized_place`, `run_intrinsic`, `evaluate`, `simple`
-  - as in `RattleMini.Objects`: `build`, `fill_array`
-  - otherwise: `as_const` (the pattern `a_const n`); `constant_of` (`const_value` in `evaluate`); `set_number` (`set`)
+  - otherwise: `set_number` (`set`)
+- [ ] **`mini/tables.rt`**
+  - as in `RattleMini.Data`: `word`, `rows`, `table_datum`
+  - otherwise: `declares_method` (`declares_method` of `RattleLanguage.Types`)
+- [ ] **`mini/tags.rt`**
+  - as in `RattleMini.Objects`: `runs`, `get_variant`, `set_tag`
 - [x] **`mini/terms.rt`**
   - as in `RattleMini.Arithmetic.Terms`: `is_zero`, `unless_zero`, `zero_with`, `plus`, `minus`, `times`, `both`, `either`, `differ`, `pick`, `opposite`, `pair`, `sum`, `difference`, `product`, `picked`, `are_equal`, `is_before`, `shifted_left`, `shifted_right`, `by_halves`, `product_is_long`
   - otherwise: `zero` (`number 0`); `all_ones` (the same); `half_of` (a half of `by_halves`); `is_nonzero` (in `product_is_long`)
+- [ ] **`mini/trait_constants.rt`**
+  - otherwise: `as_const` (the pattern `a_const n`); `trait_constant` (`const_value` in `evaluate`)
+- [ ] **`mini/vectors.rt`**
+  - as in `RattleMini.Statements.Vectors`: `top_bit`, `lane_number`, `convert`, `vector`
 - [x] **`mini/words.rt`**
   - as in `RattleMini.Words`: `load`, `unary`, `binary`, `choose`
   - as in `RattleMini.Arithmetic.Terms`: `both`

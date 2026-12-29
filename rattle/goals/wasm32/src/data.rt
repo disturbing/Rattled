@@ -1,52 +1,33 @@
 // Copyright 2026 d-rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The data of a module: statics, tables of a `dyn`, thread locals, and the statics that Linux's loader adds. The first half of
-//! step 8 of `PROOF.md`.
+//! The data of a static, and of a thread local: constants inside of constants, laid out by their types. A piece of step 8 of
+//! `PROOF.md`.
 //!
-//! Goes into `mini/data.rt` and `loading.rt` of `compiler/backend/wasm/codegen`. Uses no other part, but the contracts of
-//! `mini/program.rt` are shared with `commands`: whoever comes second takes them over.
+//! Goes into `mini/data.rt` of `compiler/backend/wasm/codegen`. Uses `chunks` (`digits`, `repeated`, `lay`), `leaves` and `places` (`size`,
+//! `alignment`, `environment_of`), by their contracts alone.
 //!
-//! The finished functions are `input_statics` in `loading.rt`, and `static_datum`, `table_datum` and `local_datum` of `Program`.
-//! Descriptors are made in `survey.rt`, and the numbers of `table.rt` matter only there, so both belong to `file`.
+//! It gives `None` where `layout` gives up, and where a size doesn't fit in 64 bits.
 //!
-//! The last three give `None` where `layout` gives up, and where a size doesn't fit in 64 bits.
-//!
-//! **A body that gives up is no solution,** though `None` meets those three contracts: whoever reviews this has to see that only
-//! the lines with `todo!` went, and that `codegen` refuses no more than before, but where `layout` gives up. See `lib.rt`.
+//! **A body that gives up is no solution,** though `None` meets these contracts: whoever reviews this has to see that only the
+//! lines with `todo!` went, and that `codegen` refuses no more than before, but where `layout` gives up. See `lib.rt`.
 //!
 //! Not `#[total]`, as nothing proves that `layout` ends (`#[partial]` there). `#[unconfined]` is only here since a loop reads
 //! `#[never_panics]` with it alone: the functions do no IO.
-//! Scope: rattle/compiler/backend/wasm/codegen/src/mini/data.rt, rattle/compiler/backend/wasm/codegen/src/loading.rt
-//! Size: large
+//! Scope: rattle/compiler/backend/wasm/codegen/src/mini/data.rt, rattle/compiler/backend/wasm/codegen/proofs/Answers/Mini/Data.antt
+//! Size: medium
 
 ghost { from Prim.Native.Nat use ℕ };
-ghost { from Rattle.layout.specs.Handles use value_of };
 ghost { from Rattle.layout.specs.Interpreting use Learns };
-ghost { from Rattle.wasm32_goal.specs.Parts use Continues, GivesDatum, HasStatics, static_in };
+ghost { from Rattle.wasm32_goal.specs.Parts use Continues, GivesDatum, HasStatics };
 ghost { use Rattle.wasm_theory.specs.Mini.Item as I };
 ghost { use Rattle.wasm_theory.specs.Mini.Source as Mini };
-ghost { from Rattle.wasm_theory.specs.Backend.Loading use input_ids, no_inputs };
 ghost { from RattleLemmas.Options use IfSome };
-ghost { from RattleLinuxInputs.Inputs use input_statics };
-ghost { from std.List use List, map };
-ghost { from std.Option use some };
+ghost { from std.List use List };
 
 use base::ItemId;
-use layout::Concrete;
-use mir::PackedDeclaration;
 use std::collections::HashSet;
 use wasm32::{Datum, Program};
-
-/// The statics that follow the crates' own, in that order, each with its id.
-#[total]
-pub fn input_statics() -> Vec<(ItemId, PackedDeclaration)>
-    ensures ids { map (λ it. it.0) result ≡ input_ids }
-    ensures statics { map (λ it. static_in it.1) result ≡ map some (input_statics no_inputs) }
-{
-    todo!("data: input_statics");
-    wasm32::input_statics()
-}
 
 /// `listed` has the statics that the program has.
 #[never_panics]
@@ -62,21 +43,6 @@ pub fn static_datum(program: &mut Program<'_>, listed: &HashSet<ItemId>, id: Ite
 {
     todo!("data: static_datum");
     program.static_datum(listed, id)
-}
-
-/// Of a type or a witness.
-#[never_panics]
-#[unconfined]
-pub fn table_datum(program: &mut Program<'_>, it: Concrete) -> Option<Datum>
-    ensures value {
-        Learns program.old.types program.new.types λ m.
-          (source : Mini.Source) (ids : List ℕ)
-          → IfSome result (GivesDatum m source ids (I.table_item (value_of m it)))
-    }
-    ensures continues { Continues program.old program.new }
-{
-    todo!("data: table_datum");
-    program.table_datum(it)
 }
 
 /// Each thread's own copy. There is one thread.

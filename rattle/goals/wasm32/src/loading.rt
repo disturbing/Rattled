@@ -1,0 +1,28 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The three statics that Linux's loader gives a program with no arguments and no environment. A piece of step 8 of `PROOF.md`.
+//!
+//! Goes into `loading.rt` of `compiler/backend/wasm/codegen`. Uses no other part, and nothing of `layout`.
+//!
+//! Scope: rattle/compiler/backend/wasm/codegen/src/loading.rt, rattle/compiler/backend/wasm/codegen/proofs/Answers/Loading.antt
+//! Size: small
+
+ghost { from Rattle.wasm32_goal.specs.Parts use static_in };
+ghost { from Rattle.wasm_theory.specs.Backend.Loading use input_ids, no_inputs };
+ghost { from RattleLinuxInputs.Inputs use input_statics };
+ghost { from std.List use map };
+ghost { from std.Option use some };
+
+use base::ItemId;
+use mir::PackedDeclaration;
+
+/// The statics that follow the crates' own, in that order, each with its id.
+#[total]
+pub fn input_statics() -> Vec<(ItemId, PackedDeclaration)>
+    ensures ids { map (λ it. it.0) result ≡ input_ids }
+    ensures statics { map (λ it. static_in it.1) result ≡ map some (input_statics no_inputs) }
+{
+    todo!("loading: input_statics");
+    wasm32::input_statics()
+}

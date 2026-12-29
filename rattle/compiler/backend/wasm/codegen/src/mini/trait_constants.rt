@@ -1,0 +1,48 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Where a witness's constants are. The counterpart of `RattleDenotation.Constants`.
+
+use crate::mini::program::Program;
+use base::ItemId;
+use layout::{Concrete, View};
+use mir::ImplConstant;
+
+/// Where a witness's constant is.
+#[derive(Clone, Copy)]
+pub enum Held {
+    ByStatic(ItemId),
+    ByTable(u64),
+}
+
+impl<'a> Program<'a> {
+    pub fn as_const(&self, it: Concrete) -> Option<u64> {
+        match self.types.try_view(it) {
+            Some(View::Const(n)) => Some(n),
+            _ => None,
+        }
+    }
+
+    #[partial]
+    pub fn trait_constant(&self, witness: Concrete, trait_id: ItemId, index: u32) -> Option<Held> {
+        let (mut witness, mut trait_id, mut index) = (witness, trait_id, index);
+        loop {
+            let found = self.impl_of(witness)?;
+            if found.trait_id != trait_id {
+                return None;
+            }
+            match found.constants.clone().nth(index as usize)? {
+                ImplConstant::InStatic(id) => return Some(Held::ByStatic(id)),
+                ImplConstant::Forwarded(parameter, own, which) => {
+                    witness = self.argument_of(witness, parameter)?;
+                    trait_id = own;
+                    index = which;
+                }
+                ImplConstant::ConstParameter(parameter) => {
+                    let it = self.argument_of(witness, parameter)?;
+                    return Some(Held::ByTable(self.as_const(it)?));
+                }
+            }
+        }
+    }
+}

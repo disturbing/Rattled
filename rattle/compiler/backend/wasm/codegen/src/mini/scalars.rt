@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Expressions that compute a number from numbers. They also run in the lanes of a vector. The counterpart
-//! of `RattleMini.Statements.Scalars` and `Vectors`.
+//! of `RattleMini.Statements.Scalars`, and of what `Vectors` there reads in a lane.
 
 ghost { from Rattle.layout.specs.Handles use Meaning, value_of };
 ghost { from Rattle.layout.specs.Interpreting use IsMeaningOf };
@@ -20,11 +20,10 @@ ghost { from std.Option use map as option_map, some };
 use crate::mini::arithmetic;
 use crate::mini::objects::Object;
 use crate::mini::program::{Inside, Program};
-use crate::mini::simple::Part;
-use crate::mini::terms::{difference, picked, plus};
-use crate::mini::words::{Binary, Command, Number, Word, binary, choose, literal, of_word};
+use crate::mini::terms::plus;
+use crate::mini::words::{Binary, Number, Word, binary, choose, of_word};
 use layout::{Concrete, View};
-use mir::{BinaryOp, Format, IntTy, Intrinsic, Local, Mask, Mode, Operand, Rvalue, Ty, UnaryOp, VectorOp};
+use mir::{BinaryOp, Format, IntTy, Intrinsic, Local, Mode, Operand, Rvalue, Ty, UnaryOp};
 
 /// How scalar operands are found: as they are, or in a lane of a vector. The result goes in `target`, which
 /// is therefore no operand.
@@ -105,7 +104,7 @@ fn apply_binary(op: BinaryOp, ty: Ty, a: &Number, b: &Number) -> Option<Number>
 }
 
 /// Each is 0 or 1, and the first is the lowest.
-fn as_bits(flags: &[Word]) -> Word
+pub fn as_bits(flags: &[Word]) -> Word
     ensures { (m : Meaning) → word_of m result ≡ Lanes.as_bits (map (word_of m) flags.now) }
 {
     let mut found = Word::Number(0);
@@ -145,7 +144,7 @@ impl<'c, 'a> Inside<'c, 'a> {
         Some(it)
     }
 
-    fn reader_type(&mut self, reader: Reader, a: &Operand) -> Option<Concrete> {
+    pub fn reader_type(&mut self, reader: Reader, a: &Operand) -> Option<Concrete> {
         match (reader, a) {
             (Reader::Lane { lane, target }, Operand::Copy(index)) => {
                 Some(self.lane_of(lane, target, *index)?.ty)
@@ -154,7 +153,7 @@ impl<'c, 'a> Inside<'c, 'a> {
         }
     }
 
-    fn reader_number(&mut self, reader: Reader, a: &Operand) -> Option<Number> {
+    pub fn reader_number(&mut self, reader: Reader, a: &Operand) -> Option<Number> {
         match (reader, a) {
             (Reader::Lane { lane, target }, Operand::Copy(index)) => {
                 let it = self.lane_of(lane, target, *index)?;
@@ -252,78 +251,6 @@ impl<'c, 'a> Inside<'c, 'a> {
             Rvalue::Intrinsic(name, operands) => {
                 let all: Vec<Operand> = operands.clone().collect();
                 self.computed_intrinsic(reader, name, &all)
-            }
-            _ => None,
-        }
-    }
-
-    // ---- Vectors, a lane at a time
-
-    /// Only up to 64 bits.
-    fn top_bit(&mut self, reader: Reader, a: &Operand) -> Option<Word> {
-        let own = self.reader_type(reader, a)?;
-        let ty = self.program.as_int(own)?;
-        let it = self.reader_number(reader, a)?;
-        if arithmetic::is_long(ty) {
-            return None;
-        }
-        let amount = Word::Number(arithmetic::width(ty).saturating_sub(1));
-        Some(binary(Binary::ShiftRight, &arithmetic::own_bits(ty, &it), &amount))
-    }
-
-    fn lane_number(&mut self, reader: Reader, op: &VectorOp<'_>) -> Option<Number> {
-        match op {
-            VectorOp::EachLane(rvalue) => self.computed(reader, rvalue),
-            VectorOp::AllOnesIf(test) => {
-                let it = self.computed(reader, test)?;
-                Some(difference(&literal(0), &arithmetic::extended(IntTy::U8, &it)))
-            }
-            VectorOp::Select(Mask::TopBits(mask), a, b) => {
-                let test = self.top_bit(reader, mask)?;
-                let x = self.computed(reader, &Rvalue::Operand(*a))?;
-                let y = self.computed(reader, &Rvalue::Operand(*b))?;
-                Some(picked(&test, &x, &y))
-            }
-            _ => None,
-        }
-    }
-
-    /// An array and a vector have the same bytes.
-    fn convert(&mut self, to: &Object, a: &Operand) -> Option<Command> {
-        let from = self.source(a)?;
-        let old = self.program.size(from.ty)?;
-        let new = self.program.size(to.ty)?;
-        if old != new {
-            return None;
-        }
-        self.program.move_object(to, &from)
-    }
-
-    pub fn vector(&mut self, target: Local, to: &Object, op: &VectorOp<'_>) -> Option<Command> {
-        match op {
-            VectorOp::FromArray(a) | VectorOp::ToArray(a) => self.convert(to, a),
-            VectorOp::EachLane(_)
-            | VectorOp::AllOnesIf(_)
-            | VectorOp::Select(Mask::TopBits(_), _, _) => {
-                let Some(View::Simd(_, count)) = self.program.types.try_view(to.ty) else {
-                    return None;
-                };
-                let mut parts = Vec::new();
-                for lane in 0..count {
-                    parts.push(Part::Number(self.lane_number(Reader::Lane { lane, target }, op)?));
-                }
-                self.build(0, &parts, to)
-            }
-            VectorOp::ToBitmask(a) => {
-                let own = self.type_of(a)?;
-                let Some(View::Simd(_, count)) = self.program.types.try_view(own) else {
-                    return None;
-                };
-                let mut flags = Vec::new();
-                for lane in 0..count {
-                    flags.push(self.top_bit(Reader::Lane { lane, target }, a)?);
-                }
-                self.program.set(to, &of_word(as_bits(&flags)))
             }
             _ => None,
         }
