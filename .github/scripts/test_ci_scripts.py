@@ -949,6 +949,12 @@ class Judging(unittest.TestCase):
 
 
 class Reviews(unittest.TestCase):
+    # A group is tested with its own copies of these, and each could make its own test weaker: CI and what it calls, what
+    # Bazel reads for each target or would run in its own place, and what a Python program in ci.yml would import.
+    JUDGES = [".github/**", ".battleship/**", "rattle/*.bazel*", "rattle/**/*.bzl", "rattle/compiler/test-harness/**",
+              "rattle/tools/bazel*", "rattle/tools/contract-guard/**", "rattle/compiler/backend/wasm/tests/*.py",
+              "rattle/compiler/backend/wasm/tests/native/*.py", "antt/tools/par-tests/**", "antt/rust-toolchain.toml", "*.py"]
+
     def test_the_train_leaves_the_trusted_base_to_a_reviewer(self):
         """The merge train reads .battleship/train.json, and a reviewer the list in AI_REVIEWER_RULES.md."""
         rules_text = (HERE.parent / "AI_REVIEWER_RULES.md").read_text(encoding="utf-8")
@@ -959,7 +965,7 @@ class Reviews(unittest.TestCase):
         self.assertEqual(setting["rejected"], ["REJECT_"])
         self.assertEqual(setting["review"], {
             "label": "reviewed", "titles": ["NEEDS_TRUSTED_BASE_REVIEW"], "commits": ["Contract-Change:"],
-            "paths": [".github/workflows/**", *listed]})
+            "paths": [*self.JUDGES, *listed]})
 
 
 class Issues(unittest.TestCase):
