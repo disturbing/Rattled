@@ -19,9 +19,9 @@ from Rattle.wasm32.specs.Noted use IsNoted
 from Rattle.wasm32.specs.Placed use number_in
 from Rattle.wasm32.specs.Same use promoted_of
 from Rattle.wasm32.types use
-    bodies-functions-Choice as Choice, mini-chunks-Chunk as Chunk, mini-data-Datum as Datum,
-    mini-frames-Home as Home, mini-frames-Plan as Plan, mini-program-Places as Places, mini-program-Program as Program,
-    mini-words-Item as Item, syntax-Function as Function
+    bodies-functions-Choice as Choice, mini-data-Chunk as Chunk, mini-data-Datum as Datum, mini-frames-Home as Home,
+    mini-frames-Plan as Plan, mini-program-Places as Places, mini-program-Program as Program, mini-words-Item as Item,
+    syntax-Function as Function
 use Rattle.wasm_theory.specs.Backend.Bodies as B
 from Rattle.wasm_theory.specs.Backend.Program use chunk_bytes, datum_of
 use Rattle.wasm_theory.specs.Backend.Words as W
@@ -52,12 +52,6 @@ pub record Continues (old new : Program) : Type 0 where
   pub stack_bottom : new.stack_bottom ≡ old.stack_bottom
   pub numbers : (item : Item) (number : ℕ)
       → number_in old.places item ≡ some number → number_in new.places item ≡ some number
-
--- The same, and nothing new is noted.
-pub record Keeps (old new : Program) : Type 0 where
-  pub statics : new.statics ≡ old.statics
-  pub stack_bottom : new.stack_bottom ≡ old.stack_bottom
-  pub places : new.places ≡ old.places
 
 -- The AnTT backend has a place for each item that the function has noted.
 abbrev pub HasPlaces : Meaning → Places → I.Places → Type 0
@@ -113,18 +107,6 @@ abbrev pub chunk_of : Meaning → Chunk → C.Chunk
 chunk_of _ (Chunk.Literal bytes) = C.literal bytes
 chunk_of _ (Chunk.Zeros size) = C.zeros size
 chunk_of m (Chunk.Pointer item addend) = C.pointer (item_of m item) addend
-
-abbrev pub piece_of : Meaning → ℕ × List Chunk → C.Piece
-piece_of m it = (it.0, map (chunk_of m) it.1)
-
--- The same bytes, wherever things are, in other chunks maybe.
-pub record SameData (m : Meaning) (own : List Chunk) (there : List C.Chunk) : Type 0 where
-  pub size : C.total (map (chunk_of m) own) ≡ C.total there
-  pub bytes : (source : Mini.Source) (ids : List StaticId) (places : I.Places)
-      → chunk_bytes source ids places (map (chunk_of m) own) ≡ chunk_bytes source ids places there
-
-abbrev pub PlacesNeeded : Meaning → I.Places → List Chunk → Type 0
-PlacesNeeded m places own = All (λ it. is_some (places it) ≡ true) (C.needs_in (map (chunk_of m) own))
 
 abbrev pub static_in : Declaration → Option Static
 static_in (Declaration-variants.Static it) = some (static_of it)

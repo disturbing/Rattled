@@ -3,12 +3,8 @@
 
 pub mod Arithmetic
 pub mod Calls
-pub mod Chunks
-pub mod Data
 pub mod Frames
-pub mod Leaves
 pub mod Objects
 pub mod Places
 pub mod Scalars
-pub mod Tables
 pub mod Terms
