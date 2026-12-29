@@ -4,8 +4,9 @@
 //! The data of a static, and of a thread local: constants inside of constants, laid out by their types. A piece of step 8 of
 //! `PROOF.md`.
 //!
-//! Goes into `mini/data.rt` of `compiler/backend/wasm/codegen`. Uses `chunks` (`digits`, `repeated`, `lay`), `leaves` and `places` (`size`,
-//! `alignment`, `environment_of`), by their contracts alone.
+//! Goes into `mini/data.rt` of `compiler/backend/wasm/codegen`. Uses `chunks` (`digits`, `repeated`, `lay`) and `leaves`, by their
+//! contracts alone. `size` and `alignment` in `mini/program.rt` have one already. `environment_of` there still needs one: what it gives
+//! stands for (`Agrees`) what `instantiate` gives for the same terms and arguments.
 //!
 //! It gives `None` where `layout` gives up, and where a size doesn't fit in 64 bits.
 //!
@@ -14,7 +15,7 @@
 //!
 //! Not `#[total]`, as nothing proves that `layout` ends (`#[partial]` there). `#[unconfined]` is only here since a loop reads
 //! `#[never_panics]` with it alone: the functions do no IO.
-//! Scope: rattle/compiler/backend/wasm/codegen/src/mini/data.rt, rattle/compiler/backend/wasm/codegen/proofs/Answers/Mini/Data.antt
+//! Scope: rattle/compiler/backend/wasm/codegen/src/mini/data.rt, rattle/compiler/backend/wasm/codegen/src/mini/program.rt, rattle/compiler/backend/wasm/codegen/proofs/Answers/Mini/Data.antt
 //! Size: medium
 
 ghost { from Prim.Native.Nat use ℕ };

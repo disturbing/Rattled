@@ -1,0 +1,28 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod ObjectLayout ⦃this_target : ThisTarget⦄ where
+from Rattle.layout.specs.Handles use Meaning
+from Rattle.layout.specs.Shape use tags_in
+from Rattle.wasm32.crate.given use mini-objects-all-given, mini-objects-runs-given
+from Rattle.wasm32.specs.Held use command_of
+from Rattle.wasm32.specs.Looking use RunsFit
+from Rattle.wasm32.specs.ObjectLayout use followed_by, together
+use Rattle.wasm_theory.specs.Mini.Objects as O
+from native.List use drop
+from std.List use map, reverse
+from std.Path use ◌≡◌
+
+abbrev pub mini-objects-all {𝓁} : mini-objects-all-given {𝓁, 0}
+mini-objects-all = record {
+  loop-it = λ at. (m : Meaning)
+      → followed_by (map (command_of m) at.it-iterator) (command_of m at.found)
+        ≡ together (map (command_of m) at.args.commands);
+}
+
+abbrev pub mini-objects-runs {𝓁} : mini-objects-runs-given {𝓁, 0}
+mini-objects-runs = record {
+  loop-variant = λ at. (reverse at.found ≡ O.runs at.variant (drop at.variant (tags_in at.args.shape.now.parts)))
+      × RunsFit (reverse at.found);
+}

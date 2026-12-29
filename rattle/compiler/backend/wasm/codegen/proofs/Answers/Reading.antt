@@ -1,0 +1,273 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Reading {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.core.specs.Sequences.Slice use Gets
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+from Rattle.layout.specs.Handles use value_of
+from Rattle.mir.specs.Meaning use generic_arg_of, operand_of, ty_of
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.specs.Commands use chain, learn, plan_of, stay
+use Rattle.wasm_theory.specs.Mini.Operands as P
+from RattleDenotation.Expressions use method_of, read_known
+from RattleLanguage.Options use bind, traverse
+from RattleLanguage.Proofs.Options use bind_found, only_if_found
+from RattleLanguage.Syntax use deref, element_of, field_of, further, unaligned
+use RattleLanguage.Types as T
+from RattleLanguage.Types use Declarations, from_args, instantiate, lookup, witness_of
+from RattleLanguage.Value use Callee
+from RattleOwnership.References use RefValue
+from native.Bool use eqb
+from native.List use get_elem?, get_elem?-eq-none, length
+from std.List use List, [], append-nil, append_assoc, map, map-append, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, map as option_map, none, none-ne-some, some
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+got : {A : Type 0} (items : List A) (x : ℕ) (found : Option (RefValue A))
+    → Gets (x < length items) (λ it. get_elem? items x ≡ some it.now) found
+    → option_map (λ it. it.now) found ≡ get_elem? items x
+got items x (some it) (_, is) = sym is
+got items x none outside = sym (get_elem?-eq-none items (omega outside))
+
+pub mini-frames-impl-Plan-home-returns : goal.mini-frames-impl-Plan-home-returns-goal
+mini-frames-impl-Plan-home-returns k =
+    let picked = got k.args.self.now.homes k.args.local k.get.result (rw k.deref.ensures.value at k.get.ensures.value) in
+    grind_qf only (picked, k.copied.ensures.value)
+
+pub mini-operands-impl-Program-a-item_address-returns : goal.mini-operands-impl-Program-a-item_address-returns-goal
+unfolding P.item_address
+mini-operands-impl-Program-a-item_address-returns k m c plan places has =
+    let noted = rw k.in_ok-note.is at k.note.ensures.noted in
+    let there = (rw k.end-self at has) k.args.item noted in
+    grind_qf only (there, k.new.ensures.value)
+
+pub mini-operands-impl-Inside-c-a-local-returns : goal.mini-operands-impl-Inside-c-a-local-returns-goal
+unfolding P.local
+mini-operands-impl-Inside-c-a-local-returns k m is c places d a = grind usual
+
+pub mini-operands-impl-Inside-c-a-source-returns : goal.mini-operands-impl-Inside-c-a-source-returns-goal
+unfolding P.source
+mini-operands-impl-Inside-c-a-source-returns k m is c places d a = elim k.match-it.branch [
+  | inl w ↦ rw (w.value-is, w.in-Copy.is) (w.local.ensures.value m is c places d a)
+  | inr w ↦ rw w.value-is tt
+]
+
+pub mini-operands-impl-Inside-c-a-type_of-returns : goal.mini-operands-impl-Inside-c-a-type_of-returns-goal
+unfolding P.type_of P.local
+mini-operands-impl-Inside-c-a-type_of-returns k m is c places d a = elim k.after-match-it.branch [
+  | inl w ↦ grind usual
+  | inr w ↦ grind (usual, w.concrete.ensures.value m is c places d a)
+]
+
+pub mini-operands-impl-Inside-c-a-read-returns : goal.mini-operands-impl-Inside-c-a-read-returns-goal
+unfolding P.read P.source
+mini-operands-impl-Inside-c-a-read-returns k m is c places d a = elim k.match-constant_of.branch [
+  | inl w ↦ grind (usual, w.source.ensures.value m is c places d a, w.get.ensures.value m is)
+  | inr w ↦ grind (usual, w.concrete.ensures.value m is c places d a, w.constant_number.ensures.value m is)
+]
+
+pub mini-operands-impl-Inside-c-a-read_word-returns : goal.mini-operands-impl-Inside-c-a-read_word-returns-goal
+unfolding P.read_word
+mini-operands-impl-Inside-c-a-read_word-returns k m is c places d a = grind (usual, k.read.ensures.value m is c places d a)
+
+pub mini-operands-impl-Inside-c-a-write-returns-in-Copy : goal.mini-operands-impl-Inside-c-a-write-returns-in-Copy-goal
+unfolding P.write
+mini-operands-impl-Inside-c-a-write-returns-in-Copy k =
+    let x = k.move_object.ensures.value in
+    rw (k.end-self, k.in-Copy.is)
+      (learn x (λ m is moved c places d a.
+        let src = rw k.in_ok-from.is at (k.local-from.ensures.value m (x.at m is).0 c places d a) in
+        rw (src, d) moved),
+       (k.move_object.ensures.same, (refl, refl, refl)))
+
+pub mini-operands-impl-Inside-c-a-write-returns-then-is_none :
+    goal.mini-operands-impl-Inside-c-a-write-returns-then-is_none-goal
+unfolding P.write
+mini-operands-impl-Inside-c-a-write-returns-then-is_none k =
+    rw k.end-self
+      (stay (λ m is c places d a.
+         let view = rw k.in_ok-try_view.is at (k.try_view.ensures.value m is) in
+         grind (usual, k.integer_of.ensures.value m (value_of m k.args.to.now.ty) view)),
+       ((refl, refl, refl), (refl, refl, refl)))
+
+pub mini-operands-impl-Inside-c-a-write-returns : goal.mini-operands-impl-Inside-c-a-write-returns-goal
+unfolding P.write
+mini-operands-impl-Inside-c-a-write-returns k =
+    rw k.end-self
+      (stay (λ m is c places d a.
+         let view = rw k.in_ok-try_view.is at (k.try_view.ensures.value m is) in
+         grind (usual, k.integer_of.ensures.value m (value_of m k.args.to.now.ty) view,
+                k.read-number.ensures.value m is c places d a, k.set.ensures.value m is)),
+       ((refl, refl, refl), (refl, refl, refl)))
+
+pub mini-operands-impl-Inside-c-a-place-loop-projection-init :
+    goal.mini-operands-impl-Inside-c-a-place-loop-projection-init-goal
+unfolding P.place
+mini-operands-impl-Inside-c-a-place-loop-projection-init k =
+    let it = k.args.it.now in
+    (stay (λ m is c places d a.
+       (deref (operand_of it.pointer) (ty_of it.ty), grind usual,
+         grind (usual, k.read_word-address.ensures.value m is c places d a, k.concrete.ensures.value m is c places d a))),
+     ((refl, refl, refl), (refl, refl, refl)))
+
+pub mini-operands-impl-Inside-c-a-place-loop-projection-preserved :
+    goal.mini-operands-impl-Inside-c-a-place-loop-projection-preserved-goal
+unfolding P.place
+mini-operands-impl-Inside-c-a-place-loop-projection-preserved k =
+    let (prior, stable) = k.loop-projection.invariant in
+    let step = rw k.in-Some.is at k.next.ensures.value.lower in
+    elim k.match-projection.branch [
+      | inl w ↦
+          rw (w.self-program-is, w.found-is)
+            (chain prior w.field-found.ensures.value (λ m is p q c places d a.
+               let (base, rest, found) = p c places d a in
+               let to = rw w.in_ok-found.is at q in
+               (field_of base w.in-Field.field-0 w.in-Field.field-1, grind_qf only (step, w.in-Field.is, rest),
+                 rw (found, d) to)),
+             grind_qf only (w.field-found.ensures.same, stable))
+      | inr (inl w) ↦
+          let x = w.element-found.ensures.value in
+          rw (w.self-program-is, w.found-is)
+            (chain prior x (λ m is p q c places d a.
+               let (base, rest, found) = p c places d a in
+               let to = rw w.in_ok-found-2.is at q in
+               let word = rw w.in_ok-word.is at (w.read_word-word.ensures.value m (x.at m is).0 c places d a) in
+               (element_of base (operand_of w.in-Element.field-0), grind_qf only (step, w.in-Element.is, rest),
+                 rw (found, word, d) to)),
+             grind_qf only (w.element-found.ensures.same, stable))
+      | inr (inr (inl w)) ↦
+          let x = w.advance-found.ensures.value in
+          rw (w.self-program-is, w.found-is)
+            (chain prior x (λ m is p q c places d a.
+               let (base, rest, found) = p c places d a in
+               let to = rw w.in_ok-found-3.is at q in
+               let word = rw w.in_ok-word-2.is at (w.read_word-word-in-Further.ensures.value m (x.at m is).0 c places d a) in
+               (further base (operand_of w.in-Further.field-0), grind_qf only (step, w.in-Further.is, rest),
+                 rw (found, word, d) to)),
+             grind_qf only (w.advance-found.ensures.same, stable))
+      | inr (inr (inr w)) ↦
+          rw (w.self-program-is, w.found-is)
+            (learn prior (λ m is p c places d a.
+               let (base, rest, found) = p c places d a in
+               (unaligned base, grind_qf only (step, w.in-Unaligned.is, rest), found)),
+             stable)
+    ]
+
+pub mini-operands-impl-Inside-c-a-table-returns : goal.mini-operands-impl-Inside-c-a-table-returns-goal
+unfolding P.table
+mini-operands-impl-Inside-c-a-table-returns k =
+    rw k.end-self (elim k.match-it.branch [
+      | inl w ↦
+          rw (w.self-program-is, w.value-is, w.in-Known.is)
+            (rw w.item_address.ensures.same (stay λ m is c places d a has.
+               grind (usual, w.lookup.ensures.agrees m c.environment a,
+                 w.item_address.ensures.value m c (plan_of m k.args.self.old.plan.now) places has)),
+             (w.item_address.ensures.continues, (refl, refl, refl)))
+      | inr (inl w) ↦
+          rw (w.self-program-is, w.value-is, w.in-FromTable.is)
+            (stay (λ m is c places d a _. w.read_word.ensures.value m is c places d a),
+              ((λ _ _ e. e, refl, refl), (refl, refl, refl)))
+      | inr (inr w) ↦
+          rw (w.self-program-is, w.value-is, w.in-TablePart.is)
+            (stay (λ m is c places d a _. grind (usual, w.read_word-in-TablePart.ensures.value m is c places d a,
+                                               w.word_at.ensures.value m)),
+              ((λ _ _ e. e, refl, refl), (refl, refl, refl)))
+    ])
+
+-- Appending one argument to those already read commutes with traversing the rest.
+add_next : (before : List T.Concrete) (x : T.Concrete) (rest : Option (List T.Concrete))
+    → (bind (bind rest λ tail. some (x ∷ tail)) λ tail. some (before ++ tail))
+      ≡ (bind rest λ tail. some ((before ++ [ x ]) ++ tail))
+add_next before x none = refl
+add_next before x (some tail) = rw (append_assoc before [ x ] tail)
+
+pub mini-operands-impl-Inside-c-a-read_known-loop-it-preserved :
+    goal.mini-operands-impl-Inside-c-a-read_known-loop-it-preserved-goal
+mini-operands-impl-Inside-c-a-read_known-loop-it-preserved k m c a =
+    let earlier = k.loop-it.invariant m c a in
+    let step = rw k.in-Some.is at k.next.ensures.value.lower in
+    let arg = k.in_ok-ok.field-0 in
+    let got : lookup c.environment k.in-Known.field-0 ≡ some (value_of m arg) =
+      grind_qf only (k.lookup.ensures.agrees m c.environment a, k.in_ok-ok.is, k.ok.ensures.value) in
+    earlier ∙ rw (step, k.in-Known.is, got, k.push.ensures.value,
+                 map-append (value_of m) k.loop-it.to [ arg ])
+              (add_next (map (value_of m) k.loop-it.to) (value_of m arg)
+                (traverse (read_known c λ _. none) (map generic_arg_of k.borrow-next.new)))
+
+pub mini-operands-impl-Inside-c-a-read_known-returns : goal.mini-operands-impl-Inside-c-a-read_known-returns-goal
+mini-operands-impl-Inside-c-a-read_known-returns k m c a =
+    let step = rw k.in-None.is at k.next.ensures.value.lower in
+    k.loop-it.invariant m c a ∙ rw (step.0, k.end-to, append-nil (map (value_of m) k.loop-it.to))
+
+-- The table resolves a method with its own arguments. The caller supplies those after them.
+method_with : (program : Declarations) (witness : T.Concrete) (trait index : ℕ) (callee : Callee)
+    (more : List T.Concrete)
+    → method_of program witness trait index [] ≡ some callee
+    → method_of program witness trait index more
+      ≡ some (record { id = callee.id; generic_args = callee.generic_args ++ more })
+method_with program (witness_of id arguments) trait index callee more found =
+    let (impl, has_impl, first) = bind_found (program.impls id) _ found in
+    let (terms, has_terms, second) =
+      bind_found (instantiate program impl.generics (from_args arguments)) _ first in
+    let (entry, has_entry, third) = bind_found (get_elem? impl.methods index) _ second in
+    let (own, has_own, fourth) = bind_found (traverse (lookup terms) entry.1) _ third in
+    let (test, same) = only_if_found (eqb impl.trait trait) _ fourth in
+    rw (has_impl, has_terms, has_entry, has_own, test, ← same, append-nil own)
+method_with _ _ _ _ callee _ found = absurd (none-ne-some callee found)
+
+pub mini-operands-impl-Inside-c-a-known_callee-returns : goal.mini-operands-impl-Inside-c-a-known_callee-returns-goal
+mini-operands-impl-Inside-c-a-known_callee-returns k =
+    rw k.end-self (elim k.after-match-name.branch [
+      | inl w ↦
+          rw (w.self-program-is, w.value-is, w.in-Function.is)
+            (stay (λ m is c places d a.
+                let args = rw (w.in_ok-read_known.is, w.new-generic_args.ensures.value) at
+                  (w.read_known.ensures.value m c a) in
+                let (more, got, same) = bind_found
+                  (traverse (read_known c λ _. none) (map generic_arg_of w.in-Function.field-1)) _ args in
+                rw got (grind_qf only same)),
+             ((refl, refl, refl), (refl, refl, refl)))
+      | inr (inl w) ↦
+          rw (w.self-program-is, w.value-is, w.in-Method.is, w.in-Known.is)
+            (learn w.method_of-found.ensures.value (λ m is method c places d a.
+                let got : lookup c.environment w.in-Known.field-0 ≡ some (value_of m w.in_ok-own.field-0) =
+                  grind_qf only (w.lookup.ensures.agrees m c.environment a, w.ok-own.ensures.value, w.in_ok-own.is) in
+                let args = rw w.in_ok-read_known-2.is at (w.read_known-in-Known.ensures.value m c a) in
+                let (more, has_more, same) = bind_found
+                  (traverse (read_known c λ _. none) (map generic_arg_of w.in-Method.field-3)) _ args in
+                let with_more = method_with m.program _ _ _ _ more (rw w.in_ok-found.is at method) in
+                rw (got, has_more, d) (grind_qf only (with_more, same))),
+             (w.method_of-found.ensures.same, (refl, refl, refl)))
+      | inr (inr w) ↦
+          rw (w.self-program-is, w.value-is)
+            (stay (λ _ _ _ _ _ _. tt), ((refl, refl, refl), (refl, refl, refl)))
+    ])
+
+pub mini-operands-impl-Inside-c-a-callee_pointer-returns : goal.mini-operands-impl-Inside-c-a-callee_pointer-returns-goal
+unfolding P.callee_pointer
+mini-operands-impl-Inside-c-a-callee_pointer-returns k = elim k.after-match-name.branch [
+  | inl w ↦
+      let (before, same) = w.known_callee-callee.ensures.value in
+      rw (w.end-self, w.value-is)
+        (rw w.item_address.ensures.same (learn before λ m is callee c places d a has.
+             let pointed = w.item_address.ensures.value m c (plan_of m k.args.self.old.plan.now) places has in
+             grind (usual, pointed, callee c places d a, w.plus.ensures.value m)),
+         grind only (w.item_address.ensures.continues, same))
+  | inr (inl w) ↦
+      let (before, same) = w.table.ensures.value in
+      rw w.value-is
+        (learn before (λ m is table c places d a has.
+             grind (usual, table c places d a has, w.word_at.ensures.value m)),
+         same)
+  | inr (inr (inl w)) ↦
+      rw (w.value-is, w.end-self, w.in-Indirect.is)
+        (stay (λ m is c places d a _. w.read_word.ensures.value m is c places d a),
+          ((λ _ _ e. e, refl, refl), (refl, refl, refl)))
+  | inr (inr (inr w)) ↦
+      rw (w.value-is, w.end-self)
+        (stay (λ _ _ _ _ _ _ _. tt), ((λ _ _ e. e, refl, refl), (refl, refl, refl)))
+]

@@ -5,8 +5,6 @@
 //! 64-bit words, and frames. Each module says of which one in `bootstrap/backend/src` (`RattleMini`) it is the counterpart.
 
 pub mod arithmetic;
-pub mod building;
-pub mod callees;
 pub mod calls;
 pub mod chunks;
 pub mod data;
@@ -18,8 +16,5 @@ pub mod program;
 pub mod scalars;
 pub mod simple;
 pub mod tables;
-pub mod tags;
 pub mod terms;
-pub mod trait_constants;
-pub mod vectors;
 pub mod words;

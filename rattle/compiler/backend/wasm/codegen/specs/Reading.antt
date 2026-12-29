@@ -1,0 +1,28 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ
+from Rattle.layout.specs.Handles use Meaning, value_of
+from Rattle.layout.types use concrete-Concrete as Concrete
+from Rattle.mir.specs.Meaning use generic_arg_of
+from Rattle.mir.types use rvalue-GenericArg as GenericArg, rvalue-Operand as Operand, ty-Ty as Ty
+from RattleDenotation.Context use Context
+from RattleDenotation.Expressions use read_known
+use RattleLanguage.Types as T
+from RattleLanguage.Options use bind, traverse
+from std.List use List, map, ◌++◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub constant : Operand → Option (Ty × ℕ)
+constant (Operand.Copy _) = none
+constant (Operand.Constant ty bits) = some (ty, bits)
+constant (Operand.WideConstant ty bits) = some (ty, bits)
+
+abbrev pub adding : Meaning → Context → List Concrete → List GenericArg → Option (List T.Concrete)
+adding m context old all =
+    bind (traverse (read_known context λ _. none) (map generic_arg_of all))
+      λ more. some (map (value_of m) old ++ more)
+
+abbrev pub KnownArguments : Meaning → Context → List Concrete → List Concrete → List GenericArg → Type 0
+KnownArguments m context old new all = adding m context old all ≡ some (map (value_of m) new)

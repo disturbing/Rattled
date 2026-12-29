@@ -6,24 +6,22 @@
 
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
 from Rattle.layout.specs.Handles use Agrees, Meaning
-from Rattle.layout.specs.Interpreting use Known, Learns, Owns
+from Rattle.layout.specs.Interpreting use Known, Owns
 from Rattle.layout.types use concrete-Concrete as Concrete, error-Error as Error
 from Rattle.mir.specs.Items use static_of
-from Rattle.mir.specs.Meaning use operand_of
 from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
 from Rattle.mir.types use item-Declaration as Declaration-variants
 from Rattle.std.specs.Collections.Hashed use Map, Set, has, lookup
 from Rattle.wasm32.specs.Emitted use Names, function_type_of, token_of, tokens, value_ty_of
-from Rattle.wasm32.specs.Held use Word, item_of, number_of
+from Rattle.wasm32.specs.Held use item_of
 from Rattle.wasm32.specs.Meant use home_of
-from Rattle.wasm32.specs.Noted use IsNoted, WordNoted
+from Rattle.wasm32.specs.Noted use IsNoted
 from Rattle.wasm32.specs.Placed use number_in
 from Rattle.wasm32.specs.Same use promoted_of
 from Rattle.wasm32.types use
-    bodies-functions-Choice as Choice, mini-building-Part as Part, mini-chunks-Chunk as Chunk, mini-data-Datum as Datum,
+    bodies-functions-Choice as Choice, mini-chunks-Chunk as Chunk, mini-data-Datum as Datum,
     mini-frames-Home as Home, mini-frames-Plan as Plan, mini-program-Places as Places, mini-program-Program as Program,
-    mini-scalars-Reader as Reader, mini-trait_constants-Held as Held, mini-words-Item as Item, mini-words-Number as Number,
-    syntax-Function as Function
+    mini-words-Item as Item, syntax-Function as Function
 use Rattle.wasm_theory.specs.Backend.Bodies as B
 from Rattle.wasm_theory.specs.Backend.Program use chunk_bytes, datum_of
 use Rattle.wasm_theory.specs.Backend.Words as W
@@ -31,12 +29,7 @@ use Rattle.wasm_theory.specs.Mini.Chunks as C
 use Rattle.wasm_theory.specs.Mini.Frames as F
 use Rattle.wasm_theory.specs.Mini.Item as I
 from Rattle.wasm_theory.specs.Mini.Program use is_among
-use Rattle.wasm_theory.specs.Mini.Objects as O
-use Rattle.wasm_theory.specs.Mini.Operands as P
 use Rattle.wasm_theory.specs.Mini.Source as Mini
-use Rattle.wasm_theory.specs.Mini.Statements.Vectors as Lanes
-use Rattle.wasm_theory.specs.Mini.Words as M
-use RattleDenotation.Constants as T
 from RattleDenotation.Context use Context
 from RattleGenerated.Prelude use Result, []
 from RattleLanguage.Options use bind, is_some
@@ -86,40 +79,6 @@ plan_of m plan = record {
 
 abbrev pub OwnsHomes : Known → Plan → Type 0
 OwnsHomes known plan = All (λ (home : Home). Owns known home.ty) plan.homes
-
--- What a piece of a statement's code says: `P` of any meaning, of the context that the environment stands for, and of any
--- places that the noted items have.
-abbrev pub Compiles : (old new : Program) → List (Result Concrete Error)
-    → (Meaning → Context → I.Places → Type 0)
-    → Type 0
-Compiles old new environment P =
-    Learns old.types new.types λ m.
-      (context : Context) (places : I.Places)
-      → IsContext m environment context
-      → HasPlaces m new.places places
-      → P m context places
-
-abbrev pub NumberNoted : Places → Number Word → Type 0
-NumberNoted own it = WordNoted own it.low × WordNoted own it.high
-
-abbrev pub PartNoted : Places → Part Word → Type 0
-PartNoted own (Part.Number it) = NumberNoted own it
-PartNoted _ _ = Unit {0}
-
-abbrev pub held_of : Held → T.Held
-held_of (Held.ByStatic id) = T.by_static id
-held_of (Held.ByTable n) = T.by_table n
-
-mod _ (m : Meaning) (context : Context) (plan : F.Plan) (places : I.Places) where
-  -- How the operands are found.
-  abbrev pub reader_of : Reader → P.Reader
-  reader_of Reader.Whole = P.reader context plan places
-  reader_of (Reader.Lane lane target) = Lanes.lane_reader context plan places target lane
-
-  -- What fills in one field.
-  abbrev pub writer_of : Part Word → O.Object → Option M.Command
-  writer_of (Part.Operand a) = P.write context plan places (operand_of a)
-  writer_of (Part.Number it) = λ to. O.set to (number_of m it)
 
 -- ---- A function
 
