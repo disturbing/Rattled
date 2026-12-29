@@ -28,8 +28,11 @@ A pull request that is ready but conflicts is left out before the ride. If it co
 comments which files do, and it rides again once main merges cleanly into it. One that conflicts only with another
 rider is told nothing, since it may ride on the next train.
 
-Pull requests that change CI itself don't ride. They would be tested by the rules that they change, and GitHub doesn't
-let a workflow's token merge a change of workflows. A person merges those.
+Only what somebody wrote who may write to this repository rides, from a branch of it. All else waits for a person.
+
+A pull request may change CI's own scripts. It is still tested by those of main: every trial puts main's `.github` in place
+of the group's, but for the list of known failures. So a changed script runs for the first time once it is on main.
+A change of a workflow doesn't ride: GitHub lets no workflow's own token merge one. A person merges those.
 """
 
 import importlib.util
@@ -48,7 +51,7 @@ HERE = Path(__file__).resolve().parent
 REVIEWED, FIXES = "reviewed", "fixes-main"
 RULES = HERE.parent / "AI_REVIEWER_RULES.md"
 FIRST, LEAST, MOST = 4, 1, 16
-LIST = ".github/known-failures.json"
+CI, WORKFLOWS, LIST = ".github", ".github/workflows/", ".github/known-failures.json"
 # Where full.yml says whether main is good: a job once everything ran, and a step of job light after a landing.
 VERDICTS = ("full-good", "What landed, and the small suite")
 # What affected.py writes if a change can reach every test.
@@ -114,11 +117,13 @@ def why_not(pull, repository, trusted):
         return "it isn't for main"
     if pull["from"] != repository:
         return "it comes from a fork. A maintainer can push it to a branch of this repository"
+    if not pull["may_write"]:
+        return "GitHub doesn't say that its author may write to this repository, so a person has to merge it"
     if pull["is_cut"]:
         return "GitHub doesn't list all of its files or commits, so a person has to merge it"
-    ci = [it for it in pull["files"] if it.startswith(".github/") and it != LIST]
-    if ci:
-        return f"it changes CI ({ci[0]}), so a person has to merge it"
+    workflow = next((it for it in pull["files"] if it.startswith(WORKFLOWS)), None)
+    if workflow:
+        return f"it changes a workflow ({workflow}), and GitHub doesn't let the train merge that, so a person has to"
     if pull["check"] != "success":
         return f"its check `ci` is {pull['check'] or 'missing'} at {pull['head'][:9]}"
     if "REJECT_" in pull["title"]:
@@ -257,7 +262,7 @@ def combine(main, riders, root=None):
 
 
 class Machine:
-    """Runs a trial in this checkout. Its scripts stay those of main, since whoever changes them doesn't ride."""
+    """Runs a trial in this checkout, with main's `.github` in it: a rider that changes a script is judged by the old one."""
 
     def __init__(self, main, work, deadline, clock=time.time):
         self.main, self.work, self.deadline, self.clock = main, work, deadline, clock
@@ -289,6 +294,10 @@ class Machine:
         if conflicts:
             raise Stop(f"#{conflicts[0]['number']} conflicts, though it did not when the train was made")
         git("checkout", "--quiet", "--force", "--detach", commit)
+        # Also removes what the group added there. What comes after the ride runs from this checkout too.
+        git("restore", f"--source={self.main}", "--staged", "--worktree", "--", CI)
+        if git("ls-tree", commit, "--", LIST):
+            git("restore", f"--source={commit}", "--worktree", "--", LIST)
         self.runs += 1
         print(f"::group::Trial {self.runs}: main{''.join(' + #%d' % it['number'] for it in riders)}, "
               f"{'the tests that it reaches' if names is None else ' '.join(names)}", flush=True)
@@ -460,6 +469,23 @@ def told_by_train(repository, number, run=gh):
                  ".[] | select(.user.login == \"github-actions[bot]\") | .body | @json", run=run)
 
 
+def may_write(repository, pull, run=gh):
+    """Whether the author of a pull request may push here. Anyone may open one from a branch that somebody else pushed.
+
+    GitHub says `none` of an app, whatever the app may do. If it says nothing of the author, the answer is no.
+    """
+    author = (pull["user"] or {}).get("login")
+    if not author or (pull["head"]["repo"] or {}).get("full_name") != repository:
+        return False
+    try:
+        # It says `write` of a maintainer too, and `read` of one who only sorts issues.
+        said = json.loads(run(f"repos/{repository}/collaborators/{quote(author, safe='')}/permission"))["permission"]
+    except Stop as error:
+        print(f"::warning::Nobody knows whether the author of #{pull['number']} may write here: {error}", file=sys.stderr)
+        return False
+    return said in ("admin", "write")
+
+
 def ready(repository, run=gh):
     pulls = lines(f"repos/{repository}/pulls?state=open&per_page=100", "--jq", ".[] | .number", run=run)
     for number in pulls:
@@ -483,7 +509,8 @@ def ready(repository, run=gh):
         yield {
             "reviewed": bool(pushed) and max(labeled, default="") > pushed, "has_left": any(mark(head) in it for it in told),
             "number": number, "title": pull["title"], "head": head, "draft": pull["draft"], "base": pull["base"]["ref"],
-            "from": (pull["head"]["repo"] or {}).get("full_name"), "labels": [it["name"] for it in pull["labels"]],
+            "from": (pull["head"]["repo"] or {}).get("full_name"), "may_write": may_write(repository, pull, run),
+            "labels": [it["name"] for it in pull["labels"]],
             "files": [it for both in files for it in both if it],
             "acknowledges": any("Contract-Change:" in it for it in commits),
             # It lists 3,000 files and 250 commits at most.
