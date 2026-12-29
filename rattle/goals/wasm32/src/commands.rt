@@ -16,6 +16,7 @@
 //! **Work on it has begun,** by the author of the steps before it: a flag for when `layout` gives up, and the first
 //! specs. The branch is `work/wasm32-mini-proof`. Nothing on it is checked yet.
 //! Scope: rattle/compiler/backend/wasm/codegen/src/mini/program.rt, rattle/compiler/backend/wasm/codegen/src/mini/operands.rt, rattle/compiler/backend/wasm/codegen/src/mini/objects.rt, rattle/compiler/backend/wasm/codegen/src/mini/scalars.rt, rattle/compiler/backend/wasm/codegen/src/mini/simple.rt
+//! Size: large
 #[total]
 pub fn tested() {
     todo!("//compiler/backend/wasm/codegen:wasm32_test")

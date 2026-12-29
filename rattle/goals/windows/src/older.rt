@@ -7,6 +7,7 @@
 //! which matches exact bytes, and before `link_pe`. It has to know the load through `gs:` and what the adapters write. The
 //! stack that is reserved grows by what its routines need. The check of the processor at the start is left out then.
 //! Scope: rattle/compiler/backend/x64_v1/**, rattle/compiler/backend/windows/**, rattle/bootstrap/windows.sh, rattle/bootstrap/x64_v1.sh, rattle/tests/windows/older/**
+//! Size: large
 #[total]
 pub fn tested() {
     todo!("hello.exe and rattle.exe in a Windows machine whose processor is emulated as Nehalem")
