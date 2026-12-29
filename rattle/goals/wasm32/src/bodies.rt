@@ -6,15 +6,65 @@
 //! Goes into `mini/{frames,calls}.rt`, `calls.rt`, `bodies.rt` and `bodies/functions.rt` of `compiler/backend/wasm/codegen`.
 //! Uses `commands`, by its contracts alone.
 //!
-//! `function_code` gives what `function_code` in `WasmBackend.Bodies` gives, for the `Choice` that it reports: the homes
-//! that it keeps in locals, or a stub. Nothing has to be proved of how `bodies/choices.rt` and `bodies/uses.rt` pick
-//! those, as the theorem holds for each choice. A sum in a frame that stops at 2^64 - 1 is far above 2^30, where both
-//! backends refuse the frame.
+//! The finished function is `function_code` of `Program`. It reports the `Choice` that it compiled with: the homes that it
+//! keeps in locals. Nothing has to be proved of how `bodies/choices.rt` and `bodies/uses.rt` pick those, as the theorem holds
+//! for each choice. A sum in a frame that stops at 2^64 - 1 is far above 2^30, where both backends refuse the frame.
+//!
+//! `None` stands for a stub, which `file` allows, and is also what it gives where `layout` gives up.
+//!
+//! **A body that gives up is no solution,** though `None` meets the contract: whoever reviews this has to see that only the line
+//! with `todo!` went, and that `codegen` makes no more stubs than before, but where `layout` gives up. See `lib.rt`.
+//!
+//! Not `#[total]`, as nothing proves that `layout` ends (`#[partial]` there). `#[unconfined]` is only here since a loop reads
+//! `#[never_panics]` with it alone: the function does no IO.
 //!
 //! If its proof takes more than 10 minutes, propose a split of the crate first.
 //! Scope: rattle/compiler/backend/wasm/codegen/src/mini/frames.rt, rattle/compiler/backend/wasm/codegen/src/mini/calls.rt, rattle/compiler/backend/wasm/codegen/src/calls.rt, rattle/compiler/backend/wasm/codegen/src/bodies.rt, rattle/compiler/backend/wasm/codegen/src/bodies/**
 //! Size: large
-#[total]
-pub fn tested() {
-    todo!("//compiler/backend/wasm/codegen:wasm32_test")
+
+ghost { from Prim.Native.Nat use ℕ };
+ghost { from Rattle.layout.specs.Handles use value_of };
+ghost { from Rattle.layout.specs.Interpreting use Learns, Owns };
+ghost { from Rattle.mir.specs.Items use function_of };
+ghost { from Rattle.mir.types use item-Entry as Entry };
+ghost { from Rattle.wasm32.specs.Emitted use Names };
+ghost { from Rattle.wasm32_goal.specs.Parts use IsCode, IsFrame, choice_of };
+ghost { use Rattle.wasm_theory.specs.Backend.Bodies as B };
+ghost { use Rattle.wasm_theory.specs.Backend.Words as W };
+ghost { from RattleLanguage.Syntax use Function };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from RattleUsable.Conditions use Each };
+ghost { from std.List use map };
+ghost { from std.Option use Option, some };
+
+use layout::Concrete;
+use mir::PackedFunction;
+use wasm32::{Choice, Function, Program};
+
+/// The items that the code names are those that are noted afterwards. A coroutine comes here only as `resumed` gives it.
+#[never_panics]
+#[unconfined]
+pub fn function_code(
+    program: &mut Program<'_>,
+    function: &PackedFunction,
+    generic_args: &[Concrete],
+) -> Option<(Function, Choice)>
+    requires { Each (Owns program.old.types) generic_args.now }
+    ensures value {
+        Learns program.old.types program.new.types λ m.
+          (names : Names) (frame : W.Frame) (functions : ℕ → Option Function) (id : ℕ)
+          → function.now.entry ≡ Entry.Start
+          → functions id ≡ some (function_of function.now)
+          → IsFrame m names program.new.places frame
+          → IfSome result λ it.
+              IsCode names it.0
+                (B.function_code frame program.old.stack_bottom m.program functions (choice_of it.1)
+                  (record { id = id; generic_args = map (value_of m) generic_args.now }))
+    }
+    ensures rest {
+        (program.new.statics ≡ program.old.statics) × (program.new.stack_bottom ≡ program.old.stack_bottom)
+    }
+{
+    todo!("bodies");
+    program.function_code(function, generic_args)
 }

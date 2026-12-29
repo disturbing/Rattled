@@ -3,3 +3,4 @@
 
 pub mod Claim
 pub mod Module
+pub mod Parts

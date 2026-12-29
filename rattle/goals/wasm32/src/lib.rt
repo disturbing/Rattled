@@ -25,14 +25,20 @@
 //! AnTT backend goes on there. Where `codegen` then takes 0 for a size (`size_or_zero`), or tries another way, its bytes
 //! may differ, and `file` would be false. So a function whose types `layout` gave up on is refused as a whole: it is a
 //! stub, which `file` allows. That changes what compiles, in theory: in our 42 test builds and 8 library modules `layout`
-//! never gave up. `commands`, `bodies` and `data` may say "the same, or `layout` gave up", and in the module of `file` such
-//! a function is a stub.
+//! never gave up. `commands`, `bodies` and `data` give `None` there, and in the module of `file` such a function is a stub.
 //!
-//! **Tested parts**
+//! **What `None` hides**
 //!
-//! `commands`, `bodies` and `data` are proofs inside of `codegen`, about functions and types that it keeps to itself. So
-//! no contract here can name them, and this goal can't prove that they say what they should. What each has to say is in its
-//! text, and its test is the theorem of `codegen`. `file` is what they are for, and its contract is checked here.
+//! `commands`, `bodies` and `data` are proofs inside of `codegen`, about functions that it exports for this goal alone. What
+//! they give is what the AnTT backend gives (`specs/Parts.antt`), if they give anything. No contract says when that has to
+//! be: a proof sees no other function's body, so it can't say "what `codegen` gives", and the errors with which `layout`
+//! gives up say nothing of the type.
+//!
+//! So each body here is written already. It is the call of `codegen`'s own function, behind a `todo!`, and the work is to
+//! give that function its contract. A part is done when its lines with `todo!` are gone and nothing else of its body has
+//! changed. Then `codegen` itself would have to give up, and `compiles_test` of this goal fails: it builds each program of
+//! `compiler/backend/wasm/tests/wasm`, twice. What none of those uses, a reviewer has to look for. After a landing, the
+//! bytes of four of them are compared with those of the AnTT backend.
 
 #![targets("x86_64-linux")]
 
@@ -44,11 +50,11 @@ pub mod checks;
 
 pub mod sinking;
 
-pub mod commands; // a person
+pub mod commands;
 
-pub mod bodies; // a person
+pub mod bodies; // needs commands
 
-pub mod data; // a person
+pub mod data;
 
 pub mod input; // a person
 

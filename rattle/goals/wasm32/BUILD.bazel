@@ -1,6 +1,7 @@
 # Copyright 2026 d-rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")
 
@@ -17,6 +18,7 @@ rattle_library(
         "verdict",
     ],
     deps = [
+        "//compiler/backend/abi/layout",
         "//compiler/backend/codegen",
         "//compiler/backend/wasm/codegen:wasm32",
         "//compiler/backend/wasm/theory:wasm_theory",
@@ -32,4 +34,33 @@ theorem_test(
     name = "wasm32_goal_test",
     size = "medium",
     crate = ":wasm32_goal",
+)
+
+# What the contracts don't say: `codegen` still compiles programs. It is here since each change that finishes a part changes
+# this package, and then its tests run with the compiler of that change. It goes to `codegen` when the goal ends.
+sh_test(
+    name = "compiles_test",
+    size = "medium",
+    srcs = ["compiles.sh"],
+    args = [
+        "$(rootpath //bazel:rattle)",
+        "$(rootpaths //compiler:wasm_programs)",
+    ],
+    data = [
+        "//bazel:rattle",
+        "//compiler:wasm_programs",
+    ] + [
+        "//library/{0}:{0}_files".format(crate)
+        for crate in [
+            "access",
+            "alloc",
+            "core",
+            "global",
+            "heap",
+            "os",
+            "std",
+        ]
+    ],
+    # The compiler runs 4 threads.
+    tags = ["cpu:4"],
 )
