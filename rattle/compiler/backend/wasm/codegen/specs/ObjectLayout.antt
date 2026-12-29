@@ -1,0 +1,32 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ
+from Rattle.layout.specs.Handles use Meaning
+from Rattle.layout.specs.Internal.Memos use HasShape
+from Rattle.layout.specs.Shape use bytes_of, tags_in
+from Rattle.layout.specs.Errors use to_maybe
+from Rattle.layout.specs.Types.Shape use Shape
+from RattleLanguage.Layout.Rules use Arrangement
+from RattleLanguage.Types use Concrete, GenericArgs, instance_of
+use Rattle.wasm_theory.specs.Mini.Words as M
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- Arrays and vectors are handled separately, as in Mini.Layouts.
+abbrev pub InstanceShape : Meaning → Concrete → Shape → Type 0
+InstanceShape m ty shape =
+    ((id : ℕ) × (args : GenericArgs) × (ty ≡ instance_of id args)) × HasShape m ty shape
+
+abbrev pub SameTags : Shape → Arrangement → Type 0
+SameTags own there =
+    (bytes_of own.tag ≡ there.tag)
+    × (tags_in own.parts ≡ there.tags)
+    × (to_maybe own.untagged ≡ there.untagged)
+
+abbrev pub followed_by : List M.Command → M.Command → M.Command
+followed_by [] last = last
+followed_by (it ∷ rest) last = M.then it (followed_by rest last)
+
+abbrev pub together : List M.Command → M.Command
+together commands = followed_by commands M.skip

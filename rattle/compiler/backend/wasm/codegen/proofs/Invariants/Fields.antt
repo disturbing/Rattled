@@ -1,0 +1,30 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Fields ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌+◌
+from Rattle.wasm32.crate.given use mini-simple-impl-Inside-c-a-build-given
+from Rattle.wasm32.specs.Commands use Writes, writer_of
+from Rattle.wasm32.specs.Held use command_of
+from Rattle.wasm32.specs.Meant use object_of
+from Rattle.wasm32.specs.ObjectLayout use followed_by
+use Rattle.wasm_theory.specs.Mini.Objects as O
+use Rattle.wasm_theory.specs.Mini.Words as M
+from native.List use length
+from std.List use map
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- When the remaining fields have code, prepending what we have written gives all the fields.
+abbrev pub mini-simple-impl-Inside-c-a-build {𝓁} : mini-simple-impl-Inside-c-a-build-given {𝓁, 0}
+mini-simple-impl-Inside-c-a-build = record {
+  loop-part = λ at.
+      (at.index + length at.part-iterator ≡ length at.parts.now)
+      × Writes at.self-initial.old at.self.old λ m c plan places.
+          let write = O.write_fields c.declarations (object_of m at.it.now) at.variant in
+          let part = writer_of m c plan places in
+          (rest : M.Command)
+          → write at.index (map part at.part-iterator) ≡ some rest
+          → write 0 (map part at.parts.now) ≡ some (followed_by (map (command_of m) at.commands) rest);
+}

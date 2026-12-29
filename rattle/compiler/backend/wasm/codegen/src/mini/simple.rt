@@ -3,10 +3,32 @@
 
 //! The statements that compile to a command. The counterpart of `RattleMini.Simple`.
 
+ghost { from Rattle.layout.specs.Handles use Meaning, value_of };
+ghost { from Rattle.layout.specs.Interpreting use IsMeaningOf };
+ghost { from Rattle.mir.specs.Bodies use statement_of };
+ghost { from Rattle.mir.specs.Meaning use bulk_op_of, intrinsic_of, operand_of, place_of, rvalue_of };
+ghost { from Rattle.wasm32.specs.Commands use Notes, Reads, Writes, held_of, writer_of };
+ghost { from Rattle.wasm32.specs.Held use command_of, number_of, word_of };
+ghost { from Rattle.wasm32.specs.Meant use object_of };
+ghost { from Rattle.wasm32.specs.Noted use CommandNoted, WordNoted };
+ghost { from Rattle.wasm32.specs.Walk use SpreadsFit };
+ghost { from Rattle.wasm32.types use mini-simple-Part as Part };
+ghost { use Rattle.wasm_theory.specs.Mini.Numbers as N };
+ghost { use Rattle.wasm_theory.specs.Mini.Objects as O };
+ghost { use Rattle.wasm_theory.specs.Mini.Operands as P };
+ghost { use Rattle.wasm_theory.specs.Mini.Simple as S };
+ghost { from RattleDenotation.Constants use constant_of };
+ghost { from RattleLanguage.Options use bind, traverse };
+ghost { from RattleLanguage.Types use as_const };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from native.List use get_elem? };
+ghost { from std.List use map };
+ghost { from std.Option use some };
+
 use crate::mini::arithmetic;
 use crate::mini::objects::{Object, all};
 use crate::mini::operands::{is_among, word_at};
-use crate::mini::program::{Inside, Program};
+use crate::mini::program::{Inside, Places, Program};
 use crate::mini::scalars::Reader;
 use crate::mini::words::{Binary, Command, Item, Number, Word, binary, both, literal, of_word};
 use base::ItemId;
@@ -28,7 +50,12 @@ enum Held {
 }
 
 impl<'a> Program<'a> {
-    fn as_const(&self, it: Concrete) -> Option<u64> {
+    fn as_const(&self, it: Concrete) -> Option<u64>
+        ensures value {
+            (m : Meaning) → IsMeaningOf m self.now.types
+            → IfSome result λ n. as_const (value_of m it) ≡ some n
+        }
+    {
         match self.types.try_view(it) {
             Some(View::Const(n)) => Some(n),
             _ => None,
@@ -36,14 +63,20 @@ impl<'a> Program<'a> {
     }
 
     #[partial]
-    fn constant_of(&self, witness: Concrete, trait_id: ItemId, index: u32) -> Option<Held> {
+    fn constant_of(&self, witness: Concrete, trait_id: ItemId, index: u32) -> Option<Held>
+        ensures value {
+            (m : Meaning) → IsMeaningOf m self.now.types
+            → IfSome result λ it.
+                constant_of m.program (value_of m witness) trait_id index ≡ some (held_of it)
+        }
+    {
         let (mut witness, mut trait_id, mut index) = (witness, trait_id, index);
         loop {
             let found = self.impl_of(witness)?;
             if found.trait_id != trait_id {
                 return None;
             }
-            match found.constants.clone().nth(index as usize)? {
+            match constant_at(&found.constants, index)? {
                 ImplConstant::InStatic(id) => return Some(Held::ByStatic(id)),
                 ImplConstant::Forwarded(parameter, own, which) => {
                     witness = self.argument_of(witness, parameter)?;
@@ -59,42 +92,149 @@ impl<'a> Program<'a> {
     }
 }
 
-fn run_bulk(op: BulkOp, a: &Word, b: &Word, count: &Word) -> Option<Command> {
-    let (a, b, count) = (a.clone(), b.clone(), count.clone());
-    match op {
-        BulkOp::CopyBytes | BulkOp::CopyNonoverlapping => Some(Command::MoveBytes(a, b, count)),
-        BulkOp::FillBytes => Some(Command::FillBytes(a, b, count)),
-        BulkOp::CompareBytes => None,
+fn constant_at(items: &mir::List<'_, ImplConstant>, index: u32) -> Option<ImplConstant>
+    ensures { result ≡ get_elem? items.now index }
+{
+    let mut rest = items.clone();
+    for _skipped in 0..index {
+        rest.next()?;
     }
+    rest.next()
+}
+
+fn operands_of(items: &mir::List<'_, Operand>) -> Vec<Operand>
+    ensures { result ≡ items.now }
+{
+    let mut found = Vec::new();
+    for item in items.clone() {
+        found.push(item);
+    }
+    found
+}
+
+fn as_parts(items: &[Operand]) -> Vec<Part>
+    ensures { result ≡ map Part.Operand items.now }
+{
+    let mut found = Vec::new();
+    for item in items {
+        found.push(Part::Operand(*item));
+    }
+    found
 }
 
 impl<'c, 'a> Inside<'c, 'a> {
-    fn set_word(&self, to: &Object, word: Word) -> Option<Command> {
+    fn read_numbers(&self, items: &[Operand]) -> Option<Vec<Number>>
+        ensures value {
+            Reads self.now λ m context plan places.
+              IfSome result λ found. traverse (P.read context plan places) (map operand_of items.now)
+                ≡ some (map (number_of m) found)
+        }
+    {
+        let mut found = Vec::new();
+        for it in items {
+            found.push(self.read(it)?);
+        }
+        Some(found)
+    }
+
+    fn read_words(&self, items: &mir::List<'_, Operand>) -> Option<Vec<Word>>
+        ensures value {
+            Reads self.now λ m context plan places.
+              IfSome result λ found. traverse (P.read_word context plan places) (map operand_of items.now)
+                ≡ some (map (word_of m) found)
+        }
+    {
+        let mut found = Vec::new();
+        for it in items.clone() {
+            found.push(self.read_word(&it)?);
+        }
+        Some(found)
+    }
+
+    fn run_bulk(&self, to: &Object, op: BulkOp, words: &[Word]) -> Option<Command>
+        ensures value {
+            Reads self.now λ m context plan places.
+              IfSome result λ found.
+                S.run_bulk context plan places (object_of m to.now) (bulk_op_of op) (map (word_of m) words.now)
+                ≡ some (command_of m found)
+        }
+    {
+        use std::rc::Rc;
+        let [a, b, count] = words else {
+            return None;
+        };
+        let (a, b, count) = (a.clone(), b.clone(), count.clone());
+        match op {
+            BulkOp::CopyBytes | BulkOp::CopyNonoverlapping => Some(Command::MoveBytes(a, b, count)),
+            BulkOp::FillBytes => Some(Command::FillBytes(a, b, count)),
+            BulkOp::CompareBytes => {
+                self.set_word(to, Word::CompareBytes(Rc::new(a), Rc::new(b), Rc::new(count)))
+            }
+        }
+    }
+
+    fn set_word(&self, to: &Object, word: Word) -> Option<Command>
+        ensures value {
+            Reads self.now λ m context plan places.
+              IfSome result λ found.
+                S.set_word context plan places (object_of m to.now) (word_of m word) ≡ some (command_of m found)
+        }
+    {
         self.program.set(to, &of_word(word))
     }
 
-    fn set_number(&self, to: &Object, n: u64) -> Option<Command> {
+    fn set_number(&self, to: &Object, n: u64) -> Option<Command>
+        ensures value {
+            Reads self.now λ m context plan places.
+              IfSome result λ found.
+                O.set (object_of m to.now) (N.literal n) ≡ some (command_of m found)
+        }
+    {
         self.program.set(to, &literal(n as u128))
     }
 
     /// An access to a type with no layout aborts.
-    fn sized_place(&mut self, name: &Place<'_>) -> Option<Object> {
+    fn sized_place(&mut self, name: &Place<'_>) -> Option<Object>
+        ensures value {
+            Writes self.old self.new λ m context plan places.
+              IfSome result λ found.
+                S.sized_place context plan places (place_of name.now) ≡ some (object_of m found)
+        }
+    {
         let it = self.place(name)?;
         self.program.size(it.ty)?;
         Some(it)
     }
 
+    fn write_part(&mut self, it: &Object, variant: u32, index: u64, part: &Part) -> Option<Command>
+        ensures value {
+            Writes self.old self.new λ m context plan places.
+              IfSome result λ found.
+                bind (O.field context.declarations (object_of m it.now) variant index)
+                    (writer_of m context plan places part.now) ≡ some (command_of m found)
+        }
+    {
+        let to = self.program.field(it, variant, index)?;
+        match part {
+            Part::Operand(a) => return self.write(a, &to),
+            Part::Number(number) => return self.program.set(&to, number),
+        }
+    }
+
     /// Each part goes in one field.
-    pub fn build(&mut self, variant: u32, parts: &[Part], it: &Object) -> Option<Command> {
+    pub fn build(&mut self, variant: u32, parts: &[Part], it: &Object) -> Option<Command>
+        ensures value {
+            Writes self.old self.new λ m context plan places.
+              IfSome result λ found.
+                O.build context.declarations variant (map (writer_of m context plan places) parts.now)
+                (object_of m it.now) ≡ some (command_of m found)
+        }
+    {
         self.program.size(it.ty)?;
         let mut commands = Vec::new();
         let mut index = 0;
         for part in parts {
-            let to = self.program.field(it, variant, index)?;
-            commands.push(match part {
-                Part::Operand(a) => self.write(a, &to)?,
-                Part::Number(number) => self.program.set(&to, number)?,
-            });
+            commands.push(self.write_part(it, variant, index, part)?);
             index = index.saturating_add(1);
         }
         let tag = self.program.set_tag(it, variant)?;
@@ -102,7 +242,14 @@ impl<'c, 'a> Inside<'c, 'a> {
     }
 
     /// The first element is copied to the others.
-    fn fill_array(&mut self, a: &Operand, it: &Object) -> Option<Command> {
+    fn fill_array(&mut self, a: &Operand, it: &Object) -> Option<Command>
+        ensures value {
+            Writes self.old self.new λ m context plan places.
+              IfSome result λ found.
+                O.fill_array context.declarations (P.write context plan places (operand_of a.now))
+                    (object_of m it.now) ≡ some (command_of m found)
+        }
+    {
         let total = self.program.size(it.ty)?;
         let Some(View::Array(ty, count)) = self.program.types.try_view(it.ty) else {
             return None;
@@ -121,7 +268,14 @@ impl<'c, 'a> Inside<'c, 'a> {
         to: &Object,
         name: &Intrinsic<'_>,
         operands: &[Operand],
-    ) -> Option<Command> {
+    ) -> Option<Command>
+        ensures value {
+            Writes self.old self.new λ m context plan places.
+              IfSome result λ found.
+                S.run_intrinsic context plan places index (object_of m to.now) (intrinsic_of name.now)
+                (map operand_of operands.now) ≡ some (command_of m found)
+        }
+    {
         match (name, operands) {
             (Intrinsic::Wide(op, _), [a, ..]) => {
                 if is_among(index, operands) {
@@ -129,59 +283,65 @@ impl<'c, 'a> Inside<'c, 'a> {
                 }
                 let own = self.type_of(a)?;
                 let ty = self.program.as_int(own)?;
-                let mut numbers = Vec::new();
-                for it in operands {
-                    numbers.push(self.read(it)?);
-                }
+                let numbers = self.read_numbers(operands)?;
                 let (first, second) = arithmetic::wide(ty, *op, &numbers)?;
-                self.build(0, &[Part::Number(first), Part::Number(second)], to)
+                return self.build(0, &[Part::Number(first), Part::Number(second)], to);
             }
             (Intrinsic::Select(_), [test, a, b]) => {
                 let word = self.read_word(test)?;
                 let first = self.write(a, to)?;
                 let second = self.write(b, to)?;
-                Some(Command::Branch(word, Box::new(first), Box::new(second)))
+                return Some(Command::Branch(word, Box::new(first), Box::new(second)));
             }
             (Intrinsic::Repeat(_), [a]) => {
                 if is_among(index, operands) {
                     return None;
                 }
-                self.fill_array(a, to)
+                return self.fill_array(a, to);
             }
-            (Intrinsic::BlackBox(_), [a]) => self.write(a, to),
+            (Intrinsic::BlackBox(_), [a]) => return self.write(a, to),
             (Intrinsic::Transmute(from, _), [a]) => {
                 let old = self.concrete(*from)?;
                 if self.program.size(old)? != self.program.size(to.ty)? {
                     return None;
                 }
-                self.write(a, &Object { address: to.address.clone(), ty: old })
+                return self.write(a, &Object { address: to.address.clone(), ty: old });
             }
             (Intrinsic::ExposeProvenance | Intrinsic::WithExposedProvenance, [a]) => {
                 let it = self.read(a)?;
-                self.program.set(to, &it)
+                return self.program.set(to, &it);
             }
-            (Intrinsic::Prefetch | Intrinsic::SpinLoop, _) => Some(Command::Skip),
-            _ => {
+            (Intrinsic::Prefetch | Intrinsic::SpinLoop, _) => return Some(Command::Skip),
+            (Intrinsic::Offset | Intrinsic::Distance | Intrinsic::Addr | Intrinsic::WithAddr
+            | Intrinsic::FunnelShl | Intrinsic::FunnelShr, _) => {
                 let it = self.computed_intrinsic(Reader::Whole, name, operands)?;
-                self.program.set(to, &it)
+                return self.program.set(to, &it);
             }
+            _ => return None,
         }
     }
 
-    fn evaluate(&mut self, index: Local, to: &Object, rvalue: &Rvalue<'_>) -> Option<Command> {
+    fn evaluate(&mut self, index: Local, to: &Object, rvalue: &Rvalue<'_>) -> Option<Command>
+        ensures value {
+            Notes self.old self.new λ m context plan places.
+              IfSome result λ found.
+                S.evaluate context plan places index (object_of m to.now) (rvalue_of rvalue.now)
+                  ≡ some (command_of m found)
+        }
+    {
         match rvalue {
-            Rvalue::Operand(a) => self.write(a, to),
+            Rvalue::Operand(a) => return self.write(a, to),
             Rvalue::ChooseBits(_, a) => {
                 let from = self.source(a)?;
-                self.program.move_object(to, &from)
+                return self.program.move_object(to, &from);
             }
             Rvalue::Construct(_, variant, operands) => {
-                let parts: Vec<Operand> = operands.clone().collect();
+                let parts = operands_of(operands);
                 if is_among(index, &parts) {
                     return None;
                 }
-                let parts: Vec<Part> = parts.into_iter().map(|it| Part::Operand(it)).collect();
-                self.build(*variant, &parts, to)
+                let parts = as_parts(&parts);
+                return self.build(*variant, &parts, to);
             }
             Rvalue::Extract(a, variant, part) => {
                 if is_among(index, &[*a]) {
@@ -189,114 +349,107 @@ impl<'c, 'a> Inside<'c, 'a> {
                 }
                 let whole = self.source(a)?;
                 let from = self.program.field(&whole, *variant, *part as u64)?;
-                self.program.move_object(to, &from)
+                return self.program.move_object(to, &from);
             }
             Rvalue::VariantOf(a) => {
                 let from = self.source(a)?;
                 let word = self.program.get_variant(&from)?;
-                self.set_word(to, word)
+                return self.set_word(to, word);
             }
             Rvalue::Load(from) => {
                 let from = self.sized_place(from)?;
-                self.program.move_object(to, &from)
+                return self.program.move_object(to, &from);
             }
             Rvalue::AddressOf(it) => {
                 let found = self.place(it)?;
-                self.set_word(to, found.address.clone())
+                return self.set_word(to, found.address.clone());
             }
             Rvalue::VariantAt(it) => {
                 let from = self.place(it)?;
                 let word = self.program.get_variant(&from)?;
-                self.set_word(to, word)
+                return self.set_word(to, word);
             }
             Rvalue::SizeOf(ty) => {
                 let own = self.concrete(*ty)?;
                 let n = self.program.size(own)?;
-                self.set_number(to, n)
+                return self.set_number(to, n);
             }
             Rvalue::AlignOf(ty) => {
                 let own = self.concrete(*ty)?;
                 let n = self.program.alignment(own)?;
-                self.set_number(to, n)
+                return self.set_number(to, n);
             }
             Rvalue::SizeFrom(of) => {
                 let it = self.table(*of)?;
-                self.set_word(to, word_at(&it, 0))
+                return self.set_word(to, word_at(&it, 0));
             }
             Rvalue::AlignFrom(of) => {
                 let it = self.table(*of)?;
-                self.set_word(to, word_at(&it, 8))
+                return self.set_word(to, word_at(&it, 8));
             }
             Rvalue::ConstValue(term) => {
                 let it = self.environment.lookup(*term).ok()?;
                 let n = self.program.as_const(it)?;
-                self.set_number(to, n)
+                return self.set_number(to, n);
             }
             Rvalue::IsSame(a, b) => {
                 let first = self.table(*a)?;
                 let second = self.table(*b)?;
-                self.set_word(to, binary(Binary::IsEqual, &first, &second))
+                return self.set_word(to, binary(Binary::IsEqual, &first, &second));
             }
             Rvalue::FunctionPointer(name) => {
                 let word = self.callee_pointer(name)?;
-                self.set_word(to, word)
+                return self.set_word(to, word);
             }
             Rvalue::TablePointer(term) => {
                 let word = self.table(GenericArg::Known(*term))?;
-                self.set_word(to, word)
+                return self.set_word(to, word);
             }
             Rvalue::StaticPointer(id) => {
                 let word = self.program.item_address(Item::Static(*id))?;
-                self.set_word(to, word)
+                return self.set_word(to, word);
             }
             Rvalue::ThreadLocalPointer(id) => {
                 let it = self.program.item_address(Item::Local(*id))?;
-                self.set_word(to, binary(Binary::Add, &Word::ThreadPointer, &it))
+                return self.set_word(to, binary(Binary::Add, &Word::ThreadPointer, &it));
             }
             Rvalue::Intrinsic(name, operands) => {
-                let operands: Vec<Operand> = operands.clone().collect();
-                self.run_intrinsic(index, to, name, &operands)
+                let operands = operands_of(operands);
+                return self.run_intrinsic(index, to, name, &operands);
             }
-            _ => {
+            Rvalue::Unary(..) | Rvalue::Binary(..) | Rvalue::Cast(..) | Rvalue::TruncatingCast(..)
+            | Rvalue::SaturatingCast(..) | Rvalue::BitCast(..) => {
                 let it = self.computed(Reader::Whole, rvalue)?;
-                self.program.set(to, &it)
+                return self.program.set(to, &it);
             }
+            _ => return None,
         }
     }
 
-    pub fn simple(&mut self, statement: &Statement<'_>) -> Option<Command> {
+    fn statement_command(&mut self, statement: &Statement<'_>) -> Option<Command>
+        ensures value {
+            Notes self.old self.new λ m context plan places.
+              IfSome result λ found.
+                S.simple context plan places (statement_of statement.now) ≡ some (command_of m found)
+        }
+    {
         match statement {
             Statement::Assign(index, rvalue) => {
                 let to = self.local(*index)?;
-                self.evaluate(*index, &to, rvalue)
+                return self.evaluate(*index, &to, rvalue);
             }
             Statement::Store(to, a) => {
                 let to = self.sized_place(to)?;
-                self.write(a, &to)
+                return self.write(a, &to);
             }
             Statement::Vector(index, op) => {
                 let to = self.local(*index)?;
-                self.vector(*index, &to, op)
+                return self.vector(*index, &to, op);
             }
             Statement::Bulk(index, op, operands) => {
                 let to = self.local(*index)?;
-                let mut words = Vec::new();
-                for it in operands.clone() {
-                    words.push(self.read_word(&it)?);
-                }
-                let [a, b, count] = words.as_slice() else {
-                    return None;
-                };
-                if let BulkOp::CompareBytes = op {
-                    use std::rc::Rc;
-                    let word = Word::CompareBytes(
-                        Rc::new(a.clone()),
-                        Rc::new(b.clone()),
-                        Rc::new(count.clone()),
-                    );
-                    return self.set_word(&to, word);
-                }
-                run_bulk(*op, a, b, count)
+                let words = self.read_words(operands)?;
+                return self.run_bulk(&to, *op, &words);
             }
             Statement::ReadConstant(index, GenericArg::Known(witness), trait_id, which) => {
                 let to = self.local(*index)?;
@@ -305,12 +458,80 @@ impl<'c, 'a> Inside<'c, 'a> {
                     Held::ByStatic(id) => {
                         let address = self.program.item_address(Item::Static(id))?;
                         let ty = to.ty;
-                        self.program.move_object(&to, &Object { address, ty })
+                        return self.program.move_object(&to, &Object { address, ty });
                     }
-                    Held::ByTable(n) => self.set_number(&to, n),
+                    Held::ByTable(n) => return self.set_number(&to, n),
                 }
             }
-            _ => None,
+            _ => return None,
         }
+    }
+
+    /// A successful translation agrees with Mini.Simple for any placement of the
+    /// items noted so far. A failed layout cannot supply a size or field offset.
+    pub fn simple(&mut self, statement: &Statement<'_>) -> Option<Command>
+        ensures value {
+            Notes self.old self.new λ m context plan places.
+              IfSome result λ found.
+                S.simple context plan places (statement_of statement.now) ≡ some (command_of m found)
+        }
+        ensures noted { IfSome result (CommandNoted self.new.program.old.places) }
+        ensures fits { IfSome result SpreadsFit }
+    {
+        let command = self.statement_command(statement)?;
+        self.program.places.check_command(&command)?;
+        Some(command)
+    }
+}
+
+// Check the command while the function's item numbers are available. Both commands and their
+// address expressions can be deeply nested, so walk them with explicit stacks.
+impl Places {
+    fn check_word<'w>(&self, word: &'w Word, waiting: &mut Vec<&'w Word>) -> Option<()>
+        ensures { IfSome result λ _. WordNoted self.now word.now }
+    {
+        waiting.push(word);
+        while let Some(next) = waiting.pop() {
+            if let Word::AddressOf(item) = next {
+                self.find(item)?;
+            }
+            next.push_parts(waiting);
+        }
+        Some(())
+    }
+
+    fn check_command(&self, command: &Command) -> Option<()>
+        ensures { IfSome result λ _. CommandNoted self.now command.now × SpreadsFit command.now }
+    {
+        let mut waiting = vec![command];
+        let mut words = Vec::new();
+        while let Some(next) = waiting.pop() {
+            match next {
+                Command::Skip => {}
+                Command::Then(a, b) => {
+                    waiting.push(&**a);
+                    waiting.push(&**b);
+                }
+                Command::Branch(test, a, b) => {
+                    self.check_word(test, &mut words)?;
+                    waiting.push(&**a);
+                    waiting.push(&**b);
+                }
+                Command::Store(_, a, b) | Command::Copy(_, a, b) => {
+                    self.check_word(a, &mut words)?;
+                    self.check_word(b, &mut words)?;
+                }
+                Command::StoreLong(a, b, c) | Command::MoveBytes(a, b, c) | Command::FillBytes(a, b, c) => {
+                    self.check_word(a, &mut words)?;
+                    self.check_word(b, &mut words)?;
+                    self.check_word(c, &mut words)?;
+                }
+                Command::Spread(to, size, count) => {
+                    self.check_word(to, &mut words)?;
+                    size.checked_mul(*count)?;
+                }
+            }
+        }
+        Some(())
     }
 }

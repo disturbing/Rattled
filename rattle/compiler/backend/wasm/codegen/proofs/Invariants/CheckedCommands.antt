@@ -1,0 +1,24 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod CheckedCommands ⦃this_target : ThisTarget⦄ where
+from Rattle.wasm32.crate.given use
+    mini-simple-impl-Places-check_command-given, mini-simple-impl-Places-check_word-given
+from Rattle.wasm32.specs.Noted use CommandNoted, Every, WordNoted
+from Rattle.wasm32.specs.Walk use SpreadsFit
+
+-- Checking everything left on the stack suffices for the root.
+abbrev pub mini-simple-impl-Places-check_word {𝓁} : mini-simple-impl-Places-check_word-given {𝓁, 0}
+mini-simple-impl-Places-check_word = record {
+  loop-waiting = λ at.
+      Every (λ it. WordNoted at.args.self.now it.now) at.waiting.old
+      → WordNoted at.args.self.now at.args.word.now;
+}
+
+abbrev pub mini-simple-impl-Places-check_command {𝓁} : mini-simple-impl-Places-check_command-given {𝓁, 0}
+mini-simple-impl-Places-check_command = record {
+  loop-waiting = λ at.
+      Every (λ it. CommandNoted at.args.self.now it.now × SpreadsFit it.now) at.waiting
+      → CommandNoted at.args.self.now at.args.command.now × SpreadsFit at.args.command.now;
+}

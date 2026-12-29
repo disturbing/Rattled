@@ -1,0 +1,28 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod HeldConstants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌-◌
+from Rattle.layout.specs.Handles use Meaning, value_of
+from Rattle.layout.specs.Interpreting use IsMeaningOf
+use Rattle.wasm32.crate.given as given
+from RattleDenotation.Constants use constant_of
+from native.List use get_elem?
+from std.Path use ◌≡◌
+
+abbrev pub mini-simple-constant_at {𝓁} : given.mini-simple-constant_at-given {𝓁, 0}
+mini-simple-constant_at = record {
+  loop-_skipped = λ now. get_elem? now.rest (now.args.index - now._skipped)
+      ≡ get_elem? now.items.now now.args.index;
+}
+
+-- A forwarded entry designates the same constant in a smaller witness.
+abbrev pub mini-simple-impl-Program-a-constant_of {𝓁} :
+    given.mini-simple-impl-Program-a-constant_of-given {𝓁, 0}
+mini-simple-impl-Program-a-constant_of = record {
+  loop-found = λ now. (m : Meaning) → IsMeaningOf m now.self.now.types
+      → constant_of m.program (value_of m now.args.witness) now.args.trait_id now.args.index
+        ≡ constant_of m.program (value_of m now.witness) now.trait_id now.index;
+}

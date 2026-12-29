@@ -11,6 +11,7 @@ ghost { use Rattle.wasm_theory.specs.Mini.Control as C };
 ghost { use Rattle.wasm_theory.specs.Mini.Frames as F };
 ghost { from Rattle.x64_refinement.specs.Convention use padded };
 ghost { from RattleDenotation.Context use Context };
+ghost { from native.List use get_elem? };
 
 use crate::mini::program::{Program, concrete};
 use crate::mini::words::{Binary, Word, binary};
@@ -45,7 +46,9 @@ pub struct Plan {
 }
 
 impl Plan {
-    pub fn home(&self, local: Local) -> Option<Home> {
+    pub fn home(&self, local: Local) -> Option<Home>
+        ensures { result ≡ get_elem? self.now.homes local }
+    {
         self.homes.get(local as usize).copied()
     }
 }

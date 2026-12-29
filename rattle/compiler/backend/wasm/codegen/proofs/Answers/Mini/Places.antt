@@ -16,8 +16,10 @@ use Rattle.wasm32.contracts {𝓁} as contracts
 use Rattle.wasm32.crate.needs {𝓁} as goal
 from Rattle.wasm32.specs.Placed use same_callee, same_item, same_type
 from Rattle.wasm32.types use mini-words-Callee as Callee, mini-words-Item as Item
-from std.Bool use Bool, ◌&&◌
+from std.Bool use Bool, true, ◌&&◌
 from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
 from std.Path use ap, ap₂, refl, ◌∙◌, ◌≡◌
 
 lists_eq : (a b : List Concrete) → list_eq concretes.eq a b ≡ list_eq same_type a b
@@ -49,3 +51,57 @@ mini-program-impl-Program-a-scalar-returns known m is = grind (usual, known.try_
 
 pub mini-program-impl-Program-a-as_elements-returns : goal.mini-program-impl-Program-a-as_elements-returns-goal
 mini-program-impl-Program-a-as_elements-returns known m is = grind (usual, known.try_view.ensures.value m is)
+
+-- A new key cannot replace any of the numbers the function has already used.
+types_refl : (xs : List Concrete) → list_eq same_type xs xs ≡ true
+types_refl [] = refl
+types_refl (_ ∷ xs) = grind (types_refl xs)
+
+types_same : (xs ys : List Concrete) → list_eq same_type xs ys ≡ true → xs ≡ ys
+types_same [] [] _ = refl
+types_same [] (_ ∷ _) p = absurd cc
+types_same (_ ∷ _) [] p = absurd cc
+types_same (x ∷ xs) (y ∷ ys) p = ap₂ ◌∷◌ (ap (λ i. record { index = i }) (grind p)) (types_same xs ys (grind p))
+
+callee_same : (a b : Callee) → same_callee a b ≡ true → a ≡ b
+callee_same a b p =
+    ap₂ (λ i xs. record { id = i; generic_args = xs }) (grind p)
+      (types_same a.generic_args b.generic_args (grind p))
+
+item_refl : (a : Item) → same_item a a ≡ true
+item_refl (Item.Function a) = grind (types_refl a.generic_args)
+item_refl (Item.Descriptor a) = grind (types_refl a.generic_args)
+item_refl a = grind
+
+item_same : (a b : Item) → same_item a b ≡ true → a ≡ b
+item_same (Item.Function a) (Item.Function b) p = ap Item.Function (callee_same a b p)
+item_same (Item.Descriptor a) (Item.Descriptor b) p = ap Item.Descriptor (callee_same a b p)
+item_same (Item.Table a) (Item.Table b) p = ap Item.Table (ap (λ i. record { index = i }) (grind p))
+item_same a b p = grind
+
+pub mini-program-impl-Places-note-returns-clause-kept :
+    goal.mini-program-impl-Places-note-returns-clause-kept-goal
+mini-program-impl-Places-note-returns-clause-kept known item number old =
+    elim known.if-not-contains_key.branch [
+      | inl way ↦
+          let key = known.args.item.now in
+          let before = known.args.self.old.numbers in
+          let after = way.borrow-insert.new in
+          grind (usual, known.contains_key.ensures.value default_hasher,
+            (way.insert.ensures.value default_hasher).1.lookups item, item_eq key item, item_same key item,
+            same_values (item_eq item) before, same_values (item_eq item) after)
+      | inr way ↦ grind
+    ]
+
+pub mini-program-impl-Places-note-returns-clause-noted :
+    goal.mini-program-impl-Places-note-returns-clause-noted-goal
+mini-program-impl-Places-note-returns-clause-noted known =
+    let key = known.args.item.now in
+    elim known.if-not-contains_key.branch [
+      | inl way ↦
+          grind (usual, (way.insert.ensures.value default_hasher).1.lookups key, item_eq key key,
+            item_refl key, same_values (item_eq key) way.borrow-insert.new)
+      | inr way ↦
+          grind (usual, known.contains_key.ensures.value default_hasher,
+            same_values (item_eq key) known.args.self.old.numbers)
+    ]

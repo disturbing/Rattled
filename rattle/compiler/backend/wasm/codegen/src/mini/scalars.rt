@@ -7,7 +7,11 @@
 ghost { from Rattle.layout.specs.Handles use Meaning, value_of };
 ghost { from Rattle.layout.specs.Interpreting use IsMeaningOf };
 ghost { from Rattle.mir.specs.Meaning use binary_op_of, format_of, int_ty_of, ty_of, unary_op_of };
+ghost { from Rattle.mir.specs.Meaning use intrinsic_of, operand_of, rvalue_of, vector_op_of };
+ghost { from Rattle.wasm32.specs.Commands use Writes };
 ghost { use Rattle.wasm32.specs.Held as held };
+ghost { from Rattle.wasm32.specs.Lanes use compute_lane, reader_of };
+ghost { from Rattle.wasm32.specs.Meant use object_of };
 ghost { from Rattle.wasm32.specs.Held use number_of, word_of };
 ghost { use Rattle.wasm_theory.specs.Mini.Statements.Scalars as S };
 ghost { use Rattle.wasm_theory.specs.Mini.Statements.Vectors as Lanes };
@@ -132,20 +136,33 @@ impl<'a> Program<'a> {
 
 impl<'c, 'a> Inside<'c, 'a> {
     /// A scalar stands for itself in every lane.
-    fn lane_of(&mut self, lane: u64, target: Local, index: Local) -> Option<Object> {
+    fn lane_of(&mut self, lane: u64, target: Local, index: Local) -> Option<Object>
+        ensures value {
+            Writes self.old self.new λ m context plan places.
+              IfSome result λ it.
+                Lanes.lane_of context plan places target lane index ≡ some (object_of m it)
+        }
+    {
         if index == target {
             return None;
         }
         let it = self.local(index)?;
-        if let Some(View::Simd(own, _)) = self.program.types.try_view(it.ty) {
-            if self.program.scalar(own).is_some() {
+        // An unavailable view cannot tell us that a local stands for itself.
+        if let View::Simd(own, _) = self.program.types.try_view(it.ty)? {
+            if let View::Scalar(_) = self.program.types.try_view(own)? {
                 return self.program.field(&it, 0, lane);
             }
         }
         Some(it)
     }
 
-    fn reader_type(&mut self, reader: Reader, a: &Operand) -> Option<Concrete> {
+    fn reader_type(&mut self, reader: Reader, a: &Operand) -> Option<Concrete>
+        ensures value {
+            Writes self.old self.new λ m context plan places.
+              IfSome result λ it.
+                (reader_of context plan places reader).type (operand_of a.now) ≡ some (value_of m it)
+        }
+    {
         match (reader, a) {
             (Reader::Lane { lane, target }, Operand::Copy(index)) => {
                 Some(self.lane_of(lane, target, *index)?.ty)
@@ -154,7 +171,13 @@ impl<'c, 'a> Inside<'c, 'a> {
         }
     }
 
-    fn reader_number(&mut self, reader: Reader, a: &Operand) -> Option<Number> {
+    fn reader_number(&mut self, reader: Reader, a: &Operand) -> Option<Number>
+        ensures value {
+            Writes self.old self.new λ m context plan places.
+              IfSome result λ it.
+                (reader_of context plan places reader).number (operand_of a.now) ≡ some (number_of m it)
+        }
+    {
         match (reader, a) {
             (Reader::Lane { lane, target }, Operand::Copy(index)) => {
                 let it = self.lane_of(lane, target, *index)?;
@@ -164,7 +187,14 @@ impl<'c, 'a> Inside<'c, 'a> {
         }
     }
 
-    fn resized(&mut self, reader: Reader, from: Ty, to: Ty, a: &Operand) -> Option<Number> {
+    fn resized(&mut self, reader: Reader, from: Ty, to: Ty, a: &Operand) -> Option<Number>
+        ensures value {
+            Writes self.old self.new λ m context plan places.
+              IfSome result λ it.
+                S.resized context (reader_of context plan places reader)
+                  (ty_of from) (ty_of to) (operand_of a.now) ≡ some (number_of m it)
+        }
+    {
         let old = self.concrete(from)?;
         let new = self.concrete(to)?;
         self.program.as_int(new)?;
@@ -175,7 +205,14 @@ impl<'c, 'a> Inside<'c, 'a> {
         }
     }
 
-    fn on_words(&mut self, reader: Reader, op: Binary, a: &Operand, b: &Operand) -> Option<Number> {
+    fn on_words(&mut self, reader: Reader, op: Binary, a: &Operand, b: &Operand) -> Option<Number>
+        ensures value {
+            Writes self.old self.new λ m context plan places.
+              IfSome result λ it.
+                S.on_words context (reader_of context plan places reader)
+                  (held.binary_of op) (operand_of a.now) (operand_of b.now) ≡ some (number_of m it)
+        }
+    {
         let x = self.reader_number(reader, a)?;
         let y = self.reader_number(reader, b)?;
         Some(of_word(binary(op, &x.low, &y.low)))
@@ -188,7 +225,14 @@ impl<'c, 'a> Inside<'c, 'a> {
         a: &Operand,
         b: &Operand,
         c: &Operand,
-    ) -> Option<Number> {
+    ) -> Option<Number>
+        ensures value {
+            Writes self.old self.new λ m context plan places.
+              IfSome result λ it.
+                S.funneled context (reader_of context plan places reader) to_the_left
+                  (operand_of a.now) (operand_of b.now) (operand_of c.now) ≡ some (number_of m it)
+        }
+    {
         let own = self.reader_type(reader, a)?;
         let ty = self.program.as_int(own)?;
         let high = self.reader_number(reader, a)?;
@@ -202,7 +246,14 @@ impl<'c, 'a> Inside<'c, 'a> {
         reader: Reader,
         name: &Intrinsic<'_>,
         operands: &[Operand],
-    ) -> Option<Number> {
+    ) -> Option<Number>
+        ensures value {
+            Writes self.old self.new λ m context plan places.
+              IfSome result λ it.
+                S.computed_intrinsic context (reader_of context plan places reader)
+                  (intrinsic_of name.now) (map operand_of operands.now) ≡ some (number_of m it)
+        }
+    {
         match (name, operands) {
             (Intrinsic::Offset, [a, b]) => self.on_words(reader, Binary::Add, a, b),
             (Intrinsic::Distance, [a, b]) => self.on_words(reader, Binary::Subtract, a, b),
@@ -217,41 +268,48 @@ impl<'c, 'a> Inside<'c, 'a> {
         }
     }
 
-    pub fn computed(&mut self, reader: Reader, rvalue: &Rvalue<'_>) -> Option<Number> {
+    pub fn computed(&mut self, reader: Reader, rvalue: &Rvalue<'_>) -> Option<Number>
+        ensures value {
+            Writes self.old self.new λ m context plan places.
+              IfSome result λ it.
+                S.computed context (reader_of context plan places reader) (rvalue_of rvalue.now)
+                ≡ some (number_of m it)
+        }
+    {
         match rvalue {
             Rvalue::Operand(a) => {
                 let ty = self.reader_type(reader, a)?;
                 let it = self.reader_number(reader, a)?;
-                match self.program.scalar(ty) {
-                    Some(Ty::MaybeNan(_)) => None,
-                    _ => Some(it),
+                match self.program.types.try_view(ty)? {
+                    View::Scalar(Ty::MaybeNan(_)) => None,
+                    _ => return Some(it),
                 }
             }
             Rvalue::Unary(op, ty, a) => {
                 let own = self.concrete(*ty)?;
                 let x = self.reader_number(reader, a)?;
-                apply_unary(*op, self.program.scalar(own)?, &x)
+                return apply_unary(*op, self.program.scalar(own)?, &x);
             }
             Rvalue::Binary(op, ty, a, b) => {
                 let own = self.concrete(*ty)?;
                 let x = self.reader_number(reader, a)?;
                 let y = self.reader_number(reader, b)?;
-                apply_binary(*op, self.program.scalar(own)?, &x, &y)
+                return apply_binary(*op, self.program.scalar(own)?, &x, &y);
             }
             Rvalue::Cast(from, to, a) | Rvalue::TruncatingCast(from, to, a) => {
-                self.resized(reader, *from, *to, a)
+                return self.resized(reader, *from, *to, a);
             }
             Rvalue::SaturatingCast(from, to, a) => {
                 let old = self.concrete(*from)?;
                 let new = self.concrete(*to)?;
                 let (old, new) = (self.program.as_int(old)?, self.program.as_int(new)?);
                 let x = self.reader_number(reader, a)?;
-                Some(arithmetic::saturating_cast(old, new, &x))
+                return Some(arithmetic::saturating_cast(old, new, &x));
             }
-            Rvalue::BitCast(_, _, a) => self.reader_number(reader, a),
+            Rvalue::BitCast(_, _, a) => return self.reader_number(reader, a),
             Rvalue::Intrinsic(name, operands) => {
                 let all: Vec<Operand> = operands.clone().collect();
-                self.computed_intrinsic(reader, name, &all)
+                return self.computed_intrinsic(reader, name, &all);
             }
             _ => None,
         }
@@ -260,7 +318,14 @@ impl<'c, 'a> Inside<'c, 'a> {
     // ---- Vectors, a lane at a time
 
     /// Only up to 64 bits.
-    fn top_bit(&mut self, reader: Reader, a: &Operand) -> Option<Word> {
+    fn top_bit(&mut self, lane: u64, target: Local, a: &Operand) -> Option<Word>
+        ensures value {
+            Writes self.old self.new λ m context plan places.
+              IfSome result λ it.
+                Lanes.top_bit context plan places target lane (operand_of a.now) ≡ some (word_of m it)
+        }
+    {
+        let reader = Reader::Lane { lane, target };
         let own = self.reader_type(reader, a)?;
         let ty = self.program.as_int(own)?;
         let it = self.reader_number(reader, a)?;
@@ -271,7 +336,14 @@ impl<'c, 'a> Inside<'c, 'a> {
         Some(binary(Binary::ShiftRight, &arithmetic::own_bits(ty, &it), &amount))
     }
 
-    fn lane_number(&mut self, reader: Reader, op: &VectorOp<'_>) -> Option<Number> {
+    fn lane_number(&mut self, lane: u64, target: Local, op: &VectorOp<'_>) -> Option<Number>
+        ensures value {
+            Writes self.old self.new λ m context plan places.
+              IfSome result λ it.
+                compute_lane context plan places target (vector_op_of op.now) lane ≡ some (number_of m it)
+        }
+    {
+        let reader = Reader::Lane { lane, target };
         match op {
             VectorOp::EachLane(rvalue) => self.computed(reader, rvalue),
             VectorOp::AllOnesIf(test) => {
@@ -279,7 +351,7 @@ impl<'c, 'a> Inside<'c, 'a> {
                 Some(difference(&literal(0), &arithmetic::extended(IntTy::U8, &it)))
             }
             VectorOp::Select(Mask::TopBits(mask), a, b) => {
-                let test = self.top_bit(reader, mask)?;
+                let test = self.top_bit(lane, target, mask)?;
                 let x = self.computed(reader, &Rvalue::Operand(*a))?;
                 let y = self.computed(reader, &Rvalue::Operand(*b))?;
                 Some(picked(&test, &x, &y))
@@ -289,7 +361,14 @@ impl<'c, 'a> Inside<'c, 'a> {
     }
 
     /// An array and a vector have the same bytes.
-    fn convert(&mut self, to: &Object, a: &Operand) -> Option<Command> {
+    fn convert(&mut self, to: &Object, a: &Operand) -> Option<Command>
+        ensures value {
+            Writes self.old self.new λ m context plan places.
+              IfSome result λ it.
+                Lanes.convert context plan places (object_of m to.now) (operand_of a.now)
+                ≡ some (held.command_of m it)
+        }
+    {
         let from = self.source(a)?;
         let old = self.program.size(from.ty)?;
         let new = self.program.size(to.ty)?;
@@ -299,9 +378,16 @@ impl<'c, 'a> Inside<'c, 'a> {
         self.program.move_object(to, &from)
     }
 
-    pub fn vector(&mut self, target: Local, to: &Object, op: &VectorOp<'_>) -> Option<Command> {
+    pub fn vector(&mut self, target: Local, to: &Object, op: &VectorOp<'_>) -> Option<Command>
+        ensures value {
+            Writes self.old self.new λ m context plan places.
+              IfSome result λ it.
+                Lanes.vector context plan places target (object_of m to.now) (vector_op_of op.now)
+                ≡ some (held.command_of m it)
+        }
+    {
         match op {
-            VectorOp::FromArray(a) | VectorOp::ToArray(a) => self.convert(to, a),
+            VectorOp::FromArray(a) | VectorOp::ToArray(a) => return self.convert(to, a),
             VectorOp::EachLane(_)
             | VectorOp::AllOnesIf(_)
             | VectorOp::Select(Mask::TopBits(_), _, _) => {
@@ -309,10 +395,10 @@ impl<'c, 'a> Inside<'c, 'a> {
                     return None;
                 };
                 let mut parts = Vec::new();
-                for lane in 0..count {
-                    parts.push(Part::Number(self.lane_number(Reader::Lane { lane, target }, op)?));
+                'numbers: for lane in 0..count {
+                    parts.push(Part::Number(self.lane_number(lane, target, op)?));
                 }
-                self.build(0, &parts, to)
+                return self.build(0, &parts, to);
             }
             VectorOp::ToBitmask(a) => {
                 let own = self.type_of(a)?;
@@ -320,10 +406,10 @@ impl<'c, 'a> Inside<'c, 'a> {
                     return None;
                 };
                 let mut flags = Vec::new();
-                for lane in 0..count {
-                    flags.push(self.top_bit(Reader::Lane { lane, target }, a)?);
+                'flags: for lane in 0..count {
+                    flags.push(self.top_bit(lane, target, a)?);
                 }
-                self.program.set(to, &of_word(as_bits(&flags)))
+                return self.program.set(to, &of_word(as_bits(&flags)));
             }
             _ => None,
         }
