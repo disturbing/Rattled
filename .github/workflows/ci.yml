@@ -6,13 +6,13 @@
 #
 # The one heavy job, bazel-test, needs x86-64 Linux with ~32 GiB RAM and
 # ~100 GB disk (see rattle/README.md Testing and Building from source).
-# It runs only on self-hosted battleship-16core, and only for:
+# It runs only on self-hosted battleship-rt, and only for:
 #   - workflow_dispatch
 #   - a push to train/**, which only the merge train makes, of pull requests from this repository
 #   - same-repository PRs
 #     (github.event_name != 'pull_request' ||
 #      github.event.pull_request.head.repo.full_name == github.repository)
-# Untrusted public fork PRs MUST NOT be scheduled on battleship-16core.
+# Untrusted public fork PRs MUST NOT be scheduled on battleship-rt.
 #
 # The check is light (affected.py). The compiler that full.yml published last runs the tests
 # and proofs of the changed crates, and the tests of the crates that name them. Then a small
@@ -419,11 +419,11 @@ jobs:
                   if runs_on != "ubuntu-latest":
                       print(f"hygiene must run on ubuntu-latest, got {runs_on!r}")
                       fail = 1
-              if runs_on == "battleship-16core":
+              if runs_on == "battleship-rt":
                   if_expr = " ".join(str(job.get("if") or "").split())
                   if trusted not in if_expr or event_gate not in if_expr:
                       print(
-                          f"job {job_id} on battleship-16core must gate on "
+                          f"job {job_id} on battleship-rt must gate on "
                           f"{event_gate!r} || {trusted!r}"
                       )
                       fail = 1
@@ -511,7 +511,7 @@ jobs:
         if: always()
         run: rm -rf "${RUNNER_TEMP}/d-rattle/${GITHUB_RUN_ID}/${GITHUB_JOB}"
 
-  # Here, and not on battleship-16core, since GitHub's own runner has the tool that checks an attestation.
+  # Here, and not on battleship-rt, since GitHub's own runner has the tool that checks an attestation.
   published-compiler:
     name: published-compiler
     needs: hygiene
@@ -636,7 +636,7 @@ jobs:
     if: |
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       (github.event_name != 'push' || github.ref != 'refs/heads/main') && needs.hygiene.outputs.skip_heavy != 'true'
-    runs-on: battleship-16core
+    runs-on: battleship-rt
     # With nothing in the cache, all tests and proofs took 130 minutes.
     timeout-minutes: 300
     steps:

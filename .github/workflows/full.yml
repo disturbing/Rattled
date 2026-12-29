@@ -177,7 +177,7 @@ jobs:
       # A landing that waits must not take the place of a release's run.
       group: full-build${{ needs.decide.outputs.full == 'true' && '-everything' || '' }}
       cancel-in-progress: false
-    runs-on: battleship-16core
+    runs-on: battleship-rt
     # It took 45 minutes.
     timeout-minutes: 120
     outputs:
@@ -377,7 +377,7 @@ jobs:
     concurrency:
       group: light-check
       cancel-in-progress: false
-    runs-on: battleship-16core
+    runs-on: battleship-rt
     # As for bazel-test in ci.yml.
     timeout-minutes: 300
     # It has the secret, and GitHub gives it only to runs on main.
@@ -479,7 +479,7 @@ jobs:
     concurrency:
       group: full-check
       cancel-in-progress: false
-    runs-on: battleship-16core
+    runs-on: battleship-rt
     # All tests and proofs took 130 minutes with nothing in the cache.
     timeout-minutes: 300
     # It has the secret, and GitHub gives it only to runs on main.
@@ -814,7 +814,7 @@ jobs:
     needs: check
     # Without a status check of its own, a job is skipped if one before job check was.
     if: github.ref == 'refs/heads/main' && !cancelled() && needs.check.result == 'success' && inputs.from_antt
-    runs-on: battleship-16core
+    runs-on: battleship-rt
     # README says four to six hours on 12 cores. The runner has 16, and its own limit is 6 hours.
     timeout-minutes: 360
     steps:
@@ -850,7 +850,7 @@ jobs:
         working-directory: antt
         run: |
           set -euo pipefail
-          command -v rustup >/dev/null || { echo "rustup is required on battleship-16core"; exit 1; }
+          command -v rustup >/dev/null || { echo "rustup is required on battleship-rt"; exit 1; }
           rustup target add x86_64-unknown-linux-musl
 
       - name: rattle/bootstrap.sh
