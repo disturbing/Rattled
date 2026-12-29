@@ -125,4 +125,4 @@ python3 -I rattle/tools/contract-guard/guard.py tree   # reads every tracked fil
 ```
 
 `tree` fails if it can't read a tracked file that isn't in [`malformed.txt`](malformed.txt), which lists
-test inputs that are malformed on purpose. CI runs neither command.
+test inputs that are malformed on purpose. CI runs the tests, but not `tree`.

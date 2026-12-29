@@ -475,6 +475,8 @@ jobs:
           # Who may write the shared Bazel cache and publish the compiler. The step above has made sure of PyYAML.
           python3 .github/scripts/workflow_rules.py || fail=1
           python3 .github/scripts/test_ci_scripts.py || fail=1
+          python3 -I -B rattle/tools/contract-guard/test_guard.py || fail=1
+          python3 -B rattle/bootstrap/release/test_install.py || fail=1
           # A new test without proofs goes into a folder of its own (rattle/tests/unproved/README.md).
           python3 -I .github/scripts/test_new_tests.py || fail=1
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
