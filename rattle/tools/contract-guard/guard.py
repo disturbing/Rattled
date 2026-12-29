@@ -1001,6 +1001,8 @@ _SWITCH_NAMES = {
 }
 _SWITCH_SUFFIXES = (".bzl", ".scl", ".bazelrc", ".BUILD.bazel", ".MODULE.bazel", ".patch")
 _SWITCH_FOLDERS = (GUARD_FOLDER, ".github/", ".claude/", "rattle/bazel/", "rattle/build/")
+# share.bzl runs this script to write the wasm_theory crate's AnTT specs.
+_SPEC_SCRIPTS = {"rattle/compiler/backend/wasm/theory/share.sh"}
 _NOT_RATTLE = ("antt", "x86-model")
 # The checker's own test inputs. Only a new axiom counts in them, unless a BUILD file takes them.
 _ANTT_TEST_INPUTS = re.compile(r"antt/(fixtures|bench|docs|crates/[^/]+/tests)/")
@@ -1012,6 +1014,8 @@ def kind_of_path(path):
     parts = path.split("/")
     name, folders = parts[-1], parts[:-1]
     is_test_project = name == "antt-project.json" and _ANTT_TEST_INPUTS.match(path)
+    if path in _SPEC_SCRIPTS:
+        return "switch"
     if path.startswith(_SWITCH_FOLDERS) or name.endswith(_SWITCH_SUFFIXES) or name in _SWITCH_NAMES and not is_test_project:
         return "switch"
     if parts[-2:] == ["tools", "bazel"]:

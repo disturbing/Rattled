@@ -495,6 +495,12 @@ rattle_test(name = "other", unproved = {"x": x[1:], "y": lambda a, b = []: a.b o
     def test_bzl(self):
         self.whole_file("rattle/bazel/rules.bzl", "a proof or build switch")
 
+    def test_script_that_writes_specs(self):
+        path = "rattle/compiler/backend/wasm/theory/share.sh"
+        repo = Fixture(self, {path: "#!/bin/bash\n"})
+        repo.append(path, "# changed\n")
+        self.assertNeeds(repo.check(), "%s: a proof or build switch: changed" % path)
+
     def test_bazelrc(self):
         self.whole_file("rattle/.bazelrc", "a proof or build switch")
 
