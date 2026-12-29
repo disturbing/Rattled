@@ -101,6 +101,8 @@ gh pr list -R disturbing/Rattled --limit 100
 
 [SETTINGS](SETTINGS) says how a program reads these goals: their order, how a contract is proved, and the marks behind a module in lib.rt. A part marked `// a person` is not for a program that works by itself. Its test passes already and can't tell whether the work is done, or it needs a special machine or a person's review.
 
+[`.battleship/loop.json`](../../.battleship/loop.json) tells such a program where the goals are, how to set up a new worktree and how long each step may take. [`setup.py`](../../.battleship/setup.py) fetches the published compiler and needs no login. The first `prove` line on a machine takes about 13 minutes on 8 processors, and 23 GB. Later worktrees take the results from `~/.cache/rattled`, which needs under a minute as long as the compiler is the same.
+
 Follow [the goal skill](../../skills/goals/SKILL.md) for leases, numbered reclaims, releases and closing parts. Only a successful claim push assigns work. For a new goal, open a separate draft and acknowledge its [contract guard](../tools/contract-guard/README.md) report. Changes to `unproved` require trusted-base review. Wait for approval and landing before claiming a new part.
 
 With a [built compiler](../README.md#building-from-source) on Linux, run these from `rattle/` on the branch under review. The query includes the weak-contract tests, which Bazel marks `manual`. A plain `bazel test //goals/...` skips them.

@@ -1,0 +1,1 @@
+{"goals":"crates","goal_crates":"rattle/goals","setup":[["python3","-I","-B",".battleship/setup.py"]],"agent_minutes":90,"check_minutes":60,"setup_minutes":60,"poll_seconds":300}
