@@ -1,0 +1,29 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Outstanding acceptance checks for this package. See ROADMAP.md for the project view.
+//! The declarations are independent of the runtime and supply no proof assumptions.
+
+pub trait Outstanding {
+    // Superseded by own_checks. Keep paused pending reconciliation by the small-list owner.
+    #[goal(
+        id = "small.G-002",
+        title = "The contract guard reports a change of the script that writes specs",
+        gate = "paused",
+        size = "small",
+        scope = "rattle/tools/contract-guard/**",
+        test = "python3 -I -B rattle/tools/contract-guard/test_guard.py TableTest.test_script_that_writes_specs && python3 -I -B rattle/tools/contract-guard/test_guard.py",
+    )]
+    fn small_g_002();
+
+    // Superseded by own_checks. Keep paused pending reconciliation by the small-list owner.
+    #[goal(
+        id = "small.G-005",
+        title = "CI runs the tests of the contract guard and of the installer",
+        gate = "paused",
+        size = "small",
+        scope = ".github/workflows/ci.yml, rattle/tools/contract-guard/README.md",
+        test = "grep -Eq '^ *python3 .*contract-guard/test_guard[.]py' .github/workflows/ci.yml && grep -Eq '^ *python3 .*release/test_install[.]py' .github/workflows/ci.yml && python3 .github/scripts/workflow_rules.py && python3 .github/scripts/test_ci_scripts.py && python3 -I -B rattle/tools/contract-guard/test_guard.py && python3 -B rattle/bootstrap/release/test_install.py",
+    )]
+    fn small_g_005();
+}

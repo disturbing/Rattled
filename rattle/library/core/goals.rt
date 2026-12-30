@@ -1,0 +1,17 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Outstanding acceptance checks for this package. See ROADMAP.md for the project view.
+//! The declarations are independent of the runtime and supply no proof assumptions.
+
+pub trait Outstanding {
+    #[goal(
+        id = "small.G-011",
+        title = "Contracts for `is_sorted_by` and `is_sorted_by_key` of a slice",
+        gate = "paused",
+        size = "small",
+        scope = "rattle/library/core/src/slice/sortedness.rt, rattle/library/core/specs/**, rattle/library/core/proofs/**, rattle/library/core/tests/sequences/sorted_by/**, rattle/library/core/README.md",
+        test = "cd rattle && bazel test //library/core/tests/sequences/sorted_by:sorted_by_test //library/core:core_test",
+    )]
+    fn small_g_011();
+}

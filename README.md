@@ -67,7 +67,7 @@ The [threat model](rattle/docs/THREAT_MODEL.md) explains what can still go wrong
 
 The compiler reads `#[goal(...)]` on package functions and tests. With a [local build](rattle/README.md#building-from-source) that supports goals, run `rattle/build/rattle goals` at the repository root. Refresh both files with `python3 -I rattle/tools/roadmap/update.py --compare-legacy`. Add `--check` to detect stale files without writing.
 
-During the pilot the [approved crates](rattle/goals/) still govern assignments and acceptance. [Rattled Roadmaps](https://roadmap.rattled.dev/disturbing/rattle?view=progress) reads those crates and provides a [grouped checklist](https://roadmap.rattled.dev/disturbing/rattle?group=1), [timeline](https://roadmap.rattled.dev/disturbing/rattle?view=timeline) and [snapshot](https://roadmap.rattled.dev/disturbing/rattle.json). Check [live claims](rattle/goals/README.md#check-and-claim-work) and open pull requests before starting.
+The [approved crates](rattle/goals/) still govern assignments and acceptance. The generated view also covers the four paused small-list records. [Rattled Roadmaps](https://roadmap.rattled.dev/disturbing/rattle?view=progress) provides a [grouped checklist](https://roadmap.rattled.dev/disturbing/rattle?group=1), [timeline](https://roadmap.rattled.dev/disturbing/rattle?view=timeline) and [snapshot](https://roadmap.rattled.dev/disturbing/rattle.json). Check [live claims](rattle/goals/README.md#check-and-claim-work) and open pull requests before starting.
 
 See [how this fork compares with Rattle Foundation](rattle/goals/README.md#how-the-forks-differ) and the [remaining language and library limits](rattle/docs/GUIDE.md#what-is-missing).
 

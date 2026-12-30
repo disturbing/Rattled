@@ -60,7 +60,7 @@ fn collect(text: &str, path: &str, package: &str, entries: &mut Vec<Entry>) -> R
                     return Err(format!("{path}:{number}: goal requires a function or method"));
                 };
                 let mut goal = Goal::read(mark).map_err(|why| format!("{path}:{number}: invalid goal, {why}"))?;
-                if goal.scope.is_empty() {
+                if goal.scope.is_empty() && goal.gate.as_str() != "excluded" {
                     goal.scope.push(String::from(path));
                 }
                 entries.push(Entry {
@@ -111,7 +111,16 @@ fn discover(root: &str) -> Result<Vec<Entry>, String> {
                     package.clone()
                 };
                 folders.push((relative, owner));
-            } else if info.is_file() && name.ends_with(".rt") && let Some(owner) = &package {
+            } else if info.is_file() && name.ends_with(".rt") {
+                // A standalone declaration file can sit beside a package's build files even
+                // when its pinned compiler predates the attribute or it has no runtime crate.
+                let owner = if let Some(owner) = &package {
+                    owner.as_str()
+                } else if name.as_str() == "goals.rt" || name.ends_with(".goals.rt") {
+                    if folder.is_empty() { "." } else { folder.as_str() }
+                } else {
+                    continue;
+                };
                 let text = fs::read_to_string(&path).map_err(|e| format!("{relative}: {e}"))?;
                 collect(&text, &relative, owner, &mut entries)?;
             }

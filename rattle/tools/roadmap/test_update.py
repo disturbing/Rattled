@@ -76,6 +76,33 @@ fn report() {}
         with self.assertRaisesRegex(ValueError, "contract comparison"):
             update(self.root, compiler, check=True, compare_legacy=True)
 
+    def test_repository_goals_and_excluded_contract(self):
+        (self.root / "rattle/goals").rename(self.root / "goals")
+        src = self.root / "goals/parse/src"
+        (src / "lib.rt").write_text("pub const PRIORITY: u32 = 9; // not read\npub mod span;\n")
+        (src / "span.rt").write_text('pub fn span()\n    ensures { True }\n{\n    todo!("span")\n}\n')
+        self.mark.write_text('''#[goal(id="parse.span", title="Span", gate="excluded", priority=9,
+       contract="goals/parse/src/span.rt#span")]
+fn report() {}
+''')
+        update(self.root, compiler, check=False, compare_legacy=True)
+        self.mark.write_text(self.mark.read_text().replace("#span", "#other"))
+        with self.assertRaisesRegex(ValueError, "evidence"):
+            update(self.root, compiler, check=False, compare_legacy=True)
+
+    def test_small_list_is_compared_when_supplied(self):
+        small = self.root / "small.goals.rt"
+        small.write_text('''#[goal(id="small.G-012", title="Coverage", test="tests/check", scope="tests/**",
+       gate="paused", size="small")]
+fn coverage() {}
+''')
+        source = self.root / "GOALS.md"
+        source.write_text("## G-012: Coverage\n- status: paused\n- check: `tests/check`\n- scope: tests/**\n")
+        update(self.root, compiler, check=False, compare_legacy=True, small_list=source)
+        source.write_text(source.read_text().replace("paused", "done"))
+        with self.assertRaisesRegex(ValueError, "IDs differ"):
+            update(self.root, compiler, check=False, compare_legacy=True, small_list=source)
+
 
 if __name__ == "__main__":
     unittest.main()

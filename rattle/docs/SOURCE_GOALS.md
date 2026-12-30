@@ -30,12 +30,16 @@ For a proof, replace `test = "decimal_boundary"` with a pointer such as `contrac
 | `title` | Required. Describe the outcome in one line. |
 | `test` or `contract` | Exactly one. Name the acceptance test or identify the contract to prove. |
 | `priority` | Optional integer from 0 to 99. Lower values appear first. Unspecified priorities sort last. |
-| `gate` | `open` by default. `person` reserves the work for a human decision. `paused` suspends it. |
+| `gate` | `open` by default. `person` reserves the work for a human decision. `paused` suspends it. `excluded` preserves a legacy `// not read` exclusion and never supplies a scheduling candidate. |
 | `needs` | Optional comma-separated IDs of outstanding prerequisites, such as `"decimal.read, input.bytes"`. Use full IDs even in the same package. |
-| `scope` | Optional comma-separated repository-relative paths or patterns. Defaults to the declaring file. Preserve the full reviewed scope for overlap checks. |
+| `scope` | Optional comma-separated repository-relative paths or patterns. Defaults to the declaring file. An excluded part without a reviewed scope keeps an empty list. Preserve the full reviewed scope for overlap checks. |
 | `size` | Optional `small`, `medium` or `large`. |
 
 String fields take nonempty single-line literals. Unknown or repeated fields, duplicate list entries, parent paths and absolute paths are errors. Several parts can annotate one item. Keep a single declaration for each part, even if its scope crosses packages.
+
+### Standalone package declarations
+
+The [Windows package](../compiler/backend/windows/goals.rt) and [compiler command](../compiler/cli/rattle/goals.rt) use method declarations on a trait in `goals.rt`. These methods have no bodies. The goal index reads the files independently of the program's module graph, so a package can still build with an older pinned compiler. A package can split declarations by area using names such as `parser.goals.rt`. Keep the real test or proof target at its reviewed location. Never call a declaration or include a placeholder implementation.
 
 ## Generate and check
 
@@ -51,11 +55,13 @@ python3 -I rattle/tools/roadmap/update.py --compare-legacy --check
 
 `rattle goals [ROOT] [--package PATH] [--markdown | --json | --check]` defaults to the current directory and Markdown. Use the same repository root for all consumers. Paths and links are relative to that root. The package is the directory immediately above the nearest `src`, or `.` for a top-level `src`. The package filter matches the exact relative path.
 
-- The scanner visits `src/**/*.rt` throughout the tree, including platform-specific sources and tests. It skips symlinks, hidden entries, `bazel-*`, `node_modules` and the output directories `build`, `rattle/build`, `target` and `antt/target` under the scan root. Untracked source files are visible. Generate release snapshots from a clean checkout.
+- The scanner visits `src/**/*.rt` throughout the tree, including platform-specific sources and tests. It also reads `goals.rt` and `*.goals.rt` beside a package’s build files. Outside `src` the owning package is the containing directory. It skips symlinks, hidden entries, `bazel-*`, `node_modules` and the output directories `build`, `rattle/build`, `target` and `antt/target` under the scan root. Untracked source files are visible. Generate release snapshots from a clean checkout.
 - Declare goals directly on module-level functions or methods. The scanner reads item syntax, including inline modules, impls and traits. It does not expand macros, follow build manifests, evaluate `cfg` or search function bodies. Put a portable declaration in one place even if implementations vary by target.
 - `--check` validates the declarations and the full dependency graph, including other packages. Duplicate IDs, unknown prerequisites and cycles fail before output. Build and test the package separately.
 - JSON version 1 has a `parts` array in priority then ID order. Each record includes the fields above, `kind` and `evidence` for the chosen acceptance reference, `package`, `file`, `item`, the one-based attribute `line` and a `claim` branch **base**. Missing priority is `null` and absent size is an empty string. Display order does not change scheduling.
-- [The refresh script](../tools/roadmap/update.py) calls the compiler for both views. Its `--check` also compares the checked-in files byte for byte. `--compare-legacy` compares open Rattled test parts against the approved `unproved` lists, `todo!` bodies, priorities, gates, pending prerequisites, scope, size, test text and claim names. It stops for a contract that needs human comparison. Small-list reconciliation is separate.
+- [The refresh script](../tools/roadmap/update.py) calls the compiler for both views. Its `--check` also compares the checked-in files byte for byte. `--compare-legacy` compares open Rattled test parts against the approved `unproved` lists, `todo!` bodies, priorities, gates, pending prerequisites, scope, size, test text and claim names. For a contract it checks the reference to the original module and its functions. Review the actual statements separately. The approved proof modules and proof commands stay in place.
+
+Use the same tool for an external checkout. Run `python3 -I rattle/tools/roadmap/update.py --root /path/to/project --compare-legacy --check`. Supply `--compiler PATH` to choose the binary. The tool finds `goals/SETTINGS` or `rattle/goals/SETTINGS`. For a small-list comparison, also pass `--small-list PATH` with a copy of `git show origin/goals:GOALS.md`. Keep superseded records paused until the list owner resolves them.
 
 ## Ownership and completion
 
@@ -67,7 +73,7 @@ To close a part, supply its original test result or proof for review. In that sa
 
 ## Rollout and rollback
 
-1. **Ship the reader first.** Review the resolver and CLI as trusted-base changes. Run the language tests, affected package tests, contract checks and normal bootstrap and proof gates. Upgrade pinned compilers before using the syntax in a package built by an older seed. This pilot places the two declarations in test packages outside the compiler bootstrap.
+1. **Ship the reader first.** Review the resolver and CLI as trusted-base changes. Run the language tests, affected package tests, contract checks and normal bootstrap and proof gates. Upgrade pinned compilers before using the syntax in a package built by an older seed. The standalone declaration files stay outside the compiler bootstrap.
 2. **Compare in parallel.** At `761405035`, [wasm32.verdict](../goals/wasm32/src/verdict.rt) still needs the whole-program proof and its named acceptance test. The driver test checks the current refusal only. [windows.older](../goals/windows/src/older.rt) still needs a real Windows guest with Nehalem emulation. The linker regression alone cannot close it. Both keep `person`. Run the comparison on every proposed change during this stage.
 3. **Reconcile the small list with its owner.** At `goals@fa9799c98`, leave the ten completed entries in history. G-002 and G-005 point to work already landed under `own_checks`. Ask the list owner to reconcile them without reopening work. Keep G-010 paused for threat-model review and G-011 paused for the library contract decision. Carry forward each retained ID, gate, scope and check unchanged.
 4. **Switch readers by repository.** Have the scheduler and [hosted roadmap](https://github.com/disturbing/rattled.dev) consume a versioned index from the same revision. Adapt their existing formats explicitly. Compare IDs, prerequisites, evidence, order, scope conflicts and eligibility against the old readers with the same live branch data. Keep [SETTINGS](../goals/SETTINGS), proof commands, guarded paths, branch leases and review rules outside the generated data.

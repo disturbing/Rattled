@@ -110,8 +110,8 @@ impl Goal {
                 }
                 "title" if title.is_none() => title = Some(text),
                 "gate" if gate.is_none() => {
-                    if !matches!(text.as_str(), "open" | "paused" | "person") {
-                        return Err("gate must be open, paused or person");
+                    if !matches!(text.as_str(), "open" | "paused" | "person" | "excluded") {
+                        return Err("gate must be open, paused, person or excluded");
                     }
                     gate = Some(text);
                 }

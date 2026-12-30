@@ -15,8 +15,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def legacy(folder):
-    """Compare the existing Rattled goal crates as data. Never evaluate a BUILD or a test."""
+def legacy(folder, root):
+    """Read approved goal crates as data. Never evaluate a BUILD or a test."""
     if not (folder / "SETTINGS").is_file():
         raise ValueError(f"no legacy settings at {folder}")
     for crate in sorted(folder.iterdir()):
@@ -34,9 +34,10 @@ def legacy(folder):
             raise ValueError(f"invalid parts in {build}")
         src = crate / "src"
         lib = (src / "lib.rt").read_text(encoding="utf-8")
-        priority = re.search(r"^pub const PRIORITY: u32 = (\d+);[ \t]*$", lib, re.M)
-        if not priority:
+        priority = re.search(r"^pub const PRIORITY: u32 = (\d+);( // not read)?[ \t]*$", lib, re.M)
+        if not priority and re.search(r"^pub const PRIORITY", lib, re.M):
             raise ValueError(f"review priority and goal gate in {src}/lib.rt")
+        excluded = bool(priority and priority[2])
         mods = dict(re.findall(r"^pub mod (\w+);[ \t]*(?://[ \t]*(.*))?$", lib, re.M))
         files = {name: (src / f"{name}.rt").read_text(encoding="utf-8") for name in mods}
         if set(names) != {name for name, text in files.items() if re.search(r"^\s*todo!\(", text, re.M)}:
@@ -56,25 +57,48 @@ def legacy(folder):
                 raise ValueError(f"review gate for {key}")
             scope = re.findall(r"^//! Scope: (.+)$", text, re.M)
             size = re.findall(r"^//! Size: (.+)$", text, re.M)
-            if len(scope) != 1 or len(size) > 1:
+            if len(scope) > 1 or (not scope and not excluded) or len(size) > 1:
                 raise ValueError(f"review scope and size for {key}")
-            fields = dict(priority=int(priority[1]), gate={"a person": "person"}.get(mark, mark or "open"),
-                          scope=[item.strip() for item in scope[0].split(",")], needs=needs,
+            gate = "excluded" if excluded else {"a person": "person"}.get(mark, mark or "open")
+            fields = dict(priority=int(priority[1]) if priority else None, gate=gate,
+                          scope=[item.strip() for value in scope for item in value.split(",")], needs=needs,
                           size=size[0] if size else "", claim=f"claim.{key}")
             if "pub fn tested()" in text:
                 tests = re.findall(r'^\s*todo!\(("(?:[^"\\]|\\.)*")\)', text, re.M)
                 if len(tests) != 1:
                     raise ValueError(f"review test for {key}")
-                fields.update(kind="test", evidence=json.loads(tests[0]).strip(chr(96)))
+                fields.update(kind="test", evidence=json.loads(tests[0]))
             else:
-                # A matching ID alone cannot establish equivalence of proof statements.
-                raise ValueError(f"{key} needs a reviewed contract comparison before cutover")
+                # Keep the original proof module. Check the reference to every obligation,
+                # never infer proof equivalence from names or accept an unmarked stub.
+                functions = re.findall(r"^pub fn (\w+)\b", text, re.M)
+                if not functions or "ensures" not in text:
+                    raise ValueError(f"{key} needs a reviewed contract comparison before cutover")
+                path = (src / f"{name}.rt").relative_to(root).as_posix()
+                fields.update(kind="contract", evidence=f"{path}#{','.join(functions)}")
             yield key, fields
 
 
-def compare(folder, parts):
-    expected = dict(legacy(folder))
-    found = {part["id"]: part for part in parts if not part["id"].startswith("small.")}
+def small_parts(path):
+    for section in re.split(r"^## ", path.read_text(encoding="utf-8"), flags=re.M)[1:]:
+        match = re.match(r"(G-\d+): (.+)", section)
+        status = re.search(r"^- status: (.+)$", section, re.M)
+        check = re.search(r"^- check: `(.+)`$", section, re.M)
+        scope = re.search(r"^- scope: (.+)$", section, re.M)
+        if match and status and status[1] == "done":
+            continue
+        if not (match and check and scope and status and status[1] in ("paused", "open")):
+            raise ValueError(f"review small goal {section.splitlines()[0]}")
+        key = "small." + match[1]
+        yield key, dict(title=match[2], gate=status[1], kind="test", evidence=check[1],
+                        scope=scope[1].split(", "), claim="claim." + key, size="small")
+
+
+def compare(root, folder, parts, small_list=None):
+    expected = dict(legacy(folder, root))
+    if small_list:
+        expected.update(small_parts(small_list))
+    found = {part["id"]: part for part in parts if small_list or not part["id"].startswith("small.")}
     if expected.keys() != found.keys():
         raise ValueError(f"IDs differ, missing {sorted(expected.keys() - found.keys())}, "
                          f"extra {sorted(found.keys() - expected.keys())}")
@@ -84,7 +108,7 @@ def compare(folder, parts):
                 raise ValueError(f"{key} differs in {field}")
 
 
-def update(root, compiler, check, compare_legacy):
+def update(root, compiler, check, compare_legacy, small_list=None):
     def generate(option):
         return subprocess.run([compiler, "goals", option, root], stdout=subprocess.PIPE, check=True).stdout
 
@@ -92,8 +116,11 @@ def update(root, compiler, check, compare_legacy):
     index = json.loads(data)
     if index.get("version") != 1 or not isinstance(index.get("parts"), list):
         raise ValueError("unsupported goals index")
-    if compare_legacy:
-        compare(root / "rattle/goals", index["parts"])
+    if compare_legacy or small_list:
+        folders = [root / path for path in ("rattle/goals", "goals") if (root / path / "SETTINGS").is_file()]
+        if len(folders) != 1:
+            raise ValueError("expected one legacy goals folder with SETTINGS")
+        compare(root, folders[0], index["parts"], small_list)
     markdown = generate("--markdown")
     if data != generate("--json"):
         raise ValueError("the goal sources changed during generation")
@@ -115,11 +142,13 @@ def update(root, compiler, check, compare_legacy):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compiler", type=Path, default=ROOT / "rattle/build/rattle")
+    parser.add_argument("--root", type=Path, default=ROOT, help="project to read and update")
+    parser.add_argument("--small-list", type=Path, help="also compare with GOALS.md from the goals branch")
     parser.add_argument("--check", action="store_true", help="fail on stale output, write nothing")
-    parser.add_argument("--compare-legacy", action="store_true", help="require parity with Rattled's open test parts")
+    parser.add_argument("--compare-legacy", action="store_true", help="require parity with approved open parts")
     args = parser.parse_args()
     try:
-        update(ROOT, args.compiler.resolve(), args.check, args.compare_legacy)
+        update(args.root.resolve(), args.compiler.resolve(), args.check, args.compare_legacy, args.small_list)
     except (OSError, SyntaxError, ValueError, subprocess.CalledProcessError) as error:
         sys.exit(f"roadmap: {error}")
 

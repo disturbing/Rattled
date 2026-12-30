@@ -74,6 +74,22 @@ class Goals(unittest.TestCase):
         self.assertEqual((part["file"], part["package"]), ("src/lib.rt", "."))
         self.assertEqual(self.parts()[0]["file"], "lib/src/lib.rt")
 
+    def test_standalone_declarations_are_owned_by_the_package(self):
+        pkg = self.root / "ui"
+        pkg.mkdir()
+        source = "pub trait Outstanding {\n" + mark(extra=', gate="excluded"') + "\nfn hold();\n}\n"
+        (pkg / "goals.rt").write_text(source)
+        (pkg / "menu.goals.rt").write_text(source.replace("library.copy", "menu.close"))
+        (pkg / "unused.rt").write_text("#[goal]")
+        (self.root / "goals.rt").write_text(source.replace("library.copy", "root.index"))
+        parts = self.parts("--package", "ui")
+        self.assertEqual([part["id"] for part in parts], ["library.copy", "menu.close"])
+        self.assertTrue(all(p["gate"] == "excluded" and p["scope"] == [] for p in parts))
+        self.assertEqual(self.parts("--package", ".")[0]["id"], "root.index")
+        self.file.write_text(source)
+        self.compile("interface")
+        self.assertIn("duplicate goal", self.invoke("goals", "--check", fails=True))
+
     def test_invalid_marks_fail_both_readers(self):
         for form in [
             "#[goal]", '#[goal = "work"]', '#[goal(id="a.b", title="t")]',
