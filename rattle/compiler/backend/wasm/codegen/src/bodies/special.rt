@@ -1,0 +1,708 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The assignments that no command of `mini` computes: floats and casts, atomics, and calls of the host. A float's
+//! operation has code of two kinds, with the promoted homes in their locals and with every home in the frame. `floating`
+//! finds out once what both need, so that where `layout` gives up, neither is tried.
+
+ghost { from Prim.Native.Nat use ℕ };
+ghost { from Rattle.layout.specs.Handles use Meaning };
+ghost { from Rattle.mir.specs.Meaning use int_ty_of, intrinsic_of, operand_of, rvalue_of, ty_of };
+ghost { from Rattle.wasm32.specs.Casting use IsForm };
+ghost { from Rattle.wasm32.specs.Commands use Reads, Writes };
+ghost { from Rattle.wasm32.specs.Emitted use Names, float_ty_of };
+ghost { from Rattle.wasm32.specs.Held use binary_of, command_of };
+ghost { from Rattle.wasm32.specs.Meant use home_of, passed_of };
+ghost { from Rattle.wasm32.specs.Pushed use SameCode };
+ghost { from Rattle.wasm32.specs.Ready use Codes, Makes, Written };
+ghost { from Rattle.wasm32.specs.Special use HostFits, IsCast, IsFloating, IsHosted, IsRead, assigned, floats_around, floats_in, form_of, hosts };
+ghost { use Rattle.wasm_theory.specs.Backend.Bodies as B };
+ghost { use Rattle.wasm_theory.specs.Backend.Words as W };
+ghost { use Rattle.wasm_theory.specs.Mini.Frames as F };
+ghost { use Rattle.wasm_theory.specs.Mini.Objects as O };
+ghost { use Rattle.wasm_theory.specs.Mini.Simple as Simple };
+ghost { use Rattle.wasm_theory.specs.Mini.Statements.Calls as C };
+ghost { from RattleDenotation.Context use Context, concrete };
+ghost { from RattleLanguage.Options use bind, is_some, traverse };
+ghost { from RattleLanguage.Syntax use assign, intrinsic };
+ghost { from RattleLanguage.Types use Concrete as AnyType, scalar };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from Wasm.Syntax use ◌then◌ };
+ghost { from std.Bool use false, true };
+ghost { from std.List use map };
+ghost { from std.Option use none, some };
+
+use crate::bodies::{
+    CALLS_SYSTEM, Form, Homes, MAPS, REMAPS, UNMAPS, call_modulus, cast_code, flush_for_around, float_arithmetic,
+    float_operation, float_steps, from_float, keep, passed_code, to_float,
+};
+use crate::calls::call_number;
+use crate::mini::calls::Passed;
+use crate::mini::frames::Home;
+use crate::mini::objects::{load_integer, store_integer, width_for};
+use crate::mini::operands::is_among;
+use crate::mini::program::Inside;
+use crate::mini::words::{Binary, Command, Width, binary, both, of_word};
+use crate::syntax::{BinaryOp, Code, FloatTy, Instr, Sign, Ty};
+use crate::words::{
+    Access, fill_code, home_access, indexed_below, low_part, low_store, number_code, of_word as home_of_word, to_word,
+};
+use mir::{IntTy, Intrinsic, Mode, Operand, Rvalue, Ty as MirTy};
+
+/// An operand, and how it goes in a word.
+#[derive(Clone, Copy)]
+pub struct Read {
+    a: Operand,
+    it: Passed,
+}
+
+/// A float's operation or a cast, with its types and operands known.
+#[derive(Clone, Copy)]
+enum Floating {
+    Binary(mir::BinaryOp, FloatTy, Read, Read),
+    Unary(mir::UnaryOp, FloatTy, Read),
+    Cast(Form, Form, Read),
+    /// The bits of a constant that MIR gives though they could be a NaN's.
+    Constant(u64),
+}
+
+/// What the host does for a program.
+#[derive(Drop)]
+enum Hosted<'o> {
+    /// Its number, and the operands.
+    Call(u64, &'o [Operand]),
+    /// The system call's number, and the operands that count.
+    System(u64, &'o [Operand]),
+    /// There is one thread: a wait may end at once, a wake finds no one, and none can start.
+    Zero,
+}
+
+/// `None` inside for an intrinsic that isn't the host's.
+fn hosted<'o>(name: &Intrinsic<'_>, operands: &'o [Operand], all_calls: bool) -> Option<Option<Hosted<'o>>>
+    ensures {
+        all_calls ≡ false → IfSome result λ found. (context : Context) (plan : F.Plan)
+          → IsHosted context plan (intrinsic_of name.now) (map operand_of operands.now) found
+    }
+{
+    match name {
+        Intrinsic::MapPages if operands.len() == 1 => Some(Some(Hosted::Call(MAPS, operands))),
+        Intrinsic::UnmapPages if operands.len() == 2 => Some(Some(Hosted::Call(UNMAPS, operands))),
+        Intrinsic::RemapPages if operands.len() == 3 => Some(Some(Hosted::Call(REMAPS, operands))),
+        Intrinsic::SystemCall(call) => {
+            Some(Some(Hosted::System(call_number(call.name(), all_calls)?, operands.get(..6).unwrap_or(operands))))
+        }
+        Intrinsic::Wait | Intrinsic::Wake | Intrinsic::Spawn => Some(Some(Hosted::Zero)),
+        _ => Some(None),
+    }
+}
+
+impl<'c, 'a> Inside<'c, 'a> {
+    /// A type that is a scalar.
+    fn scalar_of(&self, ty: MirTy) -> Option<MirTy>
+        ensures value {
+            Reads self.now λ m context plan places. IfSome result λ own. concrete context (ty_of ty) ≡ some (scalar (ty_of own))
+        }
+    {
+        self.program.scalar(self.concrete(ty)?)
+    }
+
+    /// The bits of a `maybe_nan`'s constant, which MIR gives though they could be a NaN's. `simple` takes only locals
+    /// there.
+    fn nan_constant(&self, ty: MirTy, bits: u128) -> Option<u64>
+        ensures value {
+            Reads self.now λ m context plan places. IfSome result λ own.
+              (own ≡ bits)
+              × ((frame : W.Frame) (limit t : ℕ)
+                  → bind (concrete context (ty_of ty)) (λ own. B.nan_constant frame limit context plan t own bits) ≡ some tt)
+        }
+    {
+        let most = match self.scalar_of(ty)? {
+            MirTy::MaybeNan(mir::Format::Binary32) => u32::MAX as u64,
+            MirTy::MaybeNan(mir::Format::Binary64) => u64::MAX,
+            _ => return None,
+        };
+        u64::try_from(bits).ok().filter(|it| *it <= most)
+    }
+
+    fn float_type(&self, ty: MirTy) -> Option<FloatTy>
+        ensures value {
+            Reads self.now λ m context plan places. IfSome result λ f.
+              bind (concrete context (ty_of ty)) B.float_type ≡ some (float_ty_of f)
+        }
+    {
+        match self.scalar_of(ty)? {
+            MirTy::Float(mir::Format::Binary32) | MirTy::MaybeNan(mir::Format::Binary32) => {
+                Some(FloatTy::F32)
+            }
+            MirTy::Float(mir::Format::Binary64) | MirTy::MaybeNan(mir::Format::Binary64) => {
+                Some(FloatTy::F64)
+            }
+            _ => None,
+        }
+    }
+
+    fn number_form(&self, ty: MirTy) -> Option<Form>
+        ensures value {
+            Reads self.now λ m context plan places. IfSome result λ form.
+              (own : AnyType) × (concrete context (ty_of ty) ≡ some own) × IsForm form own
+        }
+    {
+        if let MirTy::Int(own) = self.scalar_of(ty)? {
+            return Some(Form::AsAWord(own));
+        }
+        Some(Form::AsAFloat(self.float_type(ty)?))
+    }
+
+    fn read_as_word(&self, a: &Operand) -> Option<Read>
+        ensures value {
+            Reads self.now λ m context plan places. IfSome result λ read.
+              (operand_of read.a ≡ operand_of a.now) × IsRead context plan read
+        }
+    {
+        Some(Read { a: *a, it: self.as_word(a)? })
+    }
+
+    fn casting(&self, old: MirTy, new: MirTy, a: &Operand) -> Option<Floating>
+        ensures value {
+            Reads self.now λ m context plan places. IfSome result λ it. IsCast context plan (ty_of old) (ty_of new) (operand_of a.now) it
+        }
+    {
+        Some(Floating::Cast(self.number_form(old)?, self.number_form(new)?, self.read_as_word(a)?))
+    }
+
+    fn floating(&self, rvalue: &Rvalue<'_>) -> Option<Floating>
+        ensures value {
+            Reads self.now λ m context plan places. IfSome result (IsFloating context plan (rvalue_of rvalue.now))
+        }
+    {
+        match rvalue {
+            Rvalue::Binary(op, ty, a, b) => {
+                Some(Floating::Binary(*op, self.float_type(*ty)?, self.read_as_word(a)?, self.read_as_word(b)?))
+            }
+            Rvalue::Unary(op, ty, a) => Some(Floating::Unary(*op, self.float_type(*ty)?, self.read_as_word(a)?)),
+            Rvalue::Cast(old, new, a)
+            | Rvalue::TruncatingCast(old, new, a)
+            | Rvalue::SaturatingCast(old, new, a)
+            | Rvalue::RoundingCast(_, old, new, a) => self.casting(*old, *new, a),
+            Rvalue::ChooseBits(_, Operand::Constant(ty, bits)) => {
+                Some(Floating::Constant(self.nan_constant(*ty, *bits as u128)?))
+            }
+            Rvalue::ChooseBits(_, Operand::WideConstant(ty, bits)) => {
+                Some(Floating::Constant(self.nan_constant(*ty, *bits)?))
+            }
+            _ => None,
+        }
+    }
+
+    fn is_float(&self, ty: MirTy) -> bool
+        ensures value {
+            Reads self.now λ m context plan places. result ≡ true
+              → is_some (bind (concrete context (ty_of ty)) B.float_type) ≡ true
+        }
+    {
+        matches!(self.scalar_of(ty), Some(MirTy::Float(_) | MirTy::MaybeNan(_)))
+    }
+
+    /// Whether `simple` has no command for an assignment of this, whatever `layout` knows. If it isn't sure, this is
+    /// `false`.
+    pub fn is_beyond_commands(&self, rvalue: &Rvalue<'_>) -> bool
+        ensures value {
+            Reads self.now λ m context plan places. result ≡ true
+              → (to : ℕ) → Simple.simple context plan places (assign to (rvalue_of rvalue.now)) ≡ none
+        }
+    {
+        match rvalue {
+            Rvalue::Binary(_, ty, _, _) => self.is_float(*ty),
+            Rvalue::Unary(op, ty, _) => match self.scalar_of(*ty) {
+                Some(MirTy::MaybeNan(_)) => true,
+                Some(MirTy::Float(_)) => !matches!(op, mir::UnaryOp::Neg | mir::UnaryOp::Abs(Mode::Strict)),
+                _ => false,
+            },
+            Rvalue::Cast(old, new, _) | Rvalue::TruncatingCast(old, new, _) | Rvalue::SaturatingCast(old, new, _) => {
+                self.is_float(*old) || self.is_float(*new)
+            }
+            Rvalue::RoundingCast(..) | Rvalue::ChooseBits(_, Operand::Constant(..) | Operand::WideConstant(..)) => true,
+            Rvalue::Intrinsic(name, _) => matches!(
+                name,
+                Intrinsic::MapPages
+                    | Intrinsic::UnmapPages
+                    | Intrinsic::RemapPages
+                    | Intrinsic::SystemCall(_)
+                    | Intrinsic::Wait
+                    | Intrinsic::Wake
+                    | Intrinsic::Spawn
+                    | Intrinsic::AtomicLoad(..)
+                    | Intrinsic::AtomicStore(..)
+                    | Intrinsic::Swap(..)
+                    | Intrinsic::CompareExchange(..)
+                    | Intrinsic::Fetch(..)
+                    | Intrinsic::Fence
+            ),
+            _ => false,
+        }
+    }
+
+    // ---- With every home in the frame
+
+    /// A system call's word, extended with zeros from its own width.
+    fn call_word(&self, out: &mut Code, a: &Operand) -> Option<()>
+        ensures {
+            Reads self.now λ m context plan places. (names : Names) (frame : W.Frame) (t : ℕ)
+              → Written names result out.old out.new (B.call_word frame self.now.program.old.stack_bottom context plan t (operand_of a.now))
+        }
+    {
+        let passed = self.as_word(a)?;
+        let modulus = call_modulus(self.program.scalar(self.type_of(a)?)?)?;
+        passed_code(out, passed);
+        if modulus != 0 {
+            number_code(out, modulus);
+            out.push(Instr::Binary(Ty::I64, BinaryOp::Rem(Sign::Unsigned)));
+        }
+        Some(())
+    }
+
+    fn call_words(&self, out: &mut Code, operands: &[Operand]) -> Option<()>
+        ensures {
+            Reads self.now λ m context plan places. (names : Names) (frame : W.Frame) (t : ℕ)
+              → Written names result out.old out.new
+                  (bind (traverse (B.call_word frame self.now.program.old.stack_bottom context plan t) (map operand_of operands.now)) λ passed.
+                    some (B.all_codes passed))
+        }
+    {
+        for a in operands {
+            self.call_word(out, a)?;
+        }
+        Some(())
+    }
+
+    fn host_words(&self, out: &mut Code, operands: &[Operand]) -> Option<()>
+        ensures {
+            Reads self.now λ m context plan places. (names : Names) (frame : W.Frame)
+          →
+              Written names result out.old out.new
+                (bind (traverse (C.as_word context plan) (map operand_of operands.now)) λ passed.
+                  some (B.all_passed frame self.now.program.old.stack_bottom passed))
+        }
+    {
+        for a in operands {
+            passed_code(out, self.as_word(a)?);
+        }
+        Some(())
+    }
+
+    fn hosted_code(&self, out: &mut Code, h: Homes<'_>, home: Home, it: &Hosted<'_>) -> Option<()>
+        ensures {
+            HostFits it.now
+            → Codes self.now h λ m names context plan frame. (own : W.Frame)
+                → Written names result out.old out.new
+                    (bind (hosts own self.now.program.old.stack_bottom context plan h.temporary it.now) λ code.
+                      some (code then B.keep own self.now.program.old.stack_bottom h.temporary (home_of m home)))
+        }
+    {
+        match it {
+            Hosted::Call(host, operands) => {
+                self.host_words(out, operands)?;
+                out.push(Instr::Call(*host));
+            }
+            Hosted::System(number, operands) => {
+                number_code(out, *number);
+                self.call_words(out, operands)?;
+                for _ in operands.len()..6 {
+                    number_code(out, 0);
+                }
+                out.push(Instr::Call(CALLS_SYSTEM));
+            }
+            Hosted::Zero => number_code(out, 0),
+        }
+        keep(out, h.temporary, home);
+        Some(())
+    }
+
+    /// The code of `special`.
+    fn floating_around(&self, out: &mut Code, h: Homes<'_>, home: Home, it: Floating) -> Option<()>
+        ensures {
+            (m : Meaning) (names : Names) (frame : W.Frame) (limit : ℕ)
+            → SameCode names result out.old out.new
+                (bind (floats_around frame limit it) λ code. some (code then B.keep frame limit h.temporary (home_of m home)))
+        }
+    {
+        match it {
+            Floating::Binary(op, f, first, second) => {
+                passed_code(out, first.it);
+                to_float(out, f);
+                passed_code(out, second.it);
+                to_float(out, f);
+                float_operation(out, op, f)?;
+            }
+            Floating::Unary(op, f, a) => {
+                let start = out.len();
+                passed_code(out, a.it);
+                to_float(out, f);
+                float_steps(out, start, op, f)?;
+                from_float(out, f);
+            }
+            Floating::Cast(from, into, a) => {
+                passed_code(out, a.it);
+                if let Form::AsAFloat(f) = from {
+                    to_float(out, f);
+                }
+                cast_code(out, from, into)?;
+                if let Form::AsAFloat(f) = into {
+                    from_float(out, f);
+                }
+            }
+            Floating::Constant(bits) => number_code(out, bits),
+        }
+        keep(out, h.temporary, home);
+        Some(())
+    }
+
+    // ---- With the promoted homes in their locals
+
+    fn keep_mem(&self, out: &mut Code, h: Homes<'_>, home: Home) -> Option<()>
+        ensures {
+            Codes self.now h λ m names context plan frame. SameCode names result out.old out.new
+              (B.keep_mem frame self.now.program.old.stack_bottom context plan h.temporary (home_of m home))
+        }
+    {
+        match home_access(h.promoted, home.depth, Width::Bits64) {
+            Access::InMemory if indexed_below(h.temporary, h.promoted) => {
+                keep(out, h.temporary, home);
+                Some(())
+            }
+            _ => None,
+        }
+    }
+
+    /// Where the word on the stack goes, for the home.
+    pub fn keep_in(&self, out: &mut Code, h: Homes<'_>, home: Home) -> Option<()>
+        ensures {
+            Codes self.now h λ m names context plan frame. SameCode names result out.old out.new
+              (B.keep_in frame self.now.program.old.stack_bottom context plan h.temporary (home_of m home))
+        }
+    {
+        if home.size == 0 {
+            out.push(Instr::Drop);
+            return Some(());
+        }
+        if let Some(w) = width_for(home.size) {
+            match home_access(h.promoted, home.depth, w) {
+                Access::InLocal(index, float) => {
+                    low_part(out, w);
+                    home_of_word(out, float);
+                    out.push(Instr::LocalSet(index));
+                    return Some(());
+                }
+                Access::InLow(index) => {
+                    low_store(out, w, index);
+                    return Some(());
+                }
+                _ => {}
+            }
+        }
+        self.keep_mem(out, h, home)
+    }
+
+    fn passed_word(&self, out: &mut Code, h: Homes<'_>, it: Passed) -> Option<()>
+        ensures {
+            Codes self.now h λ m names context plan frame. SameCode names result out.old out.new
+              (B.passed_word frame self.now.program.old.stack_bottom (passed_of it))
+        }
+    {
+        match it {
+            Passed::WordAt(depth) => return self.frame(h).load_below(out, depth, Width::Bits64),
+            Passed::AddressAt(_) => {
+                if !h.promoted.is_empty() {
+                    return None;
+                }
+                passed_code(out, it);
+            }
+            Passed::ANumber(n) => number_code(out, n),
+        }
+        Some(())
+    }
+
+    /// An operand's word, as it is passed; or else the bytes of its home and no others, with zeros above. The first reads
+    /// 8 bytes, which a home of fewer in a local doesn't have.
+    fn operand_pushed(&self, out: &mut Code, h: Homes<'_>, read: Read) -> Option<()>
+        ensures {
+            Codes self.now h λ m names context plan frame. SameCode names result out.old out.new
+              (B.operand_pushed frame self.now.program.old.stack_bottom context plan h.temporary (operand_of read.a) (passed_of read.it))
+        }
+    {
+        let mut code = Vec::new();
+        if self.passed_word(&mut code, h, read.it).is_some() {
+            out.append(&mut code);
+            return Some(());
+        }
+        let Operand::Copy(local) = read.a else {
+            return None;
+        };
+        let home = self.plan.home(local)?;
+        self.frame(h).load_below(out, home.depth, width_for(home.size)?)
+    }
+
+    /// An operand as a float: from its `f64` local, or its word, reinterpreted.
+    fn float_pushed(&self, out: &mut Code, h: Homes<'_>, f: FloatTy, read: Read) -> Option<()>
+        ensures {
+            Codes self.now h λ m names context plan frame. SameCode names result out.old out.new
+              (B.float_pushed frame self.now.program.old.stack_bottom context plan h.temporary (float_ty_of f) (operand_of read.a) (passed_of read.it))
+        }
+    {
+        if let (Passed::WordAt(depth), FloatTy::F64) = (read.it, f) {
+            if let Access::InLocal(index, true) = home_access(h.promoted, depth, Width::Bits64) {
+                out.push(Instr::LocalGet(index));
+                return Some(());
+            }
+        }
+        self.operand_pushed(out, h, read)?;
+        to_float(out, f);
+        Some(())
+    }
+
+    fn form_pushed(&self, out: &mut Code, h: Homes<'_>, form: Form, read: Read) -> Option<()>
+        ensures {
+            Codes self.now h λ m names context plan frame. SameCode names result out.old out.new
+              (B.cast_pushed frame self.now.program.old.stack_bottom context plan h.temporary (form_of form) (operand_of read.a) (passed_of read.it))
+        }
+    {
+        match form {
+            Form::AsAWord(_) => self.operand_pushed(out, h, read),
+            Form::AsAFloat(f) => self.float_pushed(out, h, f, read),
+        }
+    }
+
+    /// Where an `f64` on the stack goes.
+    fn keep_float(&self, out: &mut Code, h: Homes<'_>, home: Home) -> Option<()>
+        ensures {
+            Codes self.now h λ m names context plan frame. SameCode names result out.old out.new
+              (B.keep_float frame self.now.program.old.stack_bottom context plan h.temporary (home_of m home))
+        }
+    {
+        if home.size == 8 {
+            if let Access::InLocal(index, true) =
+                home_access(h.promoted, home.depth, Width::Bits64)
+            {
+                out.push(Instr::LocalSet(index));
+                return Some(());
+            }
+        }
+        to_word(out, true);
+        self.keep_in(out, h, home)
+    }
+
+    /// Where the word or the float on the stack goes.
+    fn keep_form(&self, out: &mut Code, h: Homes<'_>, it: Form, home: Home) -> Option<()>
+        ensures {
+            Codes self.now h λ m names context plan frame. SameCode names result out.old out.new
+              (B.cast_keep frame self.now.program.old.stack_bottom context plan h.temporary (form_of it) (home_of m home))
+        }
+    {
+        match it {
+            Form::AsAWord(_) => {}
+            Form::AsAFloat(FloatTy::F64) => return self.keep_float(out, h, home),
+            Form::AsAFloat(FloatTy::F32) => from_float(out, FloatTy::F32),
+        }
+        self.keep_in(out, h, home)
+    }
+
+    /// The code of `float_code`: an `f64` result stays a float until it is kept.
+    fn floating_in(&self, out: &mut Code, h: Homes<'_>, home: Home, it: Floating) -> Option<()>
+        ensures {
+            Codes self.now h λ m names context plan frame. SameCode names result out.old out.new
+              (floats_in frame self.now.program.old.stack_bottom context plan h.temporary it (home_of m home))
+        }
+    {
+        match it {
+            Floating::Binary(op, f, first, second) => {
+                self.float_pushed(out, h, f, first)?;
+                self.float_pushed(out, h, f, second)?;
+                if let (FloatTy::F64, Some(own)) = (f, float_arithmetic(op)) {
+                    out.push(Instr::FloatBinary(f, own));
+                    return self.keep_float(out, h, home);
+                }
+                float_operation(out, op, f)?;
+                self.keep_in(out, h, home)
+            }
+            Floating::Unary(op, f, a) => {
+                let start = out.len();
+                self.float_pushed(out, h, f, a)?;
+                float_steps(out, start, op, f)?;
+                self.keep_form(out, h, Form::AsAFloat(f), home)
+            }
+            Floating::Cast(from, into, a) => {
+                self.form_pushed(out, h, from, a)?;
+                cast_code(out, from, into)?;
+                self.keep_form(out, h, into, home)
+            }
+            Floating::Constant(bits) => {
+                number_code(out, bits);
+                self.keep_in(out, h, home)
+            }
+        }
+    }
+
+    // ---- Atomics. There is one thread, so each is a load and a store.
+
+    fn atomic_type(&self, ty: MirTy) -> Option<IntTy>
+        ensures value {
+            Reads self.now λ m context plan places. IfSome result λ own.
+              bind (concrete context (ty_of ty)) O.as_integer ≡ some (int_ty_of own)
+        }
+    {
+        self.program.as_integer(self.concrete(ty)?)
+    }
+
+    fn fetch_with(
+        &mut self,
+        op: Binary,
+        ty: MirTy,
+        pointer: &Operand,
+        amount: &Operand,
+        to: u32,
+    ) -> Option<Command>
+        ensures value {
+            Writes self.old self.new λ m context plan places. IfSome result λ found. (frame : W.Frame) (limit t : ℕ)
+              → frame.places ≡ places
+              → B.fetch_with frame limit context plan t (binary_of op) (ty_of ty) (operand_of pointer.now)
+                  (operand_of amount.now) to ≡ some (command_of m found)
+        }
+    {
+        let own = self.atomic_type(ty)?;
+        let address = self.read_word(pointer)?;
+        let value = self.read(amount)?;
+        let home = self.local(to)?;
+        let old = self.program.set(&home, &load_integer(own, &address))?;
+        let now = self.program.get(&home)?;
+        let new = of_word(binary(op, &now.low, &value.low));
+        Some(both(old, store_integer(own, &address, &new)))
+    }
+
+    /// The old value goes to `to` first, so nothing may read `to` after that.
+    pub fn atomic(&mut self, name: &Intrinsic<'_>, operands: &[Operand], to: u32) -> Option<Command>
+        ensures value {
+            Writes self.old self.new λ m context plan places. IfSome result λ found. (frame : W.Frame) (limit t : ℕ)
+              → frame.places ≡ places
+              → B.atomic frame limit context plan t (intrinsic_of name.now) (map operand_of operands.now) to
+                ≡ some (command_of m found)
+        }
+    {
+        match (name, operands) {
+            (Intrinsic::AtomicLoad(_, ty), [pointer]) => {
+                let own = self.atomic_type(*ty)?;
+                let address = self.read_word(pointer)?;
+                let home = self.local(to)?;
+                self.program.set(&home, &load_integer(own, &address))
+            }
+            (Intrinsic::AtomicStore(_, ty), [pointer, new]) => {
+                let own = self.atomic_type(*ty)?;
+                let address = self.read_word(pointer)?;
+                Some(store_integer(own, &address, &self.read(new)?))
+            }
+            (Intrinsic::Fence, []) => Some(Command::Skip),
+            _ if is_among(to, operands) => None,
+            (Intrinsic::Swap(_, ty), [pointer, new]) => {
+                let own = self.atomic_type(*ty)?;
+                let address = self.read_word(pointer)?;
+                let value = self.read(new)?;
+                let home = self.local(to)?;
+                let old = self.program.set(&home, &load_integer(own, &address))?;
+                Some(both(old, store_integer(own, &address, &value)))
+            }
+            (Intrinsic::CompareExchange(_, ty), [pointer, expected, new]) => {
+                let own = self.atomic_type(*ty)?;
+                let address = self.read_word(pointer)?;
+                let wanted = self.read(expected)?;
+                let value = self.read(new)?;
+                let home = self.local(to)?;
+                let old = self.program.set(&home, &load_integer(own, &address))?;
+                let now = self.program.get(&home)?;
+                let test = binary(Binary::IsEqual, &now.low, &wanted.low);
+                let store = store_integer(own, &address, &value);
+                Some(both(old, Command::Branch(test, Box::new(store), Box::new(Command::Skip))))
+            }
+            (Intrinsic::Fetch(mir::BinaryOp::Add(Mode::Wrapping), _, ty), [pointer, amount]) => {
+                self.fetch_with(Binary::Add, *ty, pointer, amount, to)
+            }
+            (Intrinsic::Fetch(mir::BinaryOp::Sub(Mode::Wrapping), _, ty), [pointer, amount]) => {
+                self.fetch_with(Binary::Subtract, *ty, pointer, amount, to)
+            }
+            _ => None,
+        }
+    }
+
+    // ---- An assignment
+
+    /// What `simple` has no code for. `direct` asks only for code that keeps the promoted homes in their locals.
+    pub fn assign_code(
+        &mut self,
+        out: &mut Code,
+        h: Homes<'_>,
+        to: u32,
+        rvalue: &Rvalue<'_>,
+        direct: bool,
+    ) -> Option<()>
+        ensures value {
+            Makes self.old self.new h λ m names context plan frame. direct ≡ false
+              → Written names result out.old out.new (assigned frame self.old.program.old.stack_bottom context plan h.temporary to (rvalue_of rvalue.now))
+        }
+    {
+        match rvalue {
+            Rvalue::Intrinsic(name, operands) => {
+                let operands: Vec<Operand> = operands.clone().collect();
+                self.intrinsic_code(out, h, to, name, &operands, direct)
+            }
+            _ => {
+                let home = self.plan.home(to)?;
+                let it = self.floating(rvalue)?;
+                let mut code = Vec::new();
+                if self.floating_in(&mut code, h, home, it).is_some() {
+                    out.append(&mut code);
+                    return Some(());
+                }
+                if direct {
+                    return None;
+                }
+                flush_for_around(out, h)?;
+                self.floating_around(out, h, home, it)?;
+                fill_code(out, h.promoted);
+                Some(())
+            }
+        }
+    }
+
+    fn intrinsic_code(
+        &mut self,
+        out: &mut Code,
+        h: Homes<'_>,
+        to: u32,
+        name: &Intrinsic<'_>,
+        operands: &[Operand],
+        direct: bool,
+    ) -> Option<()>
+        ensures value {
+            Makes self.old self.new h λ m names context plan frame. direct ≡ false
+              → Written names result out.old out.new
+                  (assigned frame self.old.program.old.stack_bottom context plan h.temporary to (intrinsic (intrinsic_of name.now) (map operand_of operands.now)))
+        }
+    {
+        let Some(it) = hosted(name, operands, h.all_calls)? else {
+            let command = self.atomic(name, operands, to)?;
+            let command = self.checked(command)?;
+            let mut code = Vec::new();
+            if self.command_code(&mut code, h, &command).is_some() {
+                out.append(&mut code);
+                return Some(());
+            }
+            return if direct { None } else { self.command_around(out, h, &command) };
+        };
+        if direct {
+            return None;
+        }
+        let home = self.plan.home(to)?;
+        flush_for_around(out, h)?;
+        self.hosted_code(out, h, home, &it)?;
+        fill_code(out, h.promoted);
+        Some(())
+    }
+}

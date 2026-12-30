@@ -20,6 +20,39 @@ pub from Rattle.wasm32.crate.invariants.Reading use
     mini-operands-is_among, mini-operands-impl-Inside-c-a-read_known, mini-operands-impl-Inside-c-a-place
 pub mod Lanes
 pub from Rattle.wasm32.crate.invariants.Lanes use mini-scalars-impl-Inside-c-a-vector
+pub mod Frames
+pub from Rattle.wasm32.crate.invariants.Frames use
+    mini-frames-impl-Program-a-body_needs, mini-frames-impl-Program-a-call_needs, mini-frames-impl-Program-a-homes_from,
+    mini-frames-local_types
+pub mod Passing
+pub from Rattle.wasm32.crate.invariants.Passing use
+    bodies-passing-all_passed, bodies-passing-check_words, bodies-passing-impl-Inside-c-a-is_passed,
+    bodies-passing-impl-Inside-c-a-passed_homes, bodies-passing-impl-Inside-c-a-words_code,
+    bodies-passing-impl-Inside-c-a-words_to_pass, bodies-passing-padded_passed, bodies-passing-padded_words,
+    bodies-passing-spared, bodies-passing-spared_words, bodies-passing-spilled, bodies-passing-spilled_words
+pub mod Running
+pub from Rattle.wasm32.crate.invariants.Running use
+    bodies-running-impl-Inside-c-a-leave, bodies-running-impl-Inside-c-a-run_body,
+    bodies-running-impl-Inside-c-a-run_to_nested
+pub mod Entering
+pub from Rattle.wasm32.crate.invariants.Entering use
+    bodies-entering-impl-Inside-c-a-prologue, bodies-entering-impl-Inside-c-a-receive_parts,
+    bodies-entering-impl-Inside-c-a-widest_part
+pub mod Wholes
+pub from Rattle.wasm32.crate.invariants.Wholes use
+    bodies-functions-entry_words, bodies-functions-impl-Inside-c-a-compiled_with, bodies-functions-numbered_from
+pub mod Uses
+pub from Rattle.wasm32.crate.invariants.Uses use
+    bodies-choices-impl-Inside-c-a-is_costly,
+    bodies-choices-impl-Inside-c-a-part_locals,
+    bodies-choices-impl-Inside-c-a-all_direct,
+    bodies-uses-impl-Inside-c-a-body_uses
+pub mod Calls
+pub from Rattle.wasm32.crate.invariants.Calls use calls-call_number, mini-calls-impl-Inside-c-a-lay
+pub mod Special
+pub from Rattle.wasm32.crate.invariants.Special use
+    bodies-special-impl-Inside-c-a-call_words, bodies-special-impl-Inside-c-a-host_words,
+    bodies-special-impl-Inside-c-a-hosted_code
 pub mod ObjectLayout
 pub from Rattle.wasm32.crate.invariants.ObjectLayout use mini-objects-runs, mini-objects-all
 pub mod ChunkData
@@ -56,7 +89,7 @@ from Rattle.wasm32.crate.given use
     encoder-impl-Types-of-given, encoder-impl-Types-type_index-given, encoder-runs_of-given,
     encoder-tys-given, leb-signed_leb-given, leb-unsigned_leb-given, mini-arithmetic-reversed-given,
     mini-calls-is_one_of-given, mini-objects-look_up-given, mini-scalars-as_bits-given, selecting-all_set-given,
-    selecting-effects-given, selecting-is_worth_it-given, selecting-local_type-given, selecting-select_code-given,
+    selecting-effects-given, selecting-is_worth_it-given, selecting-local_type-given, selecting-selects-given,
     selecting-value_in-given, words-apart_all-given, words-fill_code-given, words-flush_code-given,
     words-fits_in-given, words-impl-Frame-f-command_code-given, words-impl-Frame-f-split_copy-given, words-spread_code-given,
     words-framed-given, words-framed_command-given, words-home_access-given,
@@ -317,8 +350,8 @@ selecting-value_in = record {
 abbrev pub selecting-effects {𝓁} : selecting-effects-given {𝓁, 0}
 selecting-effects = record {
   loop-it = λ at.
-      S.effects (S.local_type at.args.promoted.now) at.it-iterator (reversed at.stack) at.now
-      ≡ S.effects (S.local_type at.args.promoted.now) at.args.code.now [] [];
+      S.effects at.args.trusts (S.local_type at.args.promoted.now) at.it-iterator (reversed at.stack) at.now
+      ≡ S.effects at.args.trusts (S.local_type at.args.promoted.now) at.args.code.now [] [];
 }
 
 abbrev pub selecting-all_set {𝓁} : selecting-all_set-given {𝓁, 0}
@@ -332,8 +365,8 @@ selecting-is_worth_it = record {
 }
 
 -- What is written, and then what is left, is the whole code.
-abbrev pub selecting-select_code {𝓁} : selecting-select_code-given {𝓁, 0}
-selecting-select_code = record {
+abbrev pub selecting-selects {𝓁} : selecting-selects-given {𝓁, 0}
+selecting-selects = record {
   loop-x = λ at.
       at.code ++ S.selects at.args.test.now at.a at.b at.x-iterator at.sets
       ≡ S.selects at.args.test.now at.a at.b at.order [];

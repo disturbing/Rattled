@@ -1,0 +1,549 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Calls, in both ways.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Passing {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.layout.specs.Handles use Agrees, Meaning
+from Rattle.wasm32.crate.proofs.Answers.ObjectLayout {𝓁} use last_command
+from Rattle.wasm32.crate.proofs.Emitting use tokens-then
+from Rattle.wasm32.crate.proofs.Ready use and_so, around_code, noted, then_writes, without_as
+from Rattle.wasm32.crate.proofs.CallsKept use any_call_is, call_is, function_call_is, target_is
+from Rattle.wasm32.specs.Commands use Fixed, Notes, chain, plan_of
+from Rattle.wasm32.specs.Emitted use token_of
+from Rattle.wasm32.specs.Held use command_of, word_of
+from Rattle.wasm32.specs.Meant use home_of, passed_of
+from Rattle.wasm32.specs.Ready use Goal, Makes, Written
+from Rattle.wasm32.specs.Same use promoted_of
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+use Rattle.wasm_theory.specs.Backend.Words as W
+use Rattle.wasm_theory.specs.Mini.Statements.Calls as C
+use Rattle.wasm_theory.specs.Mini.Words as M
+from std.List use [], append-nil, append_assoc, map, map-append, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.mir.specs.Meaning use function_ref_of, operand_of
+from Rattle.wasm32.specs.Calling use Called, laid_of
+from Rattle.wasm32.specs.Held use Word
+from Rattle.wasm32.types use bodies-Homes as Homes, bodies-passing-Calling as Calling, mini-program-Inside as Inside,
+    mini-program-Places as Places
+use Rattle.wasm_theory.specs.Mini.Frames as F
+use Rattle.wasm_theory.specs.Mini.Item as I
+use Rattle.wasm_theory.specs.Mini.Operands as P
+from std.Option use Option, some
+from RattleLanguage.Proofs.Usable.Lists use split_option
+from RattleLemmas.Options use IfSome
+from RattleDenotation.Context use Context
+from RattleLanguage.Syntax use FunctionRef, Operand
+from native.Bool use leb
+from std.Bool use true
+from native.List use drop, length, length-map, replicate, take
+from std.List use List
+
+-- ---- The first four, with something after the last
+
+full : {A : Type 0} (found more : List A) → length found ≡ 4 → take 4 (found ++ more) ≡ found
+full (_ ∷ _ ∷ _ ∷ _ ∷ []) _ _ = refl
+full [] _ four = absurd (omega four)
+full (_ ∷ []) _ four = absurd (omega four)
+full (_ ∷ _ ∷ []) _ four = absurd (omega four)
+full (_ ∷ _ ∷ _ ∷ []) _ four = absurd (omega four)
+full (_ ∷ _ ∷ _ ∷ _ ∷ _ ∷ rest) _ four = absurd (omega four)
+
+one_more : {A : Type 0} (found : List A) (it : A) → length found < 4
+    → take 4 ((found ++ [ it ]) ++ replicate 4 it) ≡ take 4 (found ++ replicate 4 it)
+unfolding replicate
+one_more [] _ _ = refl
+one_more (_ ∷ []) _ _ = refl
+one_more (_ ∷ _ ∷ []) _ _ = refl
+one_more (_ ∷ _ ∷ _ ∷ []) _ _ = refl
+one_more (_ ∷ _ ∷ _ ∷ _ ∷ rest) _ few = absurd (omega few)
+
+mod _ {m : Meaning} {own : Places} {context : Context} {plan : F.Plan} {places : I.Places} {to : ℕ} {name : FunctionRef}
+    {arguments : List Operand} {top : ℕ} {given : Calling Word} where
+  roomy : Called m own context plan places to name arguments top given
+      → leb (plan.limit + 8 * (length (laid_of m given.laid).passed - 6)) plan.size ≡ true
+  roomy it = subst (λ n. leb (plan.limit + 8 * (n - 6)) plan.size ≡ true)
+      (it.counted ∙ sym (length-map given.laid.passed passed_of)) it.room
+
+map_drop : {A C : Type 0} (f : A → C) (n : ℕ) (xs : List A) → map f (drop n xs) ≡ drop n (map f xs)
+map_drop _ zero _ = refl
+map_drop _ (suc _) [] = refl
+map_drop f (suc n) (_ ∷ xs) = map_drop f n xs
+
+map_take : {A C : Type 0} (f : A → C) (n : ℕ) (xs : List A) → map f (take n xs) ≡ take n (map f xs)
+map_take _ zero _ = refl
+map_take _ (suc _) [] = refl
+map_take f (suc n) (x ∷ xs) = ap (λ rest. f x ∷ rest) (map_take f n xs)
+
+at_most : {A : Type 0} (n : ℕ) (xs : List A) → length (take n xs) ≤ n
+at_most zero _ = omega
+at_most (suc _) [] = omega
+at_most (suc n) (_ ∷ xs) = omega (at_most n xs)
+
+fewer : {A : Type 0} (n : ℕ) (xs : List A) → length (drop n xs) ≡ length xs - n
+fewer zero _ = omega
+fewer (suc _) [] = omega
+fewer (suc n) (_ ∷ xs) = omega (fewer n xs)
+
+abbrev called_goal : (own : Places) (to : ℕ) (name : FunctionRef) (arguments : List Operand) (top : ℕ)
+    → Option (Calling Word) → Goal
+called_goal own to name arguments top result m _ context plan frame =
+    plan.size < 2 ^ 30 → IfSome result (Called m own context plan frame.places to name arguments top)
+
+mod _ {old new : Inside} {h : Homes} where
+  pub made_call : {to : ℕ} {name : FunctionRef} {arguments : List Operand} {top : ℕ} (result : Option (Calling Word))
+      → Notes old new (λ m context plan places. plan.size < 2 ^ 30
+        → IfSome result (Called m new.program.old.places context plan places to name arguments top))
+      → Makes old new h (called_goal new.program.old.places to name arguments top result)
+  made_call {to} {name} {arguments} {top} result it = noted {h = h} {old = old} {new = new}
+      {goal = λ m context plan places. plan.size < 2 ^ 30
+        → IfSome result (Called m new.program.old.places context plan places to name arguments top)} it
+
+  pub forget : {goal : Goal} → Makes old new h goal → Makes old new h (λ _ _ _ _ _. Unit {0})
+  forget {goal} it = and_so {h = h} {old = old} {new = new} {first = goal} {goal = λ _ _ _ _ _. Unit {0}} it λ _ _ _ _ _ _ _. tt
+
+given_up : {old new : Inside} {h : Homes} → Notes old new (λ _ _ _ _. Unit {0}) → Makes old new h (λ _ _ _ _ _. Unit {0})
+given_up {old} {new} {h} it = noted {h = h} {old = old} {new = new} {goal = λ _ _ _ _. Unit {0}} it
+
+pub bodies-passing-passed_to-returns : goal.bodies-passing-passed_to-returns-goal
+bodies-passing-passed_to-returns k names frame limit =
+    grind (usual, k.below_code.ensures.value names, k.passed_code.ensures.value names frame limit, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub bodies-passing-all_passed-loop-it-preserved : goal.bodies-passing-all_passed-loop-it-preserved-goal
+unfolding B.all_passed
+bodies-passing-all_passed-loop-it-preserved k names frame limit =
+    grind (usual, k.loop-it.invariant names frame limit, k.passed_code.ensures.value names frame limit, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub bodies-passing-all_passed-returns : goal.bodies-passing-all_passed-returns-goal
+unfolding B.all_passed
+bodies-passing-all_passed-returns k names frame limit =
+    grind (usual, k.loop-it.invariant names frame limit, append-nil)
+
+pub bodies-passing-spilled-loop-it-preserved : goal.bodies-passing-spilled-loop-it-preserved-goal
+unfolding B.spilled
+bodies-passing-spilled-loop-it-preserved k =
+    (grind (usual, k.loop-it.invariant.0), λ fits names frame limit.
+      grind (usual, k.loop-it.invariant.0, k.loop-it.invariant.1 fits names frame limit, k.spill_place.ensures.value,
+        k.passed_to.ensures.value names frame limit, map-append (token_of names), append_assoc, append-nil, tokens-then))
+
+pub bodies-passing-spilled-returns : goal.bodies-passing-spilled-returns-goal
+unfolding B.spilled
+bodies-passing-spilled-returns k fits names frame limit =
+    grind (usual, k.loop-it.invariant.1 fits names frame limit, append-nil)
+
+pub bodies-passing-spilled-overflow_add-index : goal.bodies-passing-spilled-overflow_add-index-goal
+bodies-passing-spilled-overflow_add-index k =
+    grind (usual, k.loop-it.invariant.0)
+
+pub bodies-passing-spared-loop-it-preserved : goal.bodies-passing-spared-loop-it-preserved-goal
+unfolding B.spared
+bodies-passing-spared-loop-it-preserved k =
+    (λ few. grind (usual, k.loop-it.invariant.0 few), λ small few names frame limit.
+      grind (usual, k.loop-it.invariant.0 few, k.loop-it.invariant.1 small few names frame limit,
+        k.spare_place.ensures.value, k.passed_to.ensures.value names frame limit, map-append (token_of names),
+        append_assoc, append-nil, tokens-then))
+
+pub bodies-passing-spared-returns : goal.bodies-passing-spared-returns-goal
+unfolding B.spared
+bodies-passing-spared-returns k small few names frame limit =
+    grind (usual, k.loop-it.invariant.1 small few names frame limit, append-nil)
+
+pub bodies-passing-padded_passed-loop-it-preserved : goal.bodies-passing-padded_passed-loop-it-preserved-goal
+bodies-passing-padded_passed-loop-it-preserved k =
+    elim k.if-len-lt4.branch [
+      | inl w ↦ grind (usual, k.loop-it.invariant, map-append passed_of, append_assoc)
+      | inr w ↦
+          let at = map passed_of k.loop-it.found in
+          let rest = map passed_of k.borrow-next.new in
+          let zeros = replicate 4 (C.a_number 0) in
+          grind (usual, k.loop-it.invariant, append_assoc, full at (passed_of k.in-Some.field-0.now ∷ (rest ++ zeros)), full at (rest ++ zeros))
+    ]
+
+pub bodies-passing-padded_passed-returns : goal.bodies-passing-padded_passed-returns-goal
+bodies-passing-padded_passed-returns k =
+    grind (usual, k.loop-found.invariant, full (map passed_of k.loop-found.found) (replicate 4 (C.a_number 0)))
+
+pub bodies-passing-padded_words-returns : goal.bodies-passing-padded_words-returns-goal
+bodies-passing-padded_words-returns k m =
+    grind (usual, k.loop-found.invariant.0, k.loop-found.invariant.1 m, full (map (word_of m) k.loop-found.found) (replicate 4 (M.number 0)))
+
+pub bodies-passing-spilled_words-loop-it-preserved : goal.bodies-passing-spilled_words-loop-it-preserved-goal
+unfolding B.words_to
+bodies-passing-spilled_words-loop-it-preserved k =
+    (grind (usual, k.loop-it.invariant.0), λ fits m.
+      grind (usual, k.loop-it.invariant.0, k.loop-it.invariant.1 fits m, k.spill_place.ensures.value,
+        map-append (command_of m), last_command))
+
+pub bodies-passing-spilled_words-returns : goal.bodies-passing-spilled_words-returns-goal
+unfolding B.words_to
+bodies-passing-spilled_words-returns k fits m =
+    grind (usual, k.loop-it.invariant.1 fits m, k.all.ensures.value m)
+
+pub bodies-passing-spilled_words-overflow_add-index : goal.bodies-passing-spilled_words-overflow_add-index-goal
+bodies-passing-spilled_words-overflow_add-index k =
+    grind (usual, k.loop-it.invariant.0)
+
+pub bodies-passing-spared_words-loop-it-preserved : goal.bodies-passing-spared_words-loop-it-preserved-goal
+unfolding B.words_to
+bodies-passing-spared_words-loop-it-preserved k =
+    (λ few. grind (usual, k.loop-it.invariant.0 few), λ small few m.
+      grind (usual, k.loop-it.invariant.0 few, k.loop-it.invariant.1 small few m, k.spare_place.ensures.value,
+        map-append (command_of m), last_command))
+
+pub bodies-passing-spared_words-returns : goal.bodies-passing-spared_words-returns-goal
+unfolding B.words_to
+bodies-passing-spared_words-returns k small few m =
+    grind (usual, k.loop-it.invariant.1 small few m, k.all.ensures.value m)
+
+pub bodies-passing-check_words-loop-it-preserved : goal.bodies-passing-check_words-loop-it-preserved-goal
+bodies-passing-check_words-loop-it-preserved k =
+    λ rest. grind (usual, rest, k.loop-it.invariant, k.check_word.ensures.value)
+
+pub bodies-passing-check_words-returns : goal.bodies-passing-check_words-returns-goal
+bodies-passing-check_words-returns k =
+    grind (usual, k.loop-it.invariant)
+
+pub bodies-passing-padded_passed-loop-found-init : goal.bodies-passing-padded_passed-loop-found-init-goal
+bodies-passing-padded_passed-loop-found-init k =
+    grind (usual, k.loop-it.invariant, append-nil)
+
+pub bodies-passing-padded_words-loop-found-init : goal.bodies-passing-padded_words-loop-found-init-goal
+bodies-passing-padded_words-loop-found-init k =
+    (grind (usual, k.loop-it.invariant.0), λ m. grind (usual, k.loop-it.invariant.1 m, append-nil))
+
+pub bodies-passing-padded_passed-loop-found-preserved : goal.bodies-passing-padded_passed-loop-found-preserved-goal
+bodies-passing-padded_passed-loop-found-preserved k =
+    grind (usual, k.loop-found.invariant, map-append passed_of, one_more (map passed_of k.loop-found.found) (C.a_number 0))
+
+pub bodies-passing-padded_words-loop-found-preserved : goal.bodies-passing-padded_words-loop-found-preserved-goal
+bodies-passing-padded_words-loop-found-preserved k =
+    (grind (usual, k.loop-found.invariant.0), λ m.
+      grind (usual, k.loop-found.invariant.0, k.loop-found.invariant.1 m, map-append (word_of m), one_more (map (word_of m) k.loop-found.found) (M.number 0)))
+
+pub bodies-passing-padded_words-loop-it-preserved : goal.bodies-passing-padded_words-loop-it-preserved-goal
+bodies-passing-padded_words-loop-it-preserved k =
+    elim k.if-len-lt4.branch [
+      | inl w ↦ (grind (usual, k.loop-it.invariant.0), λ m.
+          grind (usual, k.loop-it.invariant.1 m, map-append (word_of m), append_assoc))
+      | inr w ↦ (grind (usual, k.loop-it.invariant.0), λ m.
+          let at = map (word_of m) k.loop-it.found in
+          let rest = map (word_of m) k.borrow-next.new in
+          let zeros = replicate 4 (M.number 0) in
+          grind (usual, k.loop-it.invariant.0, k.loop-it.invariant.1 m, append_assoc, full at (word_of m k.in-Some.field-0.now ∷ (rest ++ zeros)), full at (rest ++ zeros)))
+    ]
+
+pub bodies-passing-impl-Inside-c-a-halves_of-returns-in-Copy : goal.bodies-passing-impl-Inside-c-a-halves_of-returns-in-Copy-goal
+unfolding B.halves_of
+bodies-passing-impl-Inside-c-a-halves_of-returns-in-Copy k m is c places d a =
+    grind (usual, k.first_half.ensures.value m, k.second_half.ensures.value m, k.part_of.ensures.value m, k.part_of-in-Copy.ensures.value m)
+
+pub bodies-passing-impl-Inside-c-a-halves_of-returns : goal.bodies-passing-impl-Inside-c-a-halves_of-returns-goal
+unfolding B.halves_of
+bodies-passing-impl-Inside-c-a-halves_of-returns k m is c places d a =
+    grind usual
+
+pub bodies-passing-impl-Inside-c-a-argument_word-returns : goal.bodies-passing-impl-Inside-c-a-argument_word-returns-goal
+unfolding B.argument_word B.halves_of C.as_word C.word_in
+bodies-passing-impl-Inside-c-a-argument_word-returns k m is c places d a =
+    grind (usual, k.as_word.ensures.value m is c places d a, k.halves_of.ensures.value m is c places d a)
+
+pub bodies-passing-impl-Inside-c-a-words_to_pass-loop-a-preserved : goal.bodies-passing-impl-Inside-c-a-words_to_pass-loop-a-preserved-goal
+unfolding B.words_to_pass
+bodies-passing-impl-Inside-c-a-words_to_pass-loop-a-preserved k =
+    (grind (usual, k.loop-a.invariant.0), λ m is c places d a later rest.
+      grind (usual, k.word_to_pass.ensures.value m is c places d a, k.loop-a.invariant.1 m is c places d a (word_of m k.in_ok-word_to_pass.field-0 ∷ later),
+        map-append (word_of m), append_assoc))
+
+pub bodies-passing-impl-Inside-c-a-words_to_pass-returns : goal.bodies-passing-impl-Inside-c-a-words_to_pass-returns-goal
+unfolding B.words_to_pass
+bodies-passing-impl-Inside-c-a-words_to_pass-returns k m is c places d a =
+    grind (usual, k.loop-a.invariant.1 m is c places d a [], append-nil)
+
+pub bodies-passing-impl-Inside-c-a-words_to_pass-returns-clause-counted : goal.bodies-passing-impl-Inside-c-a-words_to_pass-returns-clause-counted-goal
+bodies-passing-impl-Inside-c-a-words_to_pass-returns-clause-counted k =
+    grind (usual, k.loop-a.invariant.0)
+
+pub bodies-passing-impl-Inside-c-a-is_passed-returns-then-not-misses : goal.bodies-passing-impl-Inside-c-a-is_passed-returns-then-not-misses-goal
+unfolding B.is_passed
+bodies-passing-impl-Inside-c-a-is_passed-returns-then-not-misses k m is c places d a =
+    grind (usual, k.loop-a.invariant m is c places d a, k.is_word.ensures.value m is, k.misses.ensures.value)
+
+pub bodies-passing-impl-Inside-c-a-is_passed-returns : goal.bodies-passing-impl-Inside-c-a-is_passed-returns-goal
+unfolding B.is_passed
+bodies-passing-impl-Inside-c-a-is_passed-returns k m is c places d a =
+    grind (usual, k.loop-a.invariant m is c places d a)
+
+pub bodies-passing-impl-Inside-c-a-is_passed-loop-a-preserved : goal.bodies-passing-impl-Inside-c-a-is_passed-loop-a-preserved-goal
+unfolding B.is_passed
+bodies-passing-impl-Inside-c-a-is_passed-loop-a-preserved k m is c places d a =
+    grind (usual, k.loop-a.invariant m is c places d a, k.after-match-a.branch)
+
+pub bodies-passing-impl-Inside-c-a-passed_homes-loop-p-preserved : goal.bodies-passing-impl-Inside-c-a-passed_homes-loop-p-preserved-goal
+unfolding B.passed_homes
+bodies-passing-impl-Inside-c-a-passed_homes-loop-p-preserved k m is c places d a =
+    elim k.if-is_passed.branch [
+      | inl w ↦ grind (usual, k.loop-p.invariant m is c places d a, k.is_passed.ensures.value m is c places d a, map-append promoted_of, append_assoc)
+      | inr w ↦ grind (usual, k.loop-p.invariant m is c places d a, k.is_passed.ensures.value m is c places d a)
+    ]
+
+pub bodies-passing-impl-Inside-c-a-passed_homes-returns : goal.bodies-passing-impl-Inside-c-a-passed_homes-returns-goal
+unfolding B.passed_homes
+bodies-passing-impl-Inside-c-a-passed_homes-returns k m is c places d a =
+    grind (usual, k.loop-p.invariant m is c places d a, append-nil)
+
+pub bodies-passing-impl-Inside-c-a-other_words-returns : goal.bodies-passing-impl-Inside-c-a-other_words-returns-goal
+unfolding B.other_words
+bodies-passing-impl-Inside-c-a-other_words-returns k small few m =
+    grind (usual, k.past_six.ensures.value, k.next_two.ensures.value, k.spilled_words.ensures.value, k.spared_words.ensures.value small)
+
+pub bodies-passing-impl-Inside-c-a-calling-returns : goal.bodies-passing-impl-Inside-c-a-calling-returns-goal
+bodies-passing-impl-Inside-c-a-calling-returns k =
+    let target = k.callee_code-target.ensures.value in
+    let laid = k.lay-laid.ensures.value in
+    let kept : Fixed k.args.self.old k.borrow-lay.new = grind (target.1, laid.1) in
+    rw k.end-self (then_writes
+        {a = k.args.self.old} {b = k.borrow-callee_code.new} {c = k.borrow-lay.new}
+        {first = λ m c plan places. IfSome k.callee_code-target.result λ it. P.callee_code c plan places (function_ref_of k.args.name.now) ≡ some (word_of m it)}
+        {second = λ m c plan places. IfSome k.lay-laid.result λ it. C.lay c plan places (map operand_of k.args.arguments.now) k.args.top ≡ some (laid_of m it)}
+        {goal = λ m c plan places. plan.size < 2 ^ 30 → Called m k.borrow-lay.new.program.old.places c plan places k.args.to
+          (function_ref_of k.args.name.now) (map operand_of k.args.arguments.now) k.args.top
+          (record { home = k.in_ok-home.field-0; target = k.in_ok-target.field-0; laid = k.in_ok-laid.field-0; others = k.other_words.result; words = k.padded_words.result })}
+        target laid λ m is c places d a has p q small.
+      let now : Agrees m k.borrow-lay.new.environment.now c.environment = grind (usual, a, kept) in
+      record {
+        given = map (word_of m) k.in_ok-given.field-0;
+        home = grind (usual, k.home-home.ensures.value);
+        inside = grind usual;
+        target = grind (usual, p);
+        laid = grind (usual, q);
+        passes = grind (usual, kept, k.words_to_pass-given.ensures.value m is c places d now);
+        counted = length-map k.in_ok-given.field-0 (word_of m) ∙ grind (usual, k.words_to_pass-given.ensures.counted);
+        room = grind (usual, kept, length-map k.in_ok-given.field-0 (word_of m));
+        others = grind (usual, kept, k.other_words.ensures.value);
+        words = grind (usual, k.padded_words.ensures.value m);
+        target_noted = grind (usual, k.check_word.ensures.value);
+        laid_noted = grind (usual, k.check_command.ensures.value);
+        laid_fits = grind (usual, k.check_command.ensures.value);
+        others_noted = grind (usual, k.check_command-2.ensures.value);
+        others_fit = grind (usual, k.check_command-2.ensures.value);
+        words_noted = grind (usual, k.check_words.ensures.value);
+      })
+
+pub bodies-passing-impl-Inside-c-a-call_target-returns-in-Function : goal.bodies-passing-impl-Inside-c-a-call_target-returns-in-Function-goal
+unfolding B.call_target
+bodies-passing-impl-Inside-c-a-call_target-returns-in-Function k m is names c frame ready count noted =
+    grind (usual, noted, ready.functions, k.find-index.ensures.value, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub bodies-passing-impl-Inside-c-a-call_target-returns-in_err-word_code : goal.bodies-passing-impl-Inside-c-a-call_target-returns-in_err-word_code-goal
+unfolding B.call_target
+bodies-passing-impl-Inside-c-a-call_target-returns-in_err-word_code k m is names c frame ready count noted =
+    grind (usual, ready.promoted, noted, k.word_code.ensures.value m is names c frame ready noted)
+
+pub bodies-passing-impl-Inside-c-a-call_target-returns : goal.bodies-passing-impl-Inside-c-a-call_target-returns-goal
+unfolding B.call_target
+bodies-passing-impl-Inside-c-a-call_target-returns k m is names c frame ready count noted =
+    let code = k.word_code.ensures.value m is names c frame ready noted in
+    grind (usual, ready.promoted, noted, code, k.function_type.ensures.value count, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub bodies-passing-impl-Inside-c-a-words_code-loop-it-preserved : goal.bodies-passing-impl-Inside-c-a-words_code-loop-it-preserved-goal
+unfolding B.all_words
+bodies-passing-impl-Inside-c-a-words_code-loop-it-preserved k m is names c frame ready noted =
+    (grind (usual, (k.loop-it.invariant m is names c frame ready noted).0),
+      grind (usual, k.loop-it.invariant m is names c frame ready noted, k.word_code.ensures.value m is names c frame ready, map-append (token_of names), append_assoc, append-nil, tokens-then))
+
+pub bodies-passing-impl-Inside-c-a-words_code-returns-in_err-word_code : goal.bodies-passing-impl-Inside-c-a-words_code-returns-in_err-word_code-goal
+unfolding B.all_words
+bodies-passing-impl-Inside-c-a-words_code-returns-in_err-word_code k m is names c frame ready noted =
+    grind (usual, k.loop-it.invariant m is names c frame ready noted, k.word_code.ensures.value m is names c frame ready)
+
+pub bodies-passing-impl-Inside-c-a-words_code-returns : goal.bodies-passing-impl-Inside-c-a-words_code-returns-goal
+unfolding B.all_words
+bodies-passing-impl-Inside-c-a-words_code-returns k m is names c frame ready noted =
+    grind (usual, k.loop-it.invariant m is names c frame ready noted, append-nil)
+
+pub bodies-passing-impl-Inside-c-a-keep_pair-returns-in_err-keep_in : goal.bodies-passing-impl-Inside-c-a-keep_pair-returns-in_err-keep_in-goal
+unfolding B.keep_pair
+bodies-passing-impl-Inside-c-a-keep_pair-returns-in_err-keep_in k m is names c frame ready small =
+    grind (usual, k.keep_in.ensures.value m is names c frame ready, k.second_half.ensures.value m)
+
+pub bodies-passing-impl-Inside-c-a-keep_pair-returns-then-fits_two_words : goal.bodies-passing-impl-Inside-c-a-keep_pair-returns-then-fits_two_words-goal
+unfolding B.keep_pair
+bodies-passing-impl-Inside-c-a-keep_pair-returns-then-fits_two_words k m is names c frame ready small =
+    grind (usual, k.keep_in.ensures.value m is names c frame ready, k.second_half.ensures.value m, k.keep_in-then-fits_two_words.ensures.value m is names c frame ready, k.first_half.ensures.value m, append_assoc, tokens-then)
+
+pub bodies-passing-impl-Inside-c-a-keep_pair-returns-then-not-misses_all : goal.bodies-passing-impl-Inside-c-a-keep_pair-returns-then-not-misses_all-goal
+unfolding B.keep_pair
+bodies-passing-impl-Inside-c-a-keep_pair-returns-then-not-misses_all k m is names c frame ready small =
+    grind (usual, small, ready.room, ready.promoted, k.padded.ensures.value, k.misses_all.ensures.value)
+
+pub bodies-passing-impl-Inside-c-a-keep_pair-returns : goal.bodies-passing-impl-Inside-c-a-keep_pair-returns-goal
+unfolding B.keep_pair
+bodies-passing-impl-Inside-c-a-keep_pair-returns k m is names c frame ready small =
+    grind (usual, small, ready.room, ready.promoted, k.padded.ensures.value, k.misses_all.ensures.value, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub bodies-passing-impl-Inside-c-a-function_call-returns-in_err-command_code : goal.bodies-passing-impl-Inside-c-a-function_call-returns-in_err-command_code-goal
+bodies-passing-impl-Inside-c-a-function_call-returns-in_err-command_code k m is names c frame ready to name arguments top it =
+    let home_free = without_as k.none.ensures.value ready in
+    let code = k.command_code.ensures.value m is names c _ home_free it.laid_noted it.laid_fits in
+    grind (usual, code, k.none.ensures.value, function_call_is frame k.args.self.now.program.old.stack_bottom c _ k.args.h.temporary to name arguments top it.home it.target it.laid (roomy it))
+
+pub bodies-passing-impl-Inside-c-a-function_call-returns-in_err-call_target : goal.bodies-passing-impl-Inside-c-a-function_call-returns-in_err-call_target-goal
+bodies-passing-impl-Inside-c-a-function_call-returns-in_err-call_target k m is names c frame ready to name arguments top it =
+    let home_free = without_as k.none.ensures.value ready in
+    let code = k.command_code.ensures.value m is names c _ home_free it.laid_noted it.laid_fits in
+    let how = k.call_target.ensures.value m is names c _ (without_as k.none-2.ensures.value ready) (length (laid_of m k.args.it.now.laid).passed) it.target_noted in
+    grind (usual, code, how, target_is frame k.args.self.now.program.old.stack_bottom [] [], k.none.ensures.value, function_call_is frame k.args.self.now.program.old.stack_bottom c _ k.args.h.temporary to name arguments top it.home it.target it.laid (roomy it))
+
+pub bodies-passing-impl-Inside-c-a-function_call-returns : goal.bodies-passing-impl-Inside-c-a-function_call-returns-goal
+bodies-passing-impl-Inside-c-a-function_call-returns k m is names c frame ready to name arguments top it =
+    let home_free = without_as k.none.ensures.value ready in
+    let limit = k.args.self.now.program.old.stack_bottom in
+    let code = k.command_code.ensures.value m is names c _ home_free it.laid_noted it.laid_fits in
+    let how = k.call_target.ensures.value m is names c _ (without_as k.none-2.ensures.value ready) (length (laid_of m k.args.it.now.laid).passed) it.target_noted in
+    let words = k.args.it.now.laid.passed in
+    let room : 8 * (length words - 6) < 2 ^ 30 = grind (roomy it, ready.room, length-map words passed_of) in
+    let spill = k.spilled.ensures.value (grind (usual, room, k.past_six.ensures.value, fewer 6 words)) names frame limit in
+    let spare = k.spared.ensures.value (grind (usual, ready.room)) (grind (usual, k.next_two.ensures.value, at_most 2 (drop 4 words))) names frame limit in
+    grind (usual, code, how, target_is frame k.args.self.now.program.old.stack_bottom [] [], k.none.ensures.value, ready.room, function_call_is frame limit c _ k.args.h.temporary to name arguments top it.home it.target it.laid (roomy it),
+      spill, spare, k.past_six.ensures.value, k.next_two.ensures.value, map_drop passed_of 6 words, map_drop passed_of 4 words, map_take passed_of 2 (drop 4 words), k.padded_passed.ensures.value, k.below_code.ensures.value names, k.place_code.ensures.value m names frame limit, k.all_passed.ensures.value names frame limit, k.keep_words.ensures.value m names frame limit, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub bodies-passing-impl-Inside-c-a-kept_call-returns-in_err-command_code : goal.bodies-passing-impl-Inside-c-a-kept_call-returns-in_err-command_code-goal
+bodies-passing-impl-Inside-c-a-kept_call-returns-in_err-command_code k m is names c frame ready to name arguments top it passed =
+    let code = k.command_code.ensures.value m is names c frame ready it.laid_noted it.laid_fits in
+    grind (usual, ready.promoted, code, any_call_is frame k.args.self.now.program.old.stack_bottom c _ k.args.h.temporary to name arguments top it.home it.target it.laid it.passes it.room)
+
+pub bodies-passing-impl-Inside-c-a-kept_call-returns-in_err-command_code-2 : goal.bodies-passing-impl-Inside-c-a-kept_call-returns-in_err-command_code-2-goal
+bodies-passing-impl-Inside-c-a-kept_call-returns-in_err-command_code-2 k m is names c frame ready to name arguments top it passed =
+    let code = k.command_code.ensures.value m is names c frame ready it.laid_noted it.laid_fits in
+    let others = k.command_code-2.ensures.value m is names c frame ready it.others_noted it.others_fit in
+    grind (usual, ready.promoted, code, others, it.others, any_call_is frame k.args.self.now.program.old.stack_bottom c _ k.args.h.temporary to name arguments top it.home it.target it.laid it.passes it.room)
+
+pub bodies-passing-impl-Inside-c-a-kept_call-returns-in_err-words_code : goal.bodies-passing-impl-Inside-c-a-kept_call-returns-in_err-words_code-goal
+bodies-passing-impl-Inside-c-a-kept_call-returns-in_err-words_code k m is names c frame ready to name arguments top it passed =
+    let code = k.command_code.ensures.value m is names c frame ready it.laid_noted it.laid_fits in
+    let others = k.command_code-2.ensures.value m is names c frame ready it.others_noted it.others_fit in
+    let words = k.words_code.ensures.value m is names c frame ready (grind (usual, it.words_noted)) in
+    grind (usual, ready.promoted, code, others, words, it.others, it.words, any_call_is frame k.args.self.now.program.old.stack_bottom c _ k.args.h.temporary to name arguments top it.home it.target it.laid it.passes it.room)
+
+pub bodies-passing-impl-Inside-c-a-kept_call-returns-in_err-call_target : goal.bodies-passing-impl-Inside-c-a-kept_call-returns-in_err-call_target-goal
+bodies-passing-impl-Inside-c-a-kept_call-returns-in_err-call_target k m is names c frame ready to name arguments top it passed =
+    let code = k.command_code.ensures.value m is names c frame ready it.laid_noted it.laid_fits in
+    let others = k.command_code-2.ensures.value m is names c frame ready it.others_noted it.others_fit in
+    let words = k.words_code.ensures.value m is names c frame ready (grind (usual, it.words_noted)) in
+    let how = k.call_target.ensures.value m is names c frame ready (length it.given) it.target_noted in
+    grind (usual, ready.promoted, code, others, words, how, it.others, it.words, any_call_is frame k.args.self.now.program.old.stack_bottom c _ k.args.h.temporary to name arguments top it.home it.target it.laid it.passes it.room)
+
+pub bodies-passing-impl-Inside-c-a-kept_call-returns : goal.bodies-passing-impl-Inside-c-a-kept_call-returns-goal
+bodies-passing-impl-Inside-c-a-kept_call-returns k m is names c frame ready to name arguments top it passed =
+    let limit = k.args.self.now.program.old.stack_bottom in
+    let code = k.command_code.ensures.value m is names c frame ready it.laid_noted it.laid_fits in
+    let others = k.command_code-2.ensures.value m is names c frame ready it.others_noted it.others_fit in
+    let words = k.words_code.ensures.value m is names c frame ready (grind (usual, it.words_noted)) in
+    let how = k.call_target.ensures.value m is names c frame ready (length it.given) it.target_noted in
+    let kept = k.keep_pair.ensures.value m is names c frame ready it.inside in
+    grind (usual, ready.promoted, passed, code, others, words, how, kept, it.others, it.words, any_call_is frame limit c _ k.args.h.temporary to name arguments top it.home it.target it.laid it.passes it.room,
+      k.flush_code.ensures.value names, k.below_code.ensures.value names, k.place_code.ensures.value m names frame limit, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub bodies-passing-impl-Inside-c-a-call_code-returns-in_err-it : goal.bodies-passing-impl-Inside-c-a-call_code-returns-in_err-it-goal
+bodies-passing-impl-Inside-c-a-call_code-returns-in_err-it k =
+    rw k.end-self (given_up {old = k.args.self.old} {new = k.borrow-calling.new} {h = k.args.h} (grind (usual, k.calling-it.ensures.value)))
+
+pub bodies-passing-impl-Inside-c-a-call_code-returns-in_err-flushed : goal.bodies-passing-impl-Inside-c-a-call_code-returns-in_err-flushed-goal
+bodies-passing-impl-Inside-c-a-call_code-returns-in_err-flushed k =
+    let called = made_call {old = k.args.self.old} {new = k.borrow-calling.new} {h = k.args.h} {to = k.args.to}
+      {name = function_ref_of k.args.name.now} {arguments = map operand_of k.args.arguments.now} {top = k.args.top}
+      k.calling-it.result k.calling-it.ensures.value in
+    rw k.end-self (forget {old = k.args.self.old} {new = k.borrow-calling.new} {h = k.args.h} {goal = called_goal k.borrow-calling.new.program.old.places k.args.to
+          (function_ref_of k.args.name.now) (map operand_of k.args.arguments.now) k.args.top k.calling-it.result} called)
+
+pub bodies-passing-impl-Inside-c-a-call_code-returns-then-is_some : goal.bodies-passing-impl-Inside-c-a-call_code-returns-then-is_some-goal
+bodies-passing-impl-Inside-c-a-call_code-returns-then-is_some k =
+    let called = made_call {old = k.args.self.old} {new = k.borrow-calling.new} {h = k.args.h} {to = k.args.to}
+      {name = function_ref_of k.args.name.now} {arguments = map operand_of k.args.arguments.now} {top = k.args.top}
+      k.calling-it.result k.calling-it.ensures.value in
+    rw k.end-self (and_so {h = k.args.h} {old = k.args.self.old} {new = k.borrow-calling.new}
+        {first = called_goal k.borrow-calling.new.program.old.places k.args.to
+          (function_ref_of k.args.name.now) (map operand_of k.args.arguments.now) k.args.top k.calling-it.result} {goal = λ m names c plan frame. Written names (some tt) k.args.out.old k.args.out.new
+          (B.either frame k.args.self.old.program.old.stack_bottom c plan k.args.h.temporary
+            (B.kept_call frame k.args.self.old.program.old.stack_bottom c plan k.args.h.temporary k.args.to
+              (function_ref_of k.args.name.now) (map operand_of k.args.arguments.now) k.args.top) λ _.
+            W.around frame.promoted k.args.h.temporary
+              (B.call_statement frame k.args.self.old.program.old.stack_bottom c plan k.args.h.temporary k.args.to
+                (function_ref_of k.args.name.now) (map operand_of k.args.arguments.now) k.args.top))} called λ m is names c frame ready it.
+      let target = function_ref_of k.args.name.now in
+      let arguments = map operand_of k.args.arguments.now in
+      let limit = k.borrow-calling.new.program.old.stack_bottom in
+      let t = k.args.h.temporary in
+      let plan = plan_of m k.args.self.old.plan.now in
+      let own : k.borrow-calling.new.plan.now ≡ k.args.self.old.plan.now = grind (called.1) in
+      let bottom : limit ≡ k.args.self.old.program.old.stack_bottom = grind (called.1) in
+      let there : Called m k.borrow-calling.new.program.old.places c (plan_of m k.borrow-calling.new.plan.now) frame.places k.args.to
+          target arguments k.args.top k.in_ok-it.field-0 =
+          subst (λ r. IfSome r (Called m k.borrow-calling.new.program.old.places c (plan_of m k.borrow-calling.new.plan.now)
+            frame.places k.args.to target arguments k.args.top)) k.in_ok-it.is (rw own (it (rw (sym own) ready.room))) in
+      let flushed : map promoted_of k.in_ok-flushed.field-0 ≡ B.passed_homes (plan_of m k.borrow-calling.new.plan.now) arguments frame.promoted =
+        grind (usual, ready.promoted, k.passed_homes-flushed.ensures.value m is c frame.places ready.declarations ready.environment) in
+      let kept = k.kept_call.ensures.value m is names c frame ready k.args.to target arguments k.args.top there (grind (usual, flushed)) in
+      grind (usual, kept, own, bottom, map-append (token_of names)))
+
+pub bodies-passing-impl-Inside-c-a-call_code-returns-in_err-flush_for_around : goal.bodies-passing-impl-Inside-c-a-call_code-returns-in_err-flush_for_around-goal
+bodies-passing-impl-Inside-c-a-call_code-returns-in_err-flush_for_around k =
+    let called = made_call {old = k.args.self.old} {new = k.borrow-calling.new} {h = k.args.h} {to = k.args.to}
+      {name = function_ref_of k.args.name.now} {arguments = map operand_of k.args.arguments.now} {top = k.args.top}
+      k.calling-it.result k.calling-it.ensures.value in
+    rw k.end-self (forget {old = k.args.self.old} {new = k.borrow-calling.new} {h = k.args.h} {goal = called_goal k.borrow-calling.new.program.old.places k.args.to
+          (function_ref_of k.args.name.now) (map operand_of k.args.arguments.now) k.args.top k.calling-it.result} called)
+
+pub bodies-passing-impl-Inside-c-a-call_code-returns-in_err-function_call : goal.bodies-passing-impl-Inside-c-a-call_code-returns-in_err-function_call-goal
+bodies-passing-impl-Inside-c-a-call_code-returns-in_err-function_call k =
+    let called = made_call {old = k.args.self.old} {new = k.borrow-calling.new} {h = k.args.h} {to = k.args.to}
+      {name = function_ref_of k.args.name.now} {arguments = map operand_of k.args.arguments.now} {top = k.args.top}
+      k.calling-it.result k.calling-it.ensures.value in
+    rw k.end-self (forget {old = k.args.self.old} {new = k.borrow-calling.new} {h = k.args.h} {goal = called_goal k.borrow-calling.new.program.old.places k.args.to
+          (function_ref_of k.args.name.now) (map operand_of k.args.arguments.now) k.args.top k.calling-it.result} called)
+
+pub bodies-passing-impl-Inside-c-a-call_code-returns : goal.bodies-passing-impl-Inside-c-a-call_code-returns-goal
+unfolding W.flush_code W.fill_code
+bodies-passing-impl-Inside-c-a-call_code-returns k =
+    let called = made_call {old = k.args.self.old} {new = k.borrow-calling.new} {h = k.args.h} {to = k.args.to}
+      {name = function_ref_of k.args.name.now} {arguments = map operand_of k.args.arguments.now} {top = k.args.top}
+      k.calling-it.result k.calling-it.ensures.value in
+    rw k.end-self (and_so {h = k.args.h} {old = k.args.self.old} {new = k.borrow-calling.new}
+        {first = called_goal k.borrow-calling.new.program.old.places k.args.to
+          (function_ref_of k.args.name.now) (map operand_of k.args.arguments.now) k.args.top k.calling-it.result} {goal = λ m names c plan frame. Written names (some tt) k.args.out.old k.args.out.new
+          (B.either frame k.args.self.old.program.old.stack_bottom c plan k.args.h.temporary
+            (B.kept_call frame k.args.self.old.program.old.stack_bottom c plan k.args.h.temporary k.args.to
+              (function_ref_of k.args.name.now) (map operand_of k.args.arguments.now) k.args.top) λ _.
+            W.around frame.promoted k.args.h.temporary
+              (B.call_statement frame k.args.self.old.program.old.stack_bottom c plan k.args.h.temporary k.args.to
+                (function_ref_of k.args.name.now) (map operand_of k.args.arguments.now) k.args.top))} called λ m is names c frame ready it.
+      let target = function_ref_of k.args.name.now in
+      let arguments = map operand_of k.args.arguments.now in
+      let limit = k.borrow-calling.new.program.old.stack_bottom in
+      let t = k.args.h.temporary in
+      let plan = plan_of m k.args.self.old.plan.now in
+      let own : k.borrow-calling.new.plan.now ≡ k.args.self.old.plan.now = grind (called.1) in
+      let bottom : limit ≡ k.args.self.old.program.old.stack_bottom = grind (called.1) in
+      let there : Called m k.borrow-calling.new.program.old.places c (plan_of m k.borrow-calling.new.plan.now) frame.places k.args.to
+          target arguments k.args.top k.in_ok-it.field-0 =
+          subst (λ r. IfSome r (Called m k.borrow-calling.new.program.old.places c (plan_of m k.borrow-calling.new.plan.now)
+            frame.places k.args.to target arguments k.args.top)) k.in_ok-it.is (rw own (it (rw (sym own) ready.room))) in
+      let flushed : map promoted_of k.in_ok-flushed.field-0 ≡ B.passed_homes (plan_of m k.borrow-calling.new.plan.now) arguments frame.promoted =
+        grind (usual, ready.promoted, k.passed_homes-flushed.ensures.value m is c frame.places ready.declarations ready.environment) in
+      let kept = k.kept_call.ensures.value m is names c frame ready k.args.to target arguments k.args.top there (grind (usual, flushed)) in
+      let made = k.function_call.ensures.value m is names c frame ready k.args.to target arguments k.args.top there in
+      let same = call_is frame limit c (plan_of m k.borrow-calling.new.plan.now) t k.args.to target arguments k.args.top there.home there.target there.laid (roomy there) in
+      let flushes = k.flush_for_around.ensures.value.1 names in
+      let below = k.flush_for_around.ensures.value.0 in
+      elim (split_option (B.call_statement frame limit c (plan_of m k.borrow-calling.new.plan.now) t k.args.to target arguments k.args.top)) [
+        | inl absent ↦ absurd (grind (usual, made, same, absent))
+        | inr (code, there) ↦
+            let whole = around_code {names = names} {a = k.args.out.old} {b = k.borrow-flush_for_around.new} {c = k.borrow-function_call.new} {d = k.args.out.new} frame.promoted t code (grind (usual, ready.promoted, below))
+              (grind (usual, ready.promoted, flushes)) (grind (usual, made, same, there)) (grind (usual, ready.promoted, k.fill_code.ensures.value names)) in
+            grind (usual, kept, own, bottom, there, whole)
+      ])

@@ -1,0 +1,146 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The assignments that no command computes, once their types and operands are known: which code the AnTT backend has for
+-- each, with every home in the frame and with the promoted ones in their locals.
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from Rattle.layout.specs.Handles use Meaning
+from Rattle.mir.specs.Meaning use binary_op_of, int_ty_of, operand_of, unary_op_of
+from Rattle.mir.types use rvalue-Operand as Operand
+from Rattle.wasm32.specs.Emitted use float_ty_of
+from Rattle.wasm32.specs.Meant use passed_of
+from Rattle.wasm32.types use
+    bodies-Form as Form, bodies-special-Floating as Floating, bodies-special-Hosted as Hosted,
+    bodies-special-Read as Read
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+use Rattle.wasm_theory.specs.Backend.Words as W
+use Rattle.wasm_theory.specs.Mini.Frames as F
+use Rattle.wasm_theory.specs.Mini.Item as I
+use Rattle.wasm_theory.specs.Mini.Statements.Calls as C
+from RattleDenotation.Context use Context
+from RattleLanguage.Options use bind, traverse
+from RattleLanguage.Syntax use Intrinsic, Rvalue, Ty, intrinsic
+from RattleLanguage.Syntax use Operand as SourceOperand
+use Wasm.Syntax as S
+from Wasm.Syntax use Code, done, ◌then◌, ◌⨾◌
+from native.List use length, replicate
+from std.List use List, [], map
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub form_of : Form → B.Form
+form_of (Form.AsAWord _) = B.as_a_word
+form_of (Form.AsAFloat f) = B.as_a_float (float_ty_of f)
+
+-- `B.cast_code`, which looks at types.
+abbrev pub cast_as : (from into : Form) → Option Code
+cast_as (Form.AsAWord _) (Form.AsAWord _) = none
+cast_as (Form.AsAWord ty) (Form.AsAFloat f) = B.int_to_float (int_ty_of ty) (float_ty_of f)
+cast_as (Form.AsAFloat f) (Form.AsAWord ty) = B.float_to_int (float_ty_of f) (int_ty_of ty)
+cast_as (Form.AsAFloat f) (Form.AsAFloat g) = some (B.float_change (float_ty_of f) (float_ty_of g))
+
+mod _ (frame : W.Frame) (limit : ℕ) where
+  abbrev pub passes : Read → Code
+  passes read = B.passed_code frame limit (passed_of read.it)
+
+  -- What `B.special` puts on the stack.
+  abbrev pub floats_around : Floating → Option Code
+  floats_around (Floating.Binary op ty a b) = bind (B.float_operation (binary_op_of op) (float_ty_of ty)) λ code.
+      some (passes a then B.to_float (float_ty_of ty) then passes b then B.to_float (float_ty_of ty) then code)
+  floats_around (Floating.Unary op ty a) =
+      bind (B.float_steps (unary_op_of op) (float_ty_of ty) (passes a then B.to_float (float_ty_of ty)))
+        λ steps. some (steps then B.from_float (float_ty_of ty))
+  floats_around (Floating.Cast from into a) = bind (cast_as from into) λ code.
+      some (passes a then B.to_form (form_of from) then code then B.from_form (form_of into))
+  floats_around (Floating.Constant bits) = some (W.number_code bits)
+
+  mod _ (context : Context) (plan : F.Plan) (temporary : ℕ) where
+    abbrev pub pushes : S.FloatTy → Read → Option Code
+    pushes f read = B.float_pushed frame limit context plan temporary f (operand_of read.a) (passed_of read.it)
+
+    -- What `B.float_code` gives.
+    abbrev pub floats_in : Floating → F.Home → Option Code
+    floats_in (Floating.Binary op ty a b) home =
+        bind (B.float_operation (binary_op_of op) (float_ty_of ty)) λ code.
+        bind (pushes (float_ty_of ty) a) λ first. bind (pushes (float_ty_of ty) b) λ second.
+        bind (B.binary_keep frame limit context plan temporary (B.float_arith (binary_op_of op) (float_ty_of ty))
+            (float_ty_of ty) code home)
+          λ kept. some (first then second then kept)
+    floats_in (Floating.Unary op ty a) home =
+        bind (pushes (float_ty_of ty) a) λ first.
+        bind (B.float_steps (unary_op_of op) (float_ty_of ty) first) λ steps.
+        bind (B.cast_keep frame limit context plan temporary (B.as_a_float (float_ty_of ty)) home)
+          λ kept. some (steps then kept)
+    floats_in (Floating.Cast from into a) home =
+        bind (cast_as from into) λ code.
+        bind (B.cast_pushed frame limit context plan temporary (form_of from) (operand_of a.a) (passed_of a.it)) λ first.
+        bind (B.cast_keep frame limit context plan temporary (form_of into) home)
+          λ kept. some (first then code then kept)
+    floats_in (Floating.Constant bits) home =
+        bind (B.cast_keep frame limit context plan temporary B.as_a_word home) λ kept. some (W.number_code bits then kept)
+
+    abbrev pub keeps : F.Home → Code
+    keeps = B.keep frame limit temporary
+
+    -- What the host does for `B.special`, but for where the result goes.
+    abbrev pub hosts : Hosted → Option Code
+    hosts (Hosted.Call host operands) =
+        bind (traverse (C.as_word context plan) (map operand_of operands.now)) λ passed.
+          some (B.all_passed frame limit passed then W.one (S.call host))
+    hosts (Hosted.System number operands) =
+        bind (traverse (B.call_word frame limit context plan temporary) (map operand_of operands.now)) λ passed.
+          some (W.number_code number then B.all_codes passed
+            then B.all_passed frame limit (replicate (6 - length passed) (C.a_number 0))
+            then W.one (S.call (B.host_index B.calls_system)))
+    hosts Hosted.Zero = some (W.number_code 0)
+
+abbrev pub HostFits : Hosted → Type 0
+HostFits (Hosted.Call host _) = host ≤ 8
+HostFits (Hosted.System _ operands) = length operands.now ≤ 6
+HostFits Hosted.Zero = Unit {0}
+
+mod _ (context : Context) (plan : F.Plan) where
+  -- The operands go in words so, and `rvalue` is this operation.
+  abbrev pub IsRead : Read → Type 0
+  IsRead read = C.as_word context plan (operand_of read.a) ≡ some (passed_of read.it)
+
+  pub record IsFloating (rvalue : Rvalue) (it : Floating) : Type 0 where
+    pub around : (frame : W.Frame) (limit temporary to : ℕ)
+        → B.special frame limit context plan temporary to rvalue
+          ≡ bind (plan.home to) λ home. bind (floats_around frame limit it) λ code.
+              some (code then B.keep frame limit temporary home)
+    pub direct : (frame : W.Frame) (limit temporary to : ℕ)
+        → B.float_code frame limit context plan temporary to rvalue
+          ≡ bind (plan.home to) λ home. floats_in frame limit context plan temporary it home
+
+  -- `none` for one that isn't the host's.
+  abbrev pub IsHosted : Intrinsic → List SourceOperand → Option Hosted → Type 0
+  IsHosted name operands (some it) =
+      HostFits it
+      × ((frame : W.Frame) (limit temporary to : ℕ)
+          → (B.special frame limit context plan temporary to (intrinsic name operands)
+              ≡ bind (plan.home to) λ home. bind (hosts frame limit context plan temporary it) λ code.
+                  some (code then B.keep frame limit temporary home))
+            × (B.atomic_code frame limit context plan temporary to (intrinsic name operands) ≡ none))
+  IsHosted name operands none = (frame : W.Frame) (limit temporary to : ℕ)
+      → B.special frame limit context plan temporary to (intrinsic name operands)
+        ≡ bind (B.atomic frame limit context plan temporary name operands to)
+            (W.command_code (record frame { promoted = [] }) temporary)
+
+  -- The same of a cast, whichever kind it is.
+  pub record IsCast (old new : Ty) (a : SourceOperand) (it : Floating) : Type 0 where
+    pub around : (frame : W.Frame) (limit temporary to : ℕ)
+        → B.number_cast frame limit context plan temporary to old new a
+          ≡ bind (plan.home to) λ home. bind (floats_around frame limit it) λ code.
+              some (code then B.keep frame limit temporary home)
+    pub direct : (frame : W.Frame) (limit temporary to : ℕ)
+        → B.number_cast_in frame limit context plan temporary to old new a
+          ≡ bind (plan.home to) λ home. floats_in frame limit context plan temporary it home
+
+-- An assignment that no command computes.
+abbrev pub assigned : W.Frame → (limit : ℕ) → Context → F.Plan → (temporary to : ℕ) → Rvalue → Option Code
+assigned frame limit context plan t to rvalue =
+    B.either frame limit context plan t (B.float_code frame limit context plan t to rvalue) λ _.
+      B.either frame limit context plan t (B.atomic_code frame limit context plan t to rvalue) λ _.
+        W.around frame.promoted t (B.special frame limit context plan t to rvalue)

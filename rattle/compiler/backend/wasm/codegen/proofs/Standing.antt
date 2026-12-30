@@ -1,8 +1,8 @@
 -- Copyright 2026 d-rattle contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- What the contracts of `words.rt` and `selecting.rt` ask for can be met by a program with more than one function: here
--- one names a static, and another function names another. So neither `Stands` nor `HasNoNull` is empty.
+-- What the contracts of `words.rt` ask for can be met by a program with more than one function: here one names a static,
+-- and another function names another. So `Stands` isn't empty.
 
 from RattleGenerated.Prelude use ThisTarget, ⊤
 mod Standing {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -15,7 +15,6 @@ from Rattle.wasm32.specs.Encoded use names_in
 use Rattle.wasm32.specs.Held as held
 from Rattle.wasm32.specs.Noted use WordNoted
 from Rattle.wasm32.specs.Placed use number_in
-from Rattle.wasm32.specs.Same use HasNoNull
 from Rattle.wasm32.specs.Walk use Stands, written_by
 from Rattle.wasm32.types use
     encoder-Encoded as Encoded, encoder-Module as Module, encoder-Piece as Piece,
@@ -29,11 +28,6 @@ use Wasm.Syntax as W
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use refl, ◌≡◌
-
--- An address stops at the largest `u64`, so nothing is at 0 unless the image starts there. Only `image` has to be
--- shown.
-pub has_no_null : (m : Module) (piece : Piece) → ¬ (m.image ≡ 0) → HasNoNull (names_in m piece)
-has_no_null m piece starts name = omega starts
 
 abbrev mine : Item
 mine = Item.Static 3
@@ -93,9 +87,6 @@ mod _ (code : Encoded) where
 
   abbrev names : Names
   names = names_in together piece
-
-  pub nothing_at_null : HasNoNull names
-  nothing_at_null = has_no_null together piece (omega only)
 
   only_mine : (item : Item) (number : ℕ)
       → number_in own.places.now item ≡ some number

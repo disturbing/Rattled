@@ -1,0 +1,463 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The steps that `bodies/running.rt` takes from one stage to the next.
+
+mod Levels where
+from Prim.Native.Nat use suc, ℕ
+from Rattle.layout.specs.Handles use Meaning
+from Rattle.mir.specs.Bodies use Body, body_of
+from Rattle.wasm32.crate.proofs.Emitting use tokens-then
+from Rattle.wasm32.crate.proofs.Walking use reversed_push
+from Rattle.wasm32.specs.Emitted use
+    Names, Token, block_begins, ends, if_begins, loop_begins, otherwise, single, token_of, tokens
+from Rattle.wasm32.specs.Held use Word
+from Rattle.wasm32.specs.Levels use
+    Fits, Joins, Past, Stage, both_arms, exits_of, finish, nothing_left, opened, run, run_left
+from Rattle.wasm32.specs.Same use IsCode
+from Rattle.wasm32.specs.Reversed use reversed
+from Rattle.wasm32.types use bodies-running-Level as Level, bodies-running-Rest as Rest,
+    bodies-running-Switching as Switching, bodies-running-Test as Test, syntax-Instr as Instr
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+use Rattle.wasm_theory.specs.Backend.Words as W
+use Rattle.wasm_theory.specs.Mini.Frames as F
+from RattleDenotation.Context use Context
+from RattleLanguage.Options use bind
+from RattleLanguage.Types use Concrete
+use Wasm.Syntax as S
+from Wasm.Syntax use Code, done, ◌then◌, ◌⨾◌
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub then_assoc : (a b c : Code) → (a then b) then c ≡ a then (b then c)
+then_assoc done _ _ = refl
+then_assoc (it ⨾ rest) b c = ap (λ code. it ⨾ code) (then_assoc rest b c)
+
+pub then_done : (a : Code) → a then done ≡ a
+then_done done = refl
+then_done (it ⨾ rest) = ap (λ code. it ⨾ code) (then_done rest)
+
+pub just : (x : Option Code) → bind x (λ later. some (done then later)) ≡ x
+just (some _) = refl
+just none = refl
+
+-- Code before code.
+pub before_that : (a b : Code) (x : Option Code)
+    → bind (bind x λ later. some (b then later)) (λ later. some (a then later)) ≡ bind x λ later. some ((a then b) then later)
+before_that a b (some c) = ap some (sym (then_assoc a b c))
+before_that _ _ none = refl
+
+mod _ {m : Meaning} {names : Names} {frame : W.Frame} {limit : ℕ} {context : Context} {plan : F.Plan} {t : ℕ}
+    {result : Concrete} where
+  abbrev At : Option Code → List Token → List (Level Word) → List ℕ → List Instr → (List ℕ → Option Code) → Type 0
+  At = Stage m names frame limit context plan t result
+
+  -- The body goes on with some code.
+  pub goes_on : {total : Option Code} {start : List Token} {levels : List (Level Word)} {exits : List ℕ}
+      {out new : List Instr} {left next : List ℕ → Option Code} (first : Code)
+      → At total start levels exits out left
+      → map (token_of names) new ≡ map (token_of names) out ++ tokens first
+      → left (exits_of (reversed levels)) ≡ bind (next (exits_of (reversed levels))) (λ later. some (first then later))
+      → At total start levels exits new next
+  goes_on {start} {levels} {next} first it emits is = record {
+    pasts = it.pasts;
+    code = it.code then first;
+    fits = it.fits;
+    exiting = it.exiting;
+    written = grind (emits, it.written, tokens-then, append_assoc);
+    whole = it.whole ∙ ap (finish m names frame limit context plan t result (reversed levels) it.pasts)
+      (ap (λ x. bind x λ later. some (it.code then later)) is ∙ before_that it.code first (next (exits_of (reversed levels))));
+  }
+
+  -- What is left, said in another way.
+  pub same_left : {total : Option Code} {start : List Token} {levels : List (Level Word)} {exits : List ℕ}
+      {out : List Instr} {left next : List ℕ → Option Code}
+      → At total start levels exits out left
+      → left (exits_of (reversed levels)) ≡ next (exits_of (reversed levels))
+      → At total start levels exits out next
+  same_left {levels} it is = record {
+    pasts = it.pasts; code = it.code; fits = it.fits; exiting = it.exiting; written = it.written;
+    whole = it.whole ∙ ap (finish m names frame limit context plan t result (reversed levels) it.pasts)
+      (ap (λ x. bind x λ later. some (it.code then later)) is);
+  }
+
+  -- A body begins.
+  pub push : {total : Option Code} {start : List Token} {levels : List (Level Word)} {exits exits' : List ℕ}
+      {out out' : List Instr} {left next : List ℕ → Option Code} (level : Level Word) (past : Past)
+      (it : At total start levels exits out left)
+      → Fits m names frame limit context plan t result start (level ∷ reversed levels) (past ∷ it.pasts)
+      → reversed exits' ≡ exits_of (level ∷ reversed levels)
+      → map (token_of names) out' ≡ opened start (level ∷ reversed levels) (past ∷ it.pasts)
+      → finish m names frame limit context plan t result (reversed levels) it.pasts
+          (bind (left (exits_of (reversed levels))) λ later. some (it.code then later))
+        ≡ finish m names frame limit context plan t result (level ∷ reversed levels) (past ∷ it.pasts)
+            (next (exits_of (level ∷ reversed levels)))
+      → At total start (levels ++ [ level ]) exits' out' next
+  push {total} {start} {levels} {exits' = exits'} {out' = out'} {next = next} level past it fits exiting written whole =
+      let its = past ∷ it.pasts in
+      let is = sym (reversed_push levels level) in
+      record {
+        pasts = its;
+        code = done;
+        fits = subst (λ (l : List (Level Word)). Fits m names frame limit context plan t result start l its) is fits;
+        exiting = subst (λ (l : List (Level Word)). reversed exits' ≡ exits_of l) is exiting;
+        written = subst (λ (l : List (Level Word)). map (token_of names) out' ≡ opened start l its ++ []) is
+          (written ∙ sym (append-nil _));
+        whole = subst (λ (l : List (Level Word)). total ≡ finish m names frame limit context plan t result l its
+            (bind (next (exits_of l)) λ later. some (done then later))) is
+          (it.whole ∙ whole ∙ ap (finish m names frame limit context plan t result (level ∷ reversed levels) its)
+            (sym (just (next (exits_of (level ∷ reversed levels))))));
+      }
+
+  -- A body has ended, and the levels around it are these.
+  pub record Popped (total : Option Code) (start : List Token) (level : Level Word) (others : List (Level Word))
+      (exits : List ℕ) (out : List Instr) : Type 0 where
+    pub past : Past
+    pub pasts : List Past
+    pub code : Code
+    pub fits : Fits m names frame limit context plan t result start (level ∷ others) (past ∷ pasts)
+    pub exiting : reversed exits ≡ exits_of (level ∷ others)
+    pub written : map (token_of names) out ≡ opened start (level ∷ others) (past ∷ pasts) ++ tokens code
+    pub whole : total ≡ finish m names frame limit context plan t result (level ∷ others) (past ∷ pasts) (some code)
+
+  pub pop : {total : Option Code} {start : List Token} {levels : List (Level Word)} {exits : List ℕ}
+      {out : List Instr} {level : Level Word} {others : List (Level Word)}
+      → At total start levels exits out (nothing_left m names frame limit context plan t result)
+      → reversed levels ≡ level ∷ others
+      → Popped total start level others exits out
+  pop {total} {start} {levels} {exits} {out} {level} {others} it is =
+      let fits : Fits m names frame limit context plan t result start (level ∷ others) it.pasts =
+        subst (λ (l : List (Level Word)). Fits m names frame limit context plan t result start l it.pasts) is it.fits in
+      let exiting : reversed exits ≡ exits_of (level ∷ others) = it.exiting ∙ ap exits_of is in
+      let written : map (token_of names) out ≡ opened start (level ∷ others) it.pasts ++ tokens it.code =
+        subst (λ (l : List (Level Word)). map (token_of names) out ≡ opened start l it.pasts ++ tokens it.code) is it.written in
+      let whole : total ≡ finish m names frame limit context plan t result (level ∷ others) it.pasts (some it.code) =
+        subst (λ (l : List (Level Word)). total ≡ finish m names frame limit context plan t result l it.pasts (some it.code)) is
+          (it.whole ∙ ap (λ c. finish m names frame limit context plan t result (reversed levels) it.pasts (some c)) (then_done it.code)) in
+      parts it.pasts it.code fits exiting written whole
+    where
+    parts : (pasts : List Past) (code : Code)
+        → Fits m names frame limit context plan t result start (level ∷ others) pasts
+        → reversed exits ≡ exits_of (level ∷ others)
+        → map (token_of names) out ≡ opened start (level ∷ others) pasts ++ tokens code
+        → total ≡ finish m names frame limit context plan t result (level ∷ others) pasts (some code)
+        → Popped total start level others exits out
+    parts (past ∷ pasts) code fits exiting written whole = record {
+      past = past; pasts = pasts; code = code; fits = fits; exiting = exiting; written = written; whole = whole;
+    }
+    parts [] _ fits _ _ _ = absurd fits
+
+  -- Back in the body around it, with that code.
+  pub back : {total : Option Code} {start : List Token} {levels : List (Level Word)} {exits : List ℕ}
+      {out : List Instr} {left : List ℕ → Option Code} (pasts : List Past) (code : Code)
+      → Fits m names frame limit context plan t result start (reversed levels) pasts
+      → reversed exits ≡ exits_of (reversed levels)
+      → map (token_of names) out ≡ opened start (reversed levels) pasts ++ tokens code
+      → total ≡ finish m names frame limit context plan t result (reversed levels) pasts
+          (bind (left (exits_of (reversed levels))) λ later. some (code then later))
+      → At total start levels exits out left
+  back pasts code fits exiting written whole = record {
+    pasts = pasts; code = code; fits = fits; exiting = exiting; written = written; whole = whole;
+  }
+
+-- ---- Each kind of level
+
+abbrev no_arms : (before first : Code) → Past
+no_arms before first = record { before = before; joined = λ _ _. none; first = first }
+
+mod _ {m : Meaning} {names : Names} {frame : W.Frame} {limit : ℕ} {context : Context} {plan : F.Plan} {t : ℕ}
+    {result : Concrete} {total : Option Code} {start : List Token} where
+  abbrev Now : List (Level Word) → List ℕ → List Instr → (List ℕ → Option Code) → Type 0
+  Now = Stage m names frame limit context plan t result total start
+
+  abbrev Body_of : Rest → List ℕ → Option Code
+  Body_of = run m names frame limit context plan t result
+
+  pub open_same : {levels : List (Level Word)} {exits : List ℕ} {out out' : List Instr} {left next : List ℕ → Option Code}
+      (begun : Code) (rest : Rest)
+      → Now levels exits out left
+      → map (token_of names) out' ≡ map (token_of names) out ++ tokens begun
+      → left (exits_of (reversed levels)) ≡ bind (next (exits_of (reversed levels))) (λ i.
+          bind (Body_of rest (exits_of (reversed levels))) λ later. some (begun then (i then later)))
+      → Now (levels ++ [ Level.Same rest ]) exits out' next
+  open_same {levels} {next = next} begun rest it emits is =
+      push (Level.Same rest) (no_arms (it.code then begun) done) it (it.fits, tt) it.exiting
+        (grind (emits, it.written, tokens-then, append_assoc))
+        (ap (finish m names frame limit context plan t result (reversed levels) it.pasts)
+          (ap (λ x. bind x λ later. some (it.code then later)) is
+            ∙ under (next (exits_of (reversed levels))) (Body_of rest (exits_of (reversed levels)))))
+    where
+    under : (x y : Option Code)
+        → bind (bind x (λ i. bind y λ later. some (begun then (i then later)))) (λ later. some (it.code then later))
+          ≡ bind x (λ i. bind y λ later. some ((it.code then begun) then (i then later)))
+    under (some i) (some later) = ap some (sym (then_assoc it.code begun (i then later)))
+    under (some _) none = refl
+    under none _ = refl
+
+  pub open_block : {levels : List (Level Word)} {exits exits' : List ℕ} {out out' : List Instr}
+      {left next : List ℕ → Option Code} (rest : Rest)
+      → Now levels exits out left
+      → map (token_of names) out' ≡ map (token_of names) out ++ [ block_begins S.plain ]
+      → exits' ≡ exits ++ [ rest.depth ]
+      → left (exits_of (reversed levels)) ≡ bind (next (rest.depth ∷ exits_of (reversed levels))) (λ i.
+          bind (Body_of rest (exits_of (reversed levels))) λ later. some (S.block S.plain i ⨾ later))
+      → Now (levels ++ [ Level.Block rest ]) exits' out' next
+  open_block {levels} {exits = exits} {next = next} rest it emits leaves is =
+      push (Level.Block rest) (no_arms it.code done) it (it.fits, tt)
+        (ap reversed leaves ∙ reversed_push exits rest.depth ∙ ap (λ e. rest.depth ∷ e) it.exiting)
+        (grind (emits, it.written, append_assoc))
+        (ap (finish m names frame limit context plan t result (reversed levels) it.pasts)
+          (ap (λ x. bind x λ later. some (it.code then later)) is
+            ∙ under (next (rest.depth ∷ exits_of (reversed levels))) (Body_of rest (exits_of (reversed levels)))))
+    where
+    under : (x y : Option Code)
+        → bind (bind x (λ i. bind y λ later. some (S.block S.plain i ⨾ later))) (λ later. some (it.code then later))
+          ≡ bind x (λ i. bind y λ later. some (it.code then (S.block S.plain i ⨾ later)))
+    under (some i) (some later) = refl
+    under (some _) none = refl
+    under none _ = refl
+
+  pub open_loop : {levels : List (Level Word)} {exits exits' : List ℕ} {out out' : List Instr}
+      {left next : List ℕ → Option Code} (rest : Rest)
+      → Now levels exits out left
+      → map (token_of names) out' ≡ map (token_of names) out ++ [ loop_begins S.plain ]
+      → exits' ≡ exits ++ [ rest.depth ]
+      → left (exits_of (reversed levels)) ≡ bind (next (rest.depth ∷ exits_of (reversed levels))) (λ i.
+          bind (Body_of rest (exits_of (reversed levels))) λ later. some (S.loop S.plain (i then W.one (S.br 0)) ⨾ later))
+      → Now (levels ++ [ Level.Loop rest ]) exits' out' next
+  open_loop {levels} {exits = exits} {next = next} rest it emits leaves is =
+      push (Level.Loop rest) (no_arms it.code done) it (it.fits, tt)
+        (ap reversed leaves ∙ reversed_push exits rest.depth ∙ ap (λ e. rest.depth ∷ e) it.exiting)
+        (grind (emits, it.written, append_assoc))
+        (ap (finish m names frame limit context plan t result (reversed levels) it.pasts)
+          (ap (λ x. bind x λ later. some (it.code then later)) is
+            ∙ under (next (rest.depth ∷ exits_of (reversed levels))) (Body_of rest (exits_of (reversed levels)))))
+    where
+    under : (x y : Option Code)
+        → bind (bind x (λ i. bind y λ later. some (S.loop S.plain (i then W.one (S.br 0)) ⨾ later)))
+            (λ later. some (it.code then later))
+          ≡ bind x (λ i. bind y λ later. some (it.code then (S.loop S.plain (i then W.one (S.br 0)) ⨾ later)))
+    under (some i) (some later) = refl
+    under (some _) none = refl
+    under none _ = refl
+
+  pub open_first : {levels : List (Level Word)} {exits : List ℕ} {out out' : List Instr} {left : List ℕ → Option Code}
+      (test : Test Word) (on_true on_false : Body) (rest inside : Rest) (joined : (a b : Code) → Option Code)
+      → Now levels exits out left
+      → out' ≡ []
+      → inside ≡ record { body = on_true; top = rest.top; depth = suc rest.depth }
+      → Joins m names frame limit context plan t result test rest (exits_of (reversed levels)) joined
+      → left (exits_of (reversed levels))
+        ≡ both_arms m names frame limit context plan t result on_true on_false joined rest (exits_of (reversed levels))
+      → Now (levels ++ [ Level.First out test on_false rest ]) exits out' (Body_of inside)
+  open_first {levels} {out = out} test on_true on_false rest inside joined it empty same joins is =
+      push (Level.First out test on_false rest) (record { before = it.code; joined = joined; first = done }) it
+        (it.fits, (it.written, joins)) it.exiting (ap (map (token_of names)) empty)
+        (rw same (ap (finish m names frame limit context plan t result (reversed levels) it.pasts)
+          (ap (λ x. bind x λ later. some (it.code then later)) is
+            ∙ under (B.run_body frame limit context plan t result (body_of on_true) rest.top (suc rest.depth) (exits_of (reversed levels)))
+                (B.run_body frame limit context plan t result (body_of on_false) rest.top (suc rest.depth) (exits_of (reversed levels)))
+                (Body_of rest (exits_of (reversed levels))))))
+    where
+    under : (x y z : Option Code)
+        → bind (bind x λ a. bind y λ b. bind (joined a b) λ j. bind z λ later. some (j then later)) (λ later. some (it.code then later))
+          ≡ bind x λ a. bind y λ b. bind (joined a b) λ j. bind z λ later. some (it.code then (j then later))
+    under (some a) (some b) (some z) = elim (joined a b) as (λ j. bind (bind j λ j. some (j then z)) (λ later. some (it.code then later))
+        ≡ bind j λ j. some (it.code then (j then z))) [ | some _ ↦ refl | none ↦ refl ]
+    under (some a) (some b) none = elim (joined a b) as (λ (j : Option Code). bind {B = Code} (bind {B = Code} j λ _. none) (λ later. some (it.code then later))
+        ≡ bind {B = Code} j λ _. none) [ | some _ ↦ refl | none ↦ refl ]
+    under (some _) none _ = refl
+    under none _ _ = refl
+
+  pub open_arm : {levels : List (Level Word)} {exits : List ℕ} {out before out' : List Instr}
+      {left next : List ℕ → Option Code} (test : Code) (others : Switching Word)
+      → Now levels exits out left
+      → out' ≡ []
+      → map (token_of names) before ≡ map (token_of names) out ++ tokens test
+      → left (exits_of (reversed levels)) ≡ bind (next (exits_of (reversed levels))) (λ a.
+          bind (run_left m names frame limit context plan t result others (exits_of (reversed levels))) λ b.
+            some (test then (S.eqz S.i64 ⨾ S.if S.plain b a ⨾ done)))
+      → Now (levels ++ [ Level.Arm before others ]) exits out' next
+  open_arm {levels} {before = before} {next = next} test others it empty emits is =
+      push (Level.Arm before others) (no_arms (it.code then test) done) it
+        (it.fits, grind (emits, it.written, tokens-then, append_assoc)) it.exiting (ap (map (token_of names)) empty)
+        (ap (finish m names frame limit context plan t result (reversed levels) it.pasts)
+          (ap (λ x. bind x λ later. some (it.code then later)) is
+            ∙ under (next (exits_of (reversed levels))) (run_left m names frame limit context plan t result others (exits_of (reversed levels)))))
+    where
+    under : (x y : Option Code)
+        → bind (bind x (λ a. bind y λ b. some (test then (S.eqz S.i64 ⨾ S.if S.plain b a ⨾ done)))) (λ later. some (it.code then later))
+          ≡ bind x (λ a. bind y λ b. some ((it.code then test) then (S.eqz S.i64 ⨾ S.if S.plain b a ⨾ done)))
+    under (some a) (some b) = ap some (sym (then_assoc it.code test _))
+    under (some _) none = refl
+    under none _ = refl
+
+  -- ---- And its end
+
+  abbrev Over : List (Level Word) → List ℕ → List Instr → Type 0
+  Over levels exits out = Now levels exits out (nothing_left m names frame limit context plan t result)
+
+  same_tail : {a b : ℕ} {xs ys : List ℕ} → a ∷ xs ≡ b ∷ ys → xs ≡ ys
+  same_tail is = grind only (is)
+
+  pub close_same : {old levels : List (Level Word)} {exits : List ℕ} {out : List Instr} {rest : Rest}
+      → Over old exits out → reversed old ≡ Level.Same rest ∷ reversed levels → Now levels exits out (Body_of rest)
+  close_same {levels = levels} {rest = rest} it is =
+      let was = pop it is in
+      back was.pasts (was.past.before then was.code) was.fits.0 was.exiting
+        (grind (was.written, tokens-then, append_assoc))
+        (was.whole ∙ ap (finish m names frame limit context plan t result (reversed levels) was.pasts)
+          (under (Body_of rest (exits_of (reversed levels))) was.past.before was.code))
+    where
+    under : (x : Option Code) (a b : Code) → bind x (λ later. some (a then (b then later))) ≡ bind x λ later. some ((a then b) then later)
+    under (some c) a b = ap some (sym (then_assoc a b c))
+    under none _ _ = refl
+
+  pub close_block : {old levels : List (Level Word)} {exits exits' : List ℕ} {out out' : List Instr} {rest : Rest} {last : ℕ}
+      → Over old exits out → reversed old ≡ Level.Block rest ∷ reversed levels
+      → reversed exits ≡ last ∷ reversed exits'
+      → map (token_of names) out' ≡ map (token_of names) out ++ [ ends ]
+      → Now levels exits' out' (Body_of rest)
+  close_block {levels = levels} {rest = rest} it is leaves emits =
+      let was = pop it is in
+      back was.pasts (was.past.before then W.one (S.block S.plain was.code)) was.fits.0
+        (same_tail (sym leaves ∙ was.exiting))
+        (grind (emits, was.written, tokens-then, append_assoc, append-nil))
+        (was.whole ∙ ap (finish m names frame limit context plan t result (reversed levels) was.pasts)
+          (under (Body_of rest (exits_of (reversed levels))) was.past.before was.code))
+    where
+    under : (x : Option Code) (a b : Code) → bind x (λ later. some (a then (S.block S.plain b ⨾ later)))
+        ≡ bind x λ later. some ((a then W.one (S.block S.plain b)) then later)
+    under (some c) a b = ap some (sym (then_assoc a (W.one (S.block S.plain b)) c))
+    under none _ _ = refl
+
+  pub close_loop : {old levels : List (Level Word)} {exits exits' : List ℕ} {out out' : List Instr} {rest : Rest} {last : ℕ}
+      → Over old exits out → reversed old ≡ Level.Loop rest ∷ reversed levels
+      → reversed exits ≡ last ∷ reversed exits'
+      → map (token_of names) out' ≡ map (token_of names) out ++ (single (S.br 0) ∷ [ ends ])
+      → Now levels exits' out' (Body_of rest)
+  close_loop {levels = levels} {rest = rest} it is leaves emits =
+      let was = pop it is in
+      back was.pasts (was.past.before then W.one (S.loop S.plain (was.code then W.one (S.br 0)))) was.fits.0
+        (same_tail (sym leaves ∙ was.exiting))
+        (grind (emits, was.written, tokens-then, append_assoc, append-nil))
+        (was.whole ∙ ap (finish m names frame limit context plan t result (reversed levels) was.pasts)
+          (under (Body_of rest (exits_of (reversed levels))) was.past.before was.code))
+    where
+    under : (x : Option Code) (a b : Code) → bind x (λ later. some (a then (S.loop S.plain (b then W.one (S.br 0)) ⨾ later)))
+        ≡ bind x λ later. some ((a then W.one (S.loop S.plain (b then W.one (S.br 0)))) then later)
+    under (some c) a b = ap some (sym (then_assoc a (W.one (S.loop S.plain (b then W.one (S.br 0)))) c))
+    under none _ _ = refl
+
+  -- From the first arm to the second.
+  pub next_side : {old levels : List (Level Word)} {exits : List ℕ} {out out' before : List Instr} {test : Test Word}
+      {on_false : Body} {rest inside : Rest}
+      → Over old exits out → reversed old ≡ Level.First before test on_false rest ∷ reversed levels
+      → out' ≡ []
+      → inside ≡ record { body = on_false; top = rest.top; depth = suc rest.depth }
+      → Now (levels ++ [ Level.Second before test out rest ]) exits out' (Body_of inside)
+  next_side {levels = levels} {exits} {out = out} {out' = out'} {before = before} {test = test} {rest = rest} {inside = inside} it is empty same =
+      let was = pop it is in
+      let own = Level.Second before test out rest in
+      let its = record was.past { first = was.code } ∷ was.pasts in
+      let known = sym (reversed_push levels own) in
+      back its done
+        (subst (λ (l : List (Level Word)). Fits m names frame limit context plan t result start l its) known
+          (was.fits.0, (was.fits.1.0, (was.fits.1.1, was.written))))
+        (subst (λ (l : List (Level Word)). reversed exits ≡ exits_of l) known was.exiting)
+        (subst (λ (l : List (Level Word)). map (token_of names) out' ≡ opened start l its ++ []) known (ap (map (token_of names)) empty))
+        (subst (λ (l : List (Level Word)). total ≡ finish m names frame limit context plan t result l its
+            (bind (Body_of inside (exits_of l)) λ later. some (done then later))) known
+          (was.whole ∙ rw same (ap (finish m names frame limit context plan t result (own ∷ reversed levels) its)
+            (sym (just _)))))
+
+  -- Both arms are done.
+  pub record Joining (levels : List (Level Word)) (exits : List ℕ) (before : List Instr) (test : Test Word)
+      (on_true on_false : List Instr) (rest : Rest) : Type 0 where
+    pub joined : (a b : Code) → Option Code
+    pub a : Code
+    pub b : Code
+    pub exiting : reversed exits ≡ exits_of (reversed levels)
+    pub joins : Joins m names frame limit context plan t result test rest (exits_of (reversed levels)) joined
+    pub is_a : IsCode names on_true a
+    pub is_b : IsCode names on_false b
+    pub then_on : (code : Code) {new : List Instr} → joined a b ≡ some code
+        → map (token_of names) new ≡ map (token_of names) before ++ tokens code
+        → Now levels exits new (Body_of rest)
+
+  pub both_done : {old levels : List (Level Word)} {exits : List ℕ} {out before : List Instr} {test : Test Word}
+      {on_true : List Instr} {rest : Rest}
+      → Over old exits out → reversed old ≡ Level.Second before test on_true rest ∷ reversed levels
+      → Joining levels exits before test on_true out rest
+  both_done {levels = levels} {rest = rest} it is =
+      let was = pop it is in
+      record {
+        joined = was.past.joined; a = was.past.first; b = was.code; exiting = was.exiting;
+        joins = was.fits.1.1.0; is_a = was.fits.1.1.1; is_b = was.written;
+        then_on = λ code gives emits.
+          back was.pasts (was.past.before then code) was.fits.0 was.exiting
+            (grind (emits, was.fits.1.0, tokens-then, append_assoc))
+            (was.whole ∙ ap (finish m names frame limit context plan t result (reversed levels) was.pasts)
+              (ap (λ (x : Option Code). bind x λ j. bind (Body_of rest (exits_of (reversed levels))) λ later.
+                  some (was.past.before then (j then later))) gives
+                ∙ under (Body_of rest (exits_of (reversed levels))) was.past.before code));
+      }
+    where
+    under : (x : Option Code) (a b : Code) → bind x (λ later. some (a then (b then later))) ≡ bind x λ later. some ((a then b) then later)
+    under (some c) a b = ap some (sym (then_assoc a b c))
+    under none _ _ = refl
+
+  -- From an arm of a `Switch` to those after it, whose code comes first.
+  pub to_others : {old levels : List (Level Word)} {exits : List ℕ} {out out' before : List Instr} {others : Switching Word}
+      → Over old exits out → reversed old ≡ Level.Arm before others ∷ reversed levels
+      → map (token_of names) out' ≡ map (token_of names) before ++ (single (S.eqz S.i64) ∷ [ if_begins S.plain ])
+      → Now (levels ++ [ Level.Else out ]) exits out' (run_left m names frame limit context plan t result others)
+  to_others {levels = levels} {exits} {out = out} {out' = out'} {others = others} it is emits =
+      let was = pop it is in
+      let own = Level.Else out in
+      let its = no_arms (was.past.before then W.one (S.eqz S.i64)) was.code ∷ was.pasts in
+      let known = sym (reversed_push levels own) in
+      let left = run_left m names frame limit context plan t result others in
+      back its done
+        (subst (λ (l : List (Level Word)). Fits m names frame limit context plan t result start l its) known (was.fits.0, was.written))
+        (subst (λ (l : List (Level Word)). reversed exits ≡ exits_of l) known was.exiting)
+        (subst (λ (l : List (Level Word)). map (token_of names) out' ≡ opened start l its ++ []) known
+          (grind (emits, was.fits.1, tokens-then, append_assoc, append-nil)))
+        (subst (λ (l : List (Level Word)). total ≡ finish m names frame limit context plan t result l its
+            (bind (left (exits_of l)) λ later. some (done then later))) known
+          (was.whole ∙ ap (finish m names frame limit context plan t result (reversed levels) was.pasts)
+            (under (left (exits_of (reversed levels))) was.past.before was.code)))
+    where
+    under : (x : Option Code) (before a : Code)
+        → bind x (λ b. some (before then (S.eqz S.i64 ⨾ S.if S.plain b a ⨾ done)))
+          ≡ bind (bind x λ later. some (done then later)) λ b. some ((before then W.one (S.eqz S.i64)) then (S.if S.plain b a ⨾ done))
+    under (some b) before a = ap some (sym (then_assoc before (W.one (S.eqz S.i64)) (S.if S.plain b a ⨾ done)))
+    under none _ _ = refl
+
+  pub close_else : {old levels : List (Level Word)} {exits : List ℕ} {out out' arm : List Instr}
+      → Over old exits out → reversed old ≡ Level.Else arm ∷ reversed levels
+      → map (token_of names) out' ≡ map (token_of names) out ++ (otherwise ∷ (map (token_of names) arm ++ [ ends ]))
+      → Over levels exits out'
+  close_else {levels = levels} it is emits =
+      let was = pop it is in
+      back was.pasts (was.past.before then W.one (S.if S.plain was.code was.past.first)) was.fits.0 was.exiting
+        (grind (emits, was.written, was.fits.1, tokens-then, append_assoc, append-nil))
+        (was.whole ∙ ap (λ c. finish m names frame limit context plan t result (reversed levels) was.pasts (some c))
+          (sym (then_done (was.past.before then W.one (S.if S.plain was.code was.past.first)))))
+
+  -- Nothing is around it any more.
+  pub all_done : {exits : List ℕ} {out : List Instr} {levels : List (Level Word)} → levels ≡ [] → Over levels exits out
+      → (code : Code) × (total ≡ some code) × (map (token_of names) out ≡ start ++ tokens code)
+  all_done {out = out} is it = ended (subst (λ l. Over l _ out) is it)
+    where
+    ended : {exits : List ℕ} → Over [] exits out
+        → (code : Code) × (total ≡ some code) × (map (token_of names) out ≡ start ++ tokens code)
+    ended it = (it.code, it.whole ∙ ap some (then_done it.code), it.written)
+
+  pub nothing_yet : {left : Option Code} → total ≡ left → {out : List Instr} → map (token_of names) out ≡ start
+      → {next : List ℕ → Option Code} → next [] ≡ left → Now [] [] out next
+  nothing_yet is {out} empty {next} same = record {
+    pasts = []; code = done; fits = tt; exiting = refl; written = empty ∙ sym (append-nil start);
+    whole = is ∙ sym same ∙ sym (just (next []));
+  }

@@ -1,0 +1,177 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A whole function, and that the choice of its homes changes nothing.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Wholes {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌^◌
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use copied, usual
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.crate.proofs.Attempt use Planned, attempt, function_so, is_nothing
+from Rattle.wasm32.crate.proofs.Emitting use tokens-then
+from Rattle.wasm32.crate.proofs.Ready use earlier
+from Rattle.wasm32.crate.proofs.Rehomed use finished, rehomed
+from Rattle.wasm32.specs.Commands use chain, learn
+from Rattle.wasm32.specs.Emitted use token_of, value_ty_of
+from Rattle.wasm32.specs.Same use promoted_of
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+use Rattle.wasm_theory.specs.Backend.Words as W
+from RattleLanguage.Proofs.Usable.Lists use split_option
+from RattleGenerated.Prelude use Bool
+from Rattle.wasm32.specs.Ready use GivesFunction, Named
+from Rattle.layout.specs.Handles use value_of
+from Rattle.layout.specs.Interpreting use Learns
+from Rattle.wasm32.types use mini-program-Inside as Inside, mini-program-Places as Places
+from RattleLemmas.Proofs.Options use IfSome_found
+from native.List use length, length-map, replicate
+from std.Bool use false, not, true, ◌&&◌
+from std.List use [], ◌++◌, append-nil, append_assoc, map, map-append
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub bodies-functions-entry_words-loop-index-preserved : goal.bodies-functions-entry_words-loop-index-preserved-goal
+unfolding B.entry_words
+bodies-functions-entry_words-loop-index-preserved k =
+    let left : B.in_arguments k.args.count - k.loop-index.index ≡ suc (B.in_arguments k.args.count - suc k.loop-index.index) =
+      omega (k.loop-index-test.is, k.min.ensures.value) in
+    grind (usual, left, k.loop-index.invariant, k.spare_depth-depth.ensures.value, k.min.ensures.value, map-append promoted_of, append_assoc)
+
+pub bodies-functions-entry_words-returns : goal.bodies-functions-entry_words-returns-goal
+unfolding B.entry_words
+bodies-functions-entry_words-returns k =
+    let left : B.in_arguments k.args.count - k.loop-index.index ≡ 0 = omega (k.loop-index-test.is, k.min.ensures.value) in
+    grind (usual, left, k.loop-index.invariant, append-nil)
+
+pub bodies-functions-numbered_from-loop-p-preserved : goal.bodies-functions-numbered_from-loop-p-preserved-goal
+unfolding B.numbered_from
+bodies-functions-numbered_from-loop-p-preserved k =
+    λ rest. grind (usual, rest, k.loop-p.invariant)
+
+pub bodies-functions-numbered_from-returns : goal.bodies-functions-numbered_from-returns-goal
+unfolding B.numbered_from
+bodies-functions-numbered_from-returns k =
+    grind (usual, k.loop-p.invariant)
+
+pub bodies-functions-stub-returns : goal.bodies-functions-stub-returns-goal
+bodies-functions-stub-returns k names frame limit count is =
+    grind (usual, is, k.stops.ensures.value names B.overflows, k.function_type.ensures.value count)
+
+pub bodies-functions-impl-Inside-c-a-compiled_with-loop-p-preserved : goal.bodies-functions-impl-Inside-c-a-compiled_with-loop-p-preserved-goal
+unfolding B.promoted_types
+bodies-functions-impl-Inside-c-a-compiled_with-loop-p-preserved k =
+    grind (usual, k.loop-p.invariant, map-append value_ty_of, append_assoc)
+
+pub bodies-functions-impl-Inside-c-a-compiled_with-loop-locals-init : goal.bodies-functions-impl-Inside-c-a-compiled_with-loop-locals-init-goal
+unfolding B.promoted_types
+bodies-functions-impl-Inside-c-a-compiled_with-loop-locals-init k =
+    grind (usual, k.loop-p.invariant, append-nil)
+
+pub bodies-functions-impl-Inside-c-a-compiled_with-loop-locals-preserved : goal.bodies-functions-impl-Inside-c-a-compiled_with-loop-locals-preserved-goal
+unfolding replicate
+bodies-functions-impl-Inside-c-a-compiled_with-loop-locals-preserved k =
+    let left : 3 - k.loop-locals.for-counter ≡ suc (3 - suc k.loop-locals.for-counter) = omega (k.loop-locals-test.is) in
+    grind (usual, left, k.loop-locals.invariant, map-append value_ty_of, append_assoc)
+
+pub bodies-functions-impl-Inside-c-a-compiled_with-returns : goal.bodies-functions-impl-Inside-c-a-compiled_with-returns-goal
+unfolding B.compiled_with
+bodies-functions-impl-Inside-c-a-compiled_with-returns k =
+    let ran = k.run_body.ensures.value in
+    let homes : map promoted_of k.with_address-homes.result ≡ B.with_address k.args.kept (map promoted_of k.args.own.now) =
+      k.with_address-homes.ensures.value in
+    let entering : map promoted_of k.borrow-extend_from_slice.new
+        ≡ B.with_address k.args.kept (B.entry_words 0 (B.in_arguments k.args.count) ++ map promoted_of k.args.own.now) =
+      grind (usual, copied k.extend_from_slice.ensures.value.1, k.extend_from_slice.ensures.value.2, k.with_address-entering.ensures.value,
+        k.deref.ensures.value, k.entry_words.ensures.value, map-append promoted_of) in
+    let counted : k.in_ok-temporary.field-0 ≡ 6 + length (map promoted_of k.args.own.now) =
+      grind (usual, k.in_ok-temporary.is, k.checked_add-temporary.ensures.value, length-map) in
+    let few : k.in_ok-temporary.field-0 + 2 < 2 ^ 64 = omega (k.if-temporary.is) in
+    let checked : (W.valid (B.with_address k.args.kept (B.entry_words 0 (B.in_arguments k.args.count) ++ map promoted_of k.args.own.now))
+        && W.inside_homes k.args.self.old.plan.now.homes_end (map promoted_of k.args.own.now)
+        && B.numbered_from 6 (map promoted_of k.args.own.now)) ≡ true =
+      grind (usual, entering, k.valid.ensures.value, k.if-not-valid.is, k.inside_homes.ensures.value, k.if-not-inside_homes.is,
+        k.numbered_from.ensures.value, k.if-not-numbered_from.is) in
+    let stored : k.after-if-not-fits_two_words.stored ≡ (not (B.fits_two_words k.args.bytes) && not k.args.kept) =
+      elim k.after-if-not-fits_two_words.branch [
+        | inl it ↦ grind (usual, k.fits_two_words.ensures.value, it.if-not-fits_two_words.is, it.if-not-kept.is, it.stored-is)
+        | inr it ↦ elim it.not-then-not-fits_two_words.branch [
+          | inl fits ↦ grind (usual, k.fits_two_words.ensures.value, fits.if-not-fits_two_words.is, it.stored-is)
+          | inr never ↦ grind (usual, k.fits_two_words.ensures.value, never.if-not-fits_two_words.is, never.if-not-kept.is, it.stored-is)
+        ]
+      ] in
+    let none_left : 3 - k.loop-locals.for-counter ≡ 0 = omega (k.loop-locals-test.is) in
+    let types : map value_ty_of k.loop-locals.locals ≡ B.promoted_types (map promoted_of k.args.own.now) ++ B.words 3 =
+      grind (usual, k.loop-locals.invariant, append-nil, none_left) in
+    (learn ran.0 λ m is it names context frame ready.
+      let after = it names context (record frame { promoted = map promoted_of k.deref-4.result.now })
+        (rehomed (record { promoted = k.deref-4.result; temporary = k.in_ok-temporary.field-0; lacks_memory = k.args.lacks_memory; all_calls = k.args.all_calls })
+          few ready.memory ready.calls ready) in
+      let first = k.prologue.ensures.value m (ran.0.at m is).0 names context
+        (record frame { promoted = map promoted_of k.deref-3.result.now })
+        (rehomed (record { promoted = k.deref-3.result; temporary = k.in_ok-temporary.field-0; lacks_memory = k.args.lacks_memory; all_calls = k.args.all_calls })
+          few ready.memory ready.calls (earlier ran.1 ready)) in
+      rw checked (finished {names = names} {a = k.new-code.result} {b = k.borrow-prologue.new} {c = k.borrow-run_body.new}
+        (record { ty = k.function_type.result; locals = k.loop-locals.locals; body = k.borrow-push.new })
+        (B.function_type k.args.count) (B.promoted_types (map promoted_of k.args.own.now) ++ B.words 3) _ _
+        (k.function_type.ensures.value k.args.count) types k.new-code.ensures.value k.push.ensures.value
+        (rw (sym entering, sym counted, sym stored, sym k.deref-3.ensures.value, sym k.in_ok-prologue.is) first)
+        (rw (sym homes, sym counted, sym k.deref-4.ensures.value, sym k.in_ok-run_body.is) after)), ran.1)
+
+pub bodies-functions-impl-Program-a-compiled_in-returns-in-Some : goal.bodies-functions-impl-Program-a-compiled_in-returns-in-Some-goal
+bodies-functions-impl-Program-a-compiled_in-returns-in-Some k =
+    let ((best, best_same), (best_e, best_p, best_n)) = k.best_homes-best.ensures.value in
+    let ((kept, kept_same), (kept_e, kept_p, kept_n)) = k.keeps_address-kept.ensures.value in
+    let known : Learns k.args.self.old.types k.borrow-keeps_address.new.program.old.types
+        (Planned k.in_ok-result.field-0 k.in_ok-bytes.field-0 k.args.environment.now k.args.f.now k.in_ok-plan.field-0) =
+      chain (chain (chain k.size-bytes.ensures.value k.plan_for-plan.ensures.value λ m is s p.
+        (IfSome_found _ _ _ s k.in_ok-bytes.is, λ context d e. IfSome_found _ _ _ (p context d e) k.in_ok-plan.is))
+          best λ _ _ it _. it) kept λ _ _ it _. it in
+    let made = k.compiled_with.ensures.value in
+    let last : k.args.self.new ≡ k.borrow-compiled_with.new.program.old =
+      sym (made.1.1.2 ∙ kept_n ∙ best_n) ∙ k.end-inside.0 in
+    rw last (attempt
+        {a = record k.borrow-keeps_address.new { program = record {
+          old = record k.borrow-keeps_address.new.program.old { places = k.borrow-take_noted.new };
+          new = k.borrow-keeps_address.new.program.new } }}
+        {b = k.borrow-compiled_with.new} {f = k.args.f.now} {lacks_memory = k.args.lacks_memory} {all_calls = k.args.all_calls}
+        {own = k.promoted_for-own.result} {kept = k.keeps_address-kept.result} {it = k.in-Some.field-0}
+        known (ap (λ r. r.now) (kept_e ∙ best_e)) (ap (λ r. r.now) (kept_p ∙ best_p))
+        (kept_same.1 ∙ best_same.1 ∙ k.plan_for-plan.ensures.same.2 ∙ k.size-bytes.ensures.same.2)
+        (IfSome_found _ _ _ k.plan_for-plan.ensures.bounds k.in_ok-plan.is).2
+        (sym k.all_have_values.ensures.value ∙ k.if-not-all_have_values.is) (k.count.is ∙ k.len.ensures.value)
+        (λ m context d e. IfSome_found _ _ _ (k.concrete-result.ensures.value m context d e) k.in_ok-result.is)
+        (rw (sym k.in-Some.is, sym k.deref-2.ensures.value) made))
+
+pub bodies-functions-impl-Program-a-compiled_in-returns : goal.bodies-functions-impl-Program-a-compiled_in-returns-goal
+bodies-functions-impl-Program-a-compiled_in-returns k =
+    let ((best, best_same), (best_e, best_p, best_n)) = k.best_homes-best.ensures.value in
+    let ((kept, kept_same), (kept_e, kept_p, kept_n)) = k.keeps_address-kept.ensures.value in
+    let known : Learns k.args.self.old.types k.borrow-keeps_address.new.program.old.types
+        (Planned k.in_ok-result.field-0 k.in_ok-bytes.field-0 k.args.environment.now k.args.f.now k.in_ok-plan.field-0) =
+      chain (chain (chain k.size-bytes.ensures.value k.plan_for-plan.ensures.value λ m is s p.
+        (IfSome_found _ _ _ s k.in_ok-bytes.is, λ context d e. IfSome_found _ _ _ (p context d e) k.in_ok-plan.is))
+          best λ _ _ it _. it) kept λ _ _ it _. it in
+    let failed = k.compiled_with.ensures.value in
+    let made = k.compiled_with-it.ensures.value in
+    let last : k.args.self.new ≡ k.borrow-compiled_with-2.new.program.old =
+      sym (made.1.1.2 ∙ failed.1.1.2 ∙ kept_n ∙ best_n) ∙ k.end-inside.0 in
+    rw last (attempt {a = k.borrow-compiled_with.new} {b = k.borrow-compiled_with-2.new} {f = k.args.f.now} {lacks_memory = k.args.lacks_memory} {all_calls = k.args.all_calls}
+        {own = k.new.result} {kept = false} {it = k.in_ok-it.field-0}
+        (chain known failed.0 λ _ _ it _. it)
+        (ap (λ r. r.now) (failed.1.1.0 ∙ kept_e ∙ best_e)) (ap (λ r. r.now) (failed.1.1.1 ∙ kept_p ∙ best_p))
+        (failed.1.0.2 ∙ kept_same.1 ∙ best_same.1 ∙ k.plan_for-plan.ensures.same.2 ∙ k.size-bytes.ensures.same.2)
+        (IfSome_found _ _ _ k.plan_for-plan.ensures.bounds k.in_ok-plan.is).2
+        (sym k.all_have_values.ensures.value ∙ k.if-not-all_have_values.is) (k.count.is ∙ k.len.ensures.value)
+        (λ m context d e. IfSome_found _ _ _ (k.concrete-result.ensures.value m context d e) k.in_ok-result.is)
+        (rw (sym k.in_ok-it.is, k.new.ensures.value) made))
+
+pub bodies-functions-impl-Program-a-function_code_with-returns : goal.bodies-functions-impl-Program-a-function_code_with-returns-goal
+bodies-functions-impl-Program-a-function_code_with-returns k =
+    rw k.end-self (learn k.compiled-found.ensures.value λ m is it names frame functions id entry found named.
+      elim k.if-is_none.branch [
+        | inl w ↦ rw (is_nothing k.compiled-found.result (sym w.if-is_none.is ∙ k.is_none.ensures.value)) tt
+        | inr w ↦ function_so frame _ m.program functions id k.args.function.now (map (value_of m) k.args.generic_args.now)
+            k.compiled-found.result entry found
+            (it names frame (subst (λ (places : Places). Named m names places frame k.args.lacks_memory k.args.all_calls)
+              w.self-places-is named))
+      ])

@@ -1,0 +1,37 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Wholes ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌-◌
+from Rattle.wasm32.crate.given use
+    bodies-functions-entry_words-given, bodies-functions-impl-Inside-c-a-compiled_with-given,
+    bodies-functions-numbered_from-given
+from Rattle.wasm32.specs.Emitted use value_ty_of
+from Rattle.wasm32.specs.Same use promoted_of
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+from std.Bool use true
+from std.List use map, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub bodies-functions-entry_words {𝓁} : bodies-functions-entry_words-given {𝓁, 0}
+bodies-functions-entry_words = record {
+  loop-index = λ at.
+      map promoted_of at.found ++ B.entry_words at.index (B.in_arguments at.args.count - at.index)
+      ≡ B.entry_words 0 (B.in_arguments at.args.count);
+}
+
+abbrev pub bodies-functions-numbered_from {𝓁} : bodies-functions-numbered_from-given {𝓁, 0}
+bodies-functions-numbered_from = record {
+  loop-p = λ at. B.numbered_from at.index (map promoted_of at.p-iterator) ≡ true
+      → B.numbered_from at.args.index (map promoted_of at.args.homes.now) ≡ true;
+}
+
+abbrev pub bodies-functions-impl-Inside-c-a-compiled_with {𝓁} :
+    bodies-functions-impl-Inside-c-a-compiled_with-given {𝓁, 0}
+bodies-functions-impl-Inside-c-a-compiled_with = record {
+  loop-p = λ at. map value_ty_of at.locals ++ B.promoted_types (map promoted_of at.p-iterator)
+      ≡ B.promoted_types (map promoted_of at.args.own.now);
+  loop-locals = λ at. map value_ty_of at.locals ++ B.words (3 - at.for-counter)
+      ≡ B.promoted_types (map promoted_of at.args.own.now) ++ B.words 3;
+}

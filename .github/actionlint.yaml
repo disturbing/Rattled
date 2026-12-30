@@ -1,5 +1,6 @@
 # actionlint config for d-rattle CI.
-# battleship-16core is a self-hosted label, not a GitHub-hosted runner.
+# battleship-rt (ci.yml) and battleship-16core (the long jobs) are self-hosted labels, not GitHub-hosted runners.
 self-hosted-runner:
   labels:
+    - battleship-rt
     - battleship-16core

@@ -9,6 +9,7 @@
 //! the frame, which the host writes and reads, and the rest for the heap. The module has no global that changes, since each function takes the
 //! stack's pointer from its caller. So a call leaves nothing behind but the memory.
 
+use crate::bodies::LACKS_MEMORY;
 use crate::encoder::{Encoded, Module, Outside, Piece, encoded_library};
 use crate::helpers::helpers;
 use crate::mini::frames::{round_up, spare_depth};
@@ -79,7 +80,12 @@ impl<'a> Library<'a> {
 }
 
 pub fn mode_of(library: &Library<'_>, rewrites: Rewrites) -> Mode {
-    Mode { rewrites, stack_bottom: FIRST_BYTE, has_canonical_nans: library.has_canonical_nans }
+    Mode {
+        rewrites,
+        stack_bottom: FIRST_BYTE,
+        has_canonical_nans: library.has_canonical_nans,
+        lacks_memory: LACKS_MEMORY,
+    }
 }
 
 /// How a parameter comes from the host.

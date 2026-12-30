@@ -1,0 +1,228 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How a function begins, and how it returns.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Entering {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.layout.specs.Handles use Agrees, Meaning, value_of
+from Rattle.mir.specs.Meaning use operand_of, ty_of
+from Rattle.wasm32.crate.invariants.Entering use entered, widest_of
+from Rattle.wasm32.crate.proofs.Emitting use tokens-then
+from Rattle.wasm32.crate.proofs.Enterings use
+    SoFar, all_there, goes, Plain, halves_plain, learned, one_argument, plain_noted, same_wrapped, written_in
+from Rattle.wasm32.crate.proofs.Ready use and_so, and_then, stands_in
+from Rattle.wasm32.specs.Commands use chain, learn, plan_of
+from Rattle.wasm32.specs.Emitted use token_of, tokens
+from Rattle.wasm32.specs.Held use command_of, width_of, word_of
+from Rattle.wasm32.specs.Meant use home_of
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+use Rattle.wasm_theory.specs.Backend.Words as W
+use Rattle.wasm_theory.specs.Mini.Control as C
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from std.List use [], append-nil, append_assoc, map, map-append, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.wasm32.specs.Emitted use Names
+from Rattle.wasm32.specs.Noted use WordNoted
+from Rattle.wasm32.specs.Ready use Makes, Ready, Written
+from Rattle.wasm32.specs.Calling use both_wrapped, wrapped
+use Rattle.wasm_theory.specs.Mini.Frames as F
+use Rattle.wasm_theory.specs.Mini.Objects as O
+use Rattle.wasm_theory.specs.Mini.Operands as P
+from Rattle.assembler.specs.Instructions use Bits64
+use Rattle.wasm_theory.specs.Mini.Words as M
+from RattleLanguage.Proofs.Usable.Lists use split_option
+from Rattle.wasm32.specs.Walk use Stands
+from Rattle.wasm32.types use bodies-Homes as Homes, mini-program-Inside as Inside, words-Frame as OwnFrame
+from RattleDenotation.Context use Context
+from RattleLemmas.Options use IfSome
+
+stands_as : {m : Meaning} {names : Names} {own : Inside} {h : Homes} {context : Context} {frame : W.Frame}
+    (its : OwnFrame) → its ≡ record { places = record { now = own.program.old.places }; promoted = h.promoted }
+    → Ready m names own h context frame → Stands m names its frame
+stands_as {m} {names} {own} {h} {context} {frame} its is ready =
+    subst (λ f. Stands m names f frame) (sym is) (stands_in ready)
+
+pub bodies-entering-impl-Inside-c-a-receive_parts-returns : goal.bodies-entering-impl-Inside-c-a-receive_parts-returns-goal
+bodies-entering-impl-Inside-c-a-receive_parts-returns k m is names c frame ready noted =
+    let limit = k.args.self.now.program.old.stack_bottom in
+    let done = all_there frame limit c (plan_of m k.args.self.now.plan.now) k.args.h.temporary (word_of m k.args.from.now) k.args.depth k.args.size k.loop-at.at in
+    grind (usual, k.loop-at.invariant.0, k.loop-at.invariant.1 m is names c frame ready noted, done, append-nil)
+
+pub bodies-entering-impl-Inside-c-a-receive_parts-loop-at-preserved : goal.bodies-entering-impl-Inside-c-a-receive_parts-loop-at-preserved-goal
+bodies-entering-impl-Inside-c-a-receive_parts-loop-at-preserved k =
+    (grind (usual, k.loop-at.invariant.0, k.widest_part-w.ensures.fits), λ m is names c frame ready noted.
+      let limit = k.args.self.now.program.old.stack_bottom in
+      let size = k.args.size in
+      let at = k.loop-at.at in
+      let step = goes frame limit c (plan_of m k.args.self.now.plan.now) k.args.h.temporary (word_of m k.args.from.now) k.args.depth size at (size - at) (omega (k.loop-at-test.is)) (omega) in
+      let wide = k.widest_part-w.ensures.value m is names c frame ready in
+      let stands = stands_as {own = k.args.self.now} {h = k.args.h} k.frame.result k.frame.ensures.value ready in
+      let stored = k.store_in.ensures.value m names frame stands tt (grind (usual, noted, k.frame.ensures.value)) in
+      let whole = k.loop-at.invariant.1 m is names c frame ready noted in
+      grind (usual, step, wide, stored, whole, k.widest_part-w.ensures.fits, map-append (token_of names), append_assoc, append-nil, tokens-then))
+
+pub bodies-entering-impl-Inside-c-a-receive_copy-returns-then-size-eq0 : goal.bodies-entering-impl-Inside-c-a-receive_copy-returns-then-size-eq0-goal
+bodies-entering-impl-Inside-c-a-receive_copy-returns-then-size-eq0 k m is names c frame ready noted =
+    grind (usual, append-nil)
+
+pub bodies-entering-impl-Inside-c-a-receive_copy-returns-then-is_some : goal.bodies-entering-impl-Inside-c-a-receive_copy-returns-then-is_some-goal
+bodies-entering-impl-Inside-c-a-receive_copy-returns-then-is_some k m is names c frame ready noted =
+    let stands = stands_as {own = k.args.self.now} {h = k.args.h} k.frame-frame.result k.frame-frame.ensures.value ready in
+    let copied = k.copy_code.ensures.value m names frame stands tt (grind (usual, noted, k.frame-frame.ensures.value)) ready.temporary in
+    grind (usual, copied, map-append (token_of names))
+
+pub bodies-entering-impl-Inside-c-a-receive_copy-returns-then-misses_all : goal.bodies-entering-impl-Inside-c-a-receive_copy-returns-then-misses_all-goal
+bodies-entering-impl-Inside-c-a-receive_copy-returns-then-misses_all k m is names c frame ready noted =
+    let stands = stands_as {own = k.args.self.now} {h = k.args.h} k.frame-frame.result k.frame-frame.ensures.value ready in
+    let copied = k.copy_code.ensures.value m names frame stands tt (grind (usual, noted, k.frame-frame.ensures.value)) ready.temporary in
+    let bulk = k.bulk_copy.ensures.value m names frame stands tt (grind (usual, noted, k.frame-frame.ensures.value)) in
+    grind (usual, copied, bulk, ready.promoted)
+
+pub bodies-entering-impl-Inside-c-a-receive_copy-returns : goal.bodies-entering-impl-Inside-c-a-receive_copy-returns-goal
+bodies-entering-impl-Inside-c-a-receive_copy-returns k m is names c frame ready noted =
+    let stands = stands_as {own = k.args.self.now} {h = k.args.h} k.frame-frame.result k.frame-frame.ensures.value ready in
+    let copied = k.copy_code.ensures.value m names frame stands tt (grind (usual, noted, k.frame-frame.ensures.value)) ready.temporary in
+    elim k.if-size-le64.branch [
+      | inl w ↦ grind (usual, copied, ready.promoted, w.receive_parts.ensures.value m is names c frame ready noted)
+      | inr w ↦ grind (usual, w.value-is)
+    ]
+
+pub bodies-entering-impl-Inside-c-a-receive_argument-returns-then-not-is_word : goal.bodies-entering-impl-Inside-c-a-receive_argument-returns-then-not-is_word-goal
+bodies-entering-impl-Inside-c-a-receive_argument-returns-then-not-is_word k small m is names c frame ready =
+    grind (usual, ready.promoted, k.is_word.ensures.value m is, k.incoming.ensures.value small m, k.receive_copy.ensures.value m is names c frame ready)
+
+pub bodies-entering-impl-Inside-c-a-receive_argument-returns-then-index-ge6 : goal.bodies-entering-impl-Inside-c-a-receive_argument-returns-then-index-ge6-goal
+bodies-entering-impl-Inside-c-a-receive_argument-returns-then-index-ge6 k small m is names c frame ready =
+    let noted : WordNoted k.args.self.now.program.old.places k.incoming-then-index-ge6.result =
+      grind (usual, k.incoming-then-index-ge6.ensures.value small m) in
+    grind (usual, k.is_word.ensures.value m is, k.incoming-then-index-ge6.ensures.value small m, noted, k.receive_copy-then-index-ge6.ensures.value m is names c frame ready)
+
+pub bodies-entering-impl-Inside-c-a-receive_argument-returns-then-size-eq0 : goal.bodies-entering-impl-Inside-c-a-receive_argument-returns-then-size-eq0-goal
+bodies-entering-impl-Inside-c-a-receive_argument-returns-then-size-eq0 k small m is names c frame ready =
+    grind (usual, k.is_word.ensures.value m is, append-nil)
+
+pub bodies-entering-impl-Inside-c-a-receive_argument-returns : goal.bodies-entering-impl-Inside-c-a-receive_argument-returns-goal
+bodies-entering-impl-Inside-c-a-receive_argument-returns k small m is names c frame ready =
+    let stands = stands_as {own = k.args.self.now} {h = k.args.h} k.frame.result k.frame.ensures.value ready in
+    let stored = k.store_in.ensures.value m names frame stands tt (grind usual) in
+    grind (usual, k.is_word.ensures.value m is, stored)
+
+pub bodies-entering-impl-Inside-c-a-prologue-returns : goal.bodies-entering-impl-Inside-c-a-prologue-returns-goal
+unfolding B.prologue
+bodies-entering-impl-Inside-c-a-prologue-returns k m is names c frame ready =
+    grind (usual, k.loop-index.invariant m is names c frame ready, append_assoc, tokens-then)
+
+pub bodies-entering-impl-Inside-c-a-widest_part-loop-w-init : goal.bodies-entering-impl-Inside-c-a-widest_part-loop-w-init-goal
+unfolding widest_of
+bodies-entering-impl-Inside-c-a-widest_part-loop-w-init k m is names c frame ready =
+    grind usual
+
+pub bodies-entering-impl-Inside-c-a-widest_part-loop-w-preserved : goal.bodies-entering-impl-Inside-c-a-widest_part-loop-w-preserved-goal
+unfolding widest_of
+bodies-entering-impl-Inside-c-a-widest_part-loop-w-preserved k m is names c frame ready =
+    grind (usual, k.loop-w.invariant m is names c frame ready, ready.promoted, k.if-byte_count-left.branch)
+
+pub bodies-entering-impl-Inside-c-a-widest_part-returns-in_default : goal.bodies-entering-impl-Inside-c-a-widest_part-returns-in_default-goal
+unfolding widest_of
+bodies-entering-impl-Inside-c-a-widest_part-returns-in_default k m is names c frame ready =
+    grind (usual, k.loop-w.invariant m is names c frame ready, ready.promoted)
+
+pub bodies-entering-impl-Inside-c-a-widest_part-returns : goal.bodies-entering-impl-Inside-c-a-widest_part-returns-goal
+unfolding widest_of
+bodies-entering-impl-Inside-c-a-widest_part-returns k m is names c frame ready =
+    grind (usual, k.loop-w.invariant m is names c frame ready)
+
+pub bodies-entering-impl-Inside-c-a-prologue-loop-index-init : goal.bodies-entering-impl-Inside-c-a-prologue-loop-index-init-goal
+unfolding B.receive_arguments
+bodies-entering-impl-Inside-c-a-prologue-loop-index-init k m is names c frame ready =
+    grind (usual, ready.hosts 0 omega, k.stops.ensures.value names, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub bodies-entering-impl-Inside-c-a-prologue-loop-index-preserved : goal.bodies-entering-impl-Inside-c-a-prologue-loop-index-preserved-goal
+unfolding B.receive_arguments
+bodies-entering-impl-Inside-c-a-prologue-loop-index-preserved k m is names c frame ready =
+    let limit = k.args.self.now.program.old.stack_bottom in
+    let plan = plan_of m k.args.self.now.plan.now in
+    let earlier = B.receive_arguments frame limit c plan k.args.h.temporary k.loop-index.index in
+    let argument = B.receive_argument frame limit c plan k.args.h.temporary k.loop-index.index (home_of m k.in_ok-home.field-0) in
+    let prefix = map (token_of names) k.args.out.old ++ tokens (entered frame limit plan k.args.stored) in
+    let before : SoFar prefix (map (token_of names) k.loop-index.out) earlier = k.loop-index.invariant m is names c frame ready in
+    let received = k.receive_argument.ensures.value (grind usual) m is names c frame ready in
+    let whole = one_argument {names = names} {before = k.loop-index.out} {after = k.borrow-receive_argument.new} prefix earlier argument
+      before (grind (usual, received)) in
+    let home : plan.home k.loop-index.index ≡ some (home_of m k.in_ok-home.field-0) = grind (usual, k.home-home.ensures.value) in
+    let next : (k.loop-index.index + 1) % 2 ^ 64 ≡ suc k.loop-index.index = grind usual in
+    rw (next, home) whole
+
+pub bodies-entering-impl-Inside-c-a-begin_storage-returns : goal.bodies-entering-impl-Inside-c-a-begin_storage-returns-goal
+unfolding B.begin_storage
+bodies-entering-impl-Inside-c-a-begin_storage-returns k =
+    let size = k.size-bytes.ensures.value in
+    let align = k.alignment-align.ensures.value in
+    rw k.end-self (chain size align λ m is bytes aligned c places d a frame limit t.
+      let own = k.concrete-own.ensures.value m ((size.at m (align.at m is).0).0) c places d a in
+      let at = k.storage_at.ensures.value (grind usual) c m in
+      let end = k.storage_end-end.ensures.value m c in
+      let set = k.set-command.ensures.value m is in
+      let home : (plan_of m k.args.self.old.plan.now).home k.args.pointer ≡ some (home_of m k.in_ok-home.field-0) =
+        grind (usual, k.home-home.ensures.value) in
+      grind (usual, d, home, own, bytes, aligned, at, end, set, k.checked.ensures.value, k.of_word.ensures.value), grind usual)
+
+pub bodies-entering-impl-Inside-c-a-return_code-returns : goal.bodies-entering-impl-Inside-c-a-return_code-returns-goal
+unfolding B.return_code
+bodies-entering-impl-Inside-c-a-return_code-returns k =
+    let mid : Inside = record k.args.self.old { program = record { old = k.borrow-size.new; new = k.args.self.old.program.new } } in
+    let limit = k.args.self.old.program.old.stack_bottom in
+    let h = k.args.h in
+    let sized : Makes k.args.self.old mid h (λ m _ _ _ _. O.size m.program (value_of m k.args.returned) ≡ some k.in_ok-size.field-0) =
+      learned {h = h} {old = k.args.self.old} {new = mid}
+        (learn k.size.ensures.value λ m is it. grind (usual, it)) k.size.ensures.same (refl, refl, refl) in
+    elim k.if-fits_two_words.branch [
+      | inl w ↦ rw (k.end-self, w.self-is) (and_so {h = h} {old = k.args.self.old} {new = mid}
+          {first = λ m _ _ _ _. O.size m.program (value_of m k.args.returned) ≡ some k.in_ok-size.field-0}
+          {goal = λ m names context plan frame. Written {A = Unit {0}} names (some tt) k.args.out.old k.args.out.new
+            (B.return_code frame limit context plan h.temporary (value_of m k.args.returned) (operand_of k.args.a.now))}
+          sized
+          λ m is names c frame ready bytes.
+            let plan = plan_of m k.args.self.old.plan.now in
+            let halves = w.halves_of-first.ensures.value m is c frame.places ready.declarations ready.environment in
+            elim (split_option (B.halves_of plan (operand_of k.args.a.now))) [
+              | inl absent ↦ absurd (grind (usual, halves, absent))
+              | inr (both, there) ↦
+                  let plain = halves_plain plan (operand_of k.args.a.now) both there in
+                  let firstly : word_of m w.in_ok-first.field-0.0 ≡ wrapped both.0 = grind (usual, halves, there) in
+                  let secondly : word_of m w.in_ok-first.field-0.1 ≡ wrapped both.1 = grind (usual, halves, there) in
+                  let one = w.word_code.ensures.value m is names c frame ready
+                    (plain_noted m k.borrow-size.new.places _ (subst Plain (sym firstly) plain.0)) in
+                  let two = w.word_code-then-fits_two_words.ensures.value m is names c frame ready
+                    (plain_noted m k.borrow-size.new.places _ (subst Plain (sym secondly) plain.1)) in
+                  grind (usual, bytes, ready.declarations, there, firstly, secondly, one, two, w.out-is,
+                    same_wrapped frame both.0, same_wrapped frame both.1, map-append (token_of names), append_assoc, append-nil, tokens-then)
+            ])
+      | inr w ↦
+          let new = w.borrow-write.new in
+          let wrote = written_in {h = h} {old = mid} {new = new}
+            {goal = λ m context plan places. P.write context plan places (operand_of k.args.a.now)
+                (O.object (M.load Bits64 (M.below F.result_depth)) (value_of m k.args.returned))
+              ≡ some (command_of m w.in_ok-writes.field-0)}
+            (learn w.write-writes.ensures.value.0 (λ m is it context places d e. grind (usual, it context places d e, w.load-address.ensures.value)),
+              w.write-writes.ensures.value.1) in
+          rw (k.end-self, w.self-is) (and_then {h = h} {a = k.args.self.old} {b = mid} {c = new}
+            {first = λ m _ _ _ _. O.size m.program (value_of m k.args.returned) ≡ some k.in_ok-size.field-0}
+            {second = λ m _ context plan frame. P.write context plan frame.places (operand_of k.args.a.now)
+                (O.object (M.load Bits64 (M.below F.result_depth)) (value_of m k.args.returned))
+              ≡ some (command_of m w.in_ok-writes.field-0)}
+            {goal = λ m names context plan frame. Written {A = Unit {0}} names (some tt) k.args.out.old k.args.out.new
+              (B.return_code frame limit context plan h.temporary (value_of m k.args.returned) (operand_of k.args.a.now))}
+            sized wrote
+            λ m is _ names c frame ready _ bytes writes.
+              let same : w.in_ok-writes-2.field-0 ≡ w.in_ok-writes.field-0 = grind (usual, w.checked-writes.ensures.value) in
+              let noted = w.command_code.ensures.value m is names c frame ready (grind (usual, w.checked-writes.ensures.value))
+                (grind (usual, w.checked-writes.ensures.value)) in
+              grind (usual, bytes, ready.declarations, writes, same, noted, w.out-is, w.number_code.ensures.value names,
+                w.number_code-else-fits_two_words.ensures.value names, map-append (token_of names), append_assoc, append-nil, tokens-then))
+    ]

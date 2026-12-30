@@ -10,8 +10,8 @@ wasm32` needs `--unproved`, and no step that makes or checks a proof takes the t
 
 ## What is trusted until then
 
-- **The parts of `codegen` still unchecked [below](#in-this-order)**. Steps 1–4 and 6 establish agreement for
-  the encoder, helpers, word operations, simple commands and instruction selection. For whole programs,
+- **The parts of `codegen` still unchecked [below](#in-this-order)**. Steps 1–7 establish agreement for
+  the encoder, helpers, word operations, commands, instruction selection and the code of functions. For whole programs,
   `tests/compare.py` computes `backend` with `antt nf` and compares the bytes. A match says nothing about another program.
 - **`input` and `compiler/cli/rattle/src/build/wasm.rt`**, which pick the passes that run before, and refuse programs.
 - **The compiler itself,** as in any `--unproved` build: the front end, and the passes as they were run.
@@ -59,9 +59,11 @@ what the AnTT function gives, or `None` where that gives `none`. Step 4 proves a
       commands. When `Inside::simple` gives a command, it agrees with `RattleMini.Simple.simple` for any placement of the
       noted items. It keeps their numbers and checks that all addresses are noted and all spread sizes fit. A failed
       layout gives `None`. Which statements compile is still covered by tests.
-- [ ] 5. `mini/frames.rt`, `mini/calls.rt`, `calls.rt`: the same frames and call numbers.
+- [x] 5. `mini/frames.rt`, `mini/calls.rt`, `calls.rt`: the same frames and call numbers, where they give any. A type
+      without a layout that is known here gives `None`, and so does a sum past 2^64.
 - [x] 6. `selecting.rt`, `words.rt`: the same instructions for a word and for a command.
-- [ ] 7. `bodies.rt`, `bodies/functions.rt`: the same function, for the homes that `Choice` says, or a stub where it says none.
+- [x] 7. `bodies.rt`, `bodies/functions.rt` and the rest of `bodies/`: the same function, for the homes that `Choice` says.
+      `None` stands for a stub and promises nothing. Which functions compile is still covered by tests.
       `bodies/uses.rt` and `bodies/choices.rt` pick the homes, and need nothing but step 0.
 - [ ] 8. `mini/data.rt`, `loading.rt`, `table.rt`, `survey.rt`, `program.rt`: the same data and the same module.
       The data of statics, tables and thread locals is proved, including the loader's statics. For each datum
@@ -189,9 +191,12 @@ A contract of `mini` holds for every `Meaning` of the handles of types, and says
 (`word_of` in `codegen/specs/Held.antt`). A contract about code holds for every `Names`, and says that the list has the
 tokens of AnTT's nested code (`IsCode` in `codegen/specs/Same.antt`).
 
-- **No name's address is 0** (`HasNoNull`): `select_code` and `branch_code` ask for it, since a division by an address
-  counts as one that never traps, while AnTT sees the number itself. `names_in` gives the image's start even for a name
-  with no place, so step 8 only has to show that this isn't 0.
+- **A division by an address** traps if the address is 0. AnTT sees the number itself, and `codegen` doesn't know it yet.
+  Where selects would depend on it, `select_code` gives up, and `compiled_in` compiles the function again with no home in
+  a local: then no arm sets one, so there are no such selects. That costs speed, but makes no stub.
+- **A system call without a proof** (`UNPROVED_CALLS` in `calls.rt`) has no number in AnTT, so `function_code` gives `None`
+  for a function that makes one. `survey.rt` then compiles it with `all_calls`, of which nothing is proved. Step 8 has to
+  leave such a function a stub in a module that a verdict writes.
 - **A function numbers only the items that its own code names**, while AnTT's `Places` are the whole program's. So
   `Stands` speaks of numbered items, and each word and command has to name only those.
 - **`selecting.rt` is proved in two steps**: it computes what `codegen/specs/Selecting.antt` says of lists, and
@@ -214,7 +219,6 @@ stay as a condition for users: the theorem in step 10 has none of them.
 
 | Premise | Who asks | Who has to show it | Why a real program meets it |
 |---|---|---|---|
-| No name's address is 0 (`HasNoNull`) | `select_code`, `branch_code` | step 8, that the image doesn't start at 0; `has_no_null` in `codegen/proofs/Standing.antt` shows the rest | It is about all numbers, and holds for all: `names_in` adds a place, or 0, to the image's start, which is above the stack. |
 | An item that the function has numbered has the address that AnTT's `Places` give it, modulo 2^64 (`Stands`) | `word_code`, and all that writes words | step 8 | It is about this function's items only. The image and all places end below 2^31, so nothing wraps. |
 | A word and a command name only items that the function has noted (`WordNoted`, `CommandNoted`) | the same | step 4 | Only `item_address` makes an `AddressOf`, and it notes the item before. A number stays until `take_noted`, which `compiled_in` and `function_code` call before a body is compiled, and `survey` after. |
 | The thread pointer is 0 (`Stands`) | the same | step 8 | `module_of` gives 0 to every function's frame. |
@@ -232,7 +236,7 @@ The contracts also hold for every `Meaning` of the handles of types. One fits ev
 program whose target is `x86_64`, and that is the target that by77er's theorem asks for.
 
 A premise that no real program meets would make a contract empty, and no later step would notice before step 8. So
-`codegen/proofs/Standing.antt` builds `Stands` and `HasNoNull` for a program in which another function has an item that
+`codegen/proofs/Standing.antt` builds `Stands` for a program in which another function has an item that
 this one doesn't name, and takes from `word_code`'s contract the code of a word with an address.
 
 A library build leaves out the helpers that it doesn't call, and gives the others new numbers. AnTT's theorem isn't about
@@ -246,29 +250,42 @@ nothing, `encoded_library` has the contract above, and `own_calls` and `calls_by
 The functions of `bodies/choices.rt` and `bodies/uses.rt` were written after the AnTT functions given here, but
 needn't give the same.
 
-- [ ] **`bodies.rt`**
-  - as in `WasmBackend.Bodies`: `words`, `host_types`, `stops`, `trap_host`, `function_type`, `fits_two_words`, `first_half`, `second_half`, `part_width`, `part_of`, `spill_place`, `spare_place`, `to_float`, `from_float`, `float_operation`, `float_whole`, `float_unary_op`, `just_below_half`, `float_steps`, `operand_pushed`, `nan_constant`, `comparison`, `compared_in`, `reads_home`, `store_flag`, `float_change`, `sign_of`, `whole_code`, `int_to_float`, `float_to_int`, `cast_code`, `number_form`, `passed_word`, `number_cast`, `number_cast_in`, `call_modulus`, `is_access`, `passed_code`, `keep`, `place_code`, `keep_words`, `float_type`, `halves_of`, `argument_word`, `words_to_pass`, `is_passed`, `passed_homes`, `other_words`, `call_target`, `function_call`, `host_call`, `call_word`, `return_code`, `widest_part`, `receive_parts`, `receive_copy`, `receive_argument`, `prologue`, `begin_storage`, `placed_code`, `simply`, `call_statement`, `atomic_type`, `fetch_with`, `atomic`, `atomic_code`, `special`, `keep_mem`, `keep_in`, `float_pushed`, `keep_float`, `float_code`, `keep_pair`, `kept_call`, `direct_code`, `run_statement`, `run_body`
+- [x] **`bodies.rt`**
+  - as in `WasmBackend.Bodies`: `words`, `host_types`, `stops`, `trap_host`, `function_type`, `fits_two_words`, `first_half`, `second_half`, `part_width`, `part_of`, `spill_place`, `spare_place`, `to_float`, `from_float`, `float_whole`, `just_below_half`, `float_steps`, `float_unary_op`, `float_operation`, `float_change`, `sign_of`, `whole_code`, `int_to_float`, `float_to_int`, `cast_code`, `call_modulus`, `comparison`, `reads_home`, `store_flag`, `passed_code`, `keep`, `place_code`, `keep_words`
   - as in `WasmBackend.Words`: `word_code`, `command_code`
-  - otherwise: `run_to_nested` (`run_body` up to a statement with others in it); `run_arm` (an arm of `run_arms`); `push_arms` (the arms of `run_statement`'s `if`); `pair_code` (`run_pair`); `pair_of` (the first half of `run_pair`); `takes` (the types in `host_types`); `none` (the empty `Code`); `float_arithmetic` (cases of `float_code`); `float_comparison` (cases of `float_code`); `bounded` (at_most and at_least; `float_to_int` has the six ends in it, and to_int32); `keep_form` (`cast_keep`); `passed_to` (a store of `passed_code`); `flush_for_around` (the flush around a host call); `frame` (a record of `WasmBackend.Words`); `has_room_for` (the room that a call checks); `special_intrinsic` (cases of `special`); `assign_code` (an assignment in `run_statement`); `is_late` (`late_method`)
-  - proved: `words`, `takes`, `host_types`, `function_type`, `fits_two_words`, `first_half`, `second_half`, `part_width`,
-    `part_of`; `spill_place` and `spare_place`, where no sum reaches 2^64; `stops`, if the host's function has AnTT's number;
-    `to_float`, `from_float`, `float_operation`, `float_whole`, `float_unary_op`, `just_below_half`, `float_steps`,
-    `float_change`, `sign_of`, `whole_code`, `int_to_float`, `float_to_int`, `cast_code`, `call_modulus`, `comparison`,
-    `reads_home`, `store_flag`, `passed_code`, `keep`, `place_code`, `keep_words`, and of those with no counterpart
-    `float_arithmetic`, `float_comparison` and `bounded`
+  - otherwise: `takes` (the types in `host_types`); `none` (the empty `Code`); `float_arithmetic` (cases of `float_code`); `float_comparison` (cases of `float_code`); `bounded` (at_most and at_least; `float_to_int` has the six ends in it, and to_int32); `flush_for_around` (the flush around a host call); `frame` (a record of `WasmBackend.Words`); `command_around` (the second way of `simply`); `checked` (a command whose items are all noted); `read_noted` (`read_word`, with its items noted)
+  - proved: all; `spill_place` and `spare_place` where no sum reaches 2^64, and `stops` if the host's function has AnTT's number
+- [x] **`bodies/entering.rt`**
+  - as in `WasmBackend.Bodies`: `widest_part`, `receive_parts`, `receive_copy`, `receive_argument`, `prologue`, `begin_storage`, `return_code`
+  - proved: all
+- [x] **`bodies/passing.rt`**
+  - as in `WasmBackend.Bodies`: `halves_of`, `argument_word`, `words_to_pass`, `is_passed`, `passed_homes`, `other_words`, `call_target`, `function_call`, `keep_pair`, `kept_call`
+  - otherwise: `passed_to` (a store of `passed_code`); `spilled` (the words past the sixth in `function_call`); `spared` (the fifth and the sixth there); `padded_passed` (the first four, with zeros after them); `padded_words` (the same, as words); `all_passed` (`passed_code` of each); `spilled_words` (the first part of `other_words`); `spared_words` (its second part); `past_six` (all but the first six); `next_two` (the fifth and the sixth); `check_words` (words whose items are all noted); `word_to_pass` (one of `words_to_pass`); `has_room_for` (the room that a call checks); `calling` (what both ways to make a call need); `words_code` (`word_code` of each); `direct_call` (`kept_call`, for a choice of homes); `call_code` (the call in `run_statement`)
+  - proved: all but `direct_call`, which only the choice of homes uses
+- [x] **`bodies/running.rt`**
+  - as in `WasmBackend.Bodies`: `compared_in`, `is_access`, `placed_code`, `simply`, `direct_code`, `run_statement`, `run_body`
+  - otherwise: `pair_code` (`run_pair`); `is_late` (`late_method`); `command_of` (the command of `simple`, if a statement has one); `compared` (the first half of `run_pair`); `run_to_nested` (`run_body` up to a statement with others in it); `enter` (the start of such a statement); `next_arm` (an arm of `run_arms`); `leave` (the end of a body); `join` (the end of an `if`); `holds_others` (the statements with others in them); `begin_arms` (the arms of `run_statement`'s `if`)
+  - proved: all but `direct_code`, which only the choice of homes uses
+- [x] **`bodies/special.rt`**
+  - as in `WasmBackend.Bodies`: `nan_constant`, `float_type`, `number_form`, `call_word`, `keep_mem`, `keep_in`, `passed_word`, `operand_pushed`, `float_pushed`, `keep_float`, `atomic_type`, `fetch_with`, `atomic`
+  - otherwise: `hosted` (the host's calls in `special`); `scalar_of` (a type's scalar); `read_as_word` (an operand with its `as_word`); `casting` (the casts of `floating`); `floating` (what `float_code` and `special` both need); `is_float` (whether `float_type` gives one); `is_beyond_commands` (where `simple` has no command); `call_words` (`call_word` of each); `host_words` (the arguments of `host_call`); `hosted_code` (`host_call`, and the system call of `special`); `floating_around` (cases of `special`, with `number_cast`); `form_pushed` (cases of `number_cast_in`); `keep_form` (`cast_keep`); `floating_in` (`float_code`, with `number_cast_in`); `assign_code` (an assignment in `run_statement`); `intrinsic_code` (`atomic_code` and `special`)
+  - proved: all
 - [ ] **`bodies/choices.rt`**
   - as in `WasmBackend.Bodies`: `is_f64`, `code_locals`, `home_slots`, `number_apart`, `is_cold`, `depth_body`, `is_direct`, `kept_among`, `chosen_among`, `promoted_for`, `has_code_with`, `chosen_homes`, `all_direct`, `best_homes`, `keeps_address`, `with_address`, `keep_used`, `hottest`
   - as in `WasmBackend.Checks`: `inside`
   - otherwise: `push_inner` (the arms of a statement in `code_locals`); `new` (a constructor); `of` (`inside`); `add` (`with_address`); `has` (`kept_among`); `is_system_call` (a case of `is_cold`); `is_costly` (a case of `chosen_among`); `part_locals` (`code_locals`)
-- [ ] **`bodies/functions.rt`**
+- [x] **`bodies/functions.rt`**
   - as in `WasmBackend.Bodies`: `entry_words`, `numbered_from`, `stub`, `compiled_with`, `compiled_in`, `function_code`
   - as in `RattleMini.Control`: `compiled`, `or_stub`
+  - otherwise: `function_code_with` (`function_code`, also for a library and for calls without a proof)
+  - proved: all but `or_stub`, which step 8 uses
 - [ ] **`bodies/uses.rt`**
   - as in `WasmBackend.Bodies`: `local_uses`, `operand_uses`, `rvalue_uses`, `statement_uses`, `body_uses`, `parameter_uses`, `float_depths`, `kept_parts`
   - as in `RattleMini.Code`: `merged`
   - otherwise: `simple_command` (a step of `command`); `word` (`word_uses`); `range` (`range_uses`); `side` (`side_uses`); `command` (`command_uses`); `half` (`half_uses`); `home` (`home_uses`); `is_apart` (`apart` in `number_apart`)
-- [ ] **`calls.rt`**
+- [x] **`calls.rt`**
   - as in `WasmBackend.Bodies`: `call_number`
+  - proved: `call_number`, without `all_calls`: where it gives a number, AnTT gives that one
 - [x] **`checks.rt`**
   - as in `WasmBackend.Checks`: `ignores`, `kill`, `keep`, `compare_of`, `by_order`, `is_bounded`, `decide_on`, `less_if`, `learned_on`, `inside`, `known`, `written`, `assigned`, `check_body`, `check_function`
   - otherwise: `check_to_nested` (`check_body` up to a statement with others in it); `next_arm` (`check_statement` of a `Switch`); `resume_after` (the rest of `check_body`); `unreached` (`check_body` with nothing known); `is_in` (whether a set has a local); `is_clear_of` (`ignores`, for a set of locals); `has` (`any` of the test for one fact); `is_word` (a case of `decide_on`); `learn` (`◌∷◌`, without a copy); `changed_in` (`frees`, for all facts at once); `is_plain` (`plain`); `with_body` (`checked_with`, `sunk_with`)
@@ -297,10 +314,11 @@ needn't give the same.
   - as in `Wasm.Floats`: `least`
   - as in `RattleMini.Arithmetic.Terms`: `each`
   - otherwise: `unsigned_of` (`unsigned` of `RattleLanguage.Value`); `power` (`2 ^ n`); `greatest` (`greatest`, by cases of the width); `extended_bits` (`literal ∘ from_bits`)
-- [ ] **`mini/calls.rt`**
+- [x] **`mini/calls.rt`**
   - as in `RattleMini.Statements.Calls`: `word_in`, `incoming`, `is_word`, `as_word`, `lay`
   - as in `RattleMini.Control`: `has_key`, `is_one_of`, `bits_of`
-  - proved: `word_in`, `has_key`, `is_one_of`; `incoming`, for a number below 2^32
+  - otherwise: `word_way` (`as_word`, or that it goes by its address); `lay_constant` (a constant in `lay`)
+  - proved: all; `incoming`, for a number below 2^32
 - [x] **`mini/data.rt`**
   - as in `RattleMini.Data`: `chunks_of`, `static_datum`
   - otherwise: `is_same` (`if_same`)
@@ -337,12 +355,12 @@ needn't give the same.
   - otherwise: `closed_environment` (`closed_context`)
   - otherwise: `local_datum` (`local_contents`)
   - otherwise: `type_table` (`table_chunks` of a type)
-- [ ] **`mini/frames.rt`**
+- [x] **`mini/frames.rt`**
   - as in `RattleMini.Frames`: `spare_depth`, `home`
   - as in `WasmBackend.Bodies`: `padded`
   - as in `RattleMini.Control`: `round_up`, `storage_at`, `most`, `homes_from`, `body_needs`, `plan_for`
-  - otherwise: `size_or_zero` (`extent`, or 0); `alignment_or_zero` (`extent`, or 0)
-  - proved: `home`, and `spare_depth`, `padded`, `round_up`, `storage_at`, `most` where no sum reaches 2^64.
+  - otherwise: `size_of` (`size_for`); `alignment_of` (the alignment of `extent`); `padded_size` (`padded`, if it can be counted); `storage_end` (the depth of `storage_at`, if it can be counted); `whole_size` (the size in `plan_with`); `local_types` (the types in `plan_for`); `call_needs` (a call in `needs`); `statement_needs` (`needs` of a statement, without the bodies in it)
+  - proved: all; `spare_depth`, `padded`, `round_up`, `storage_at`, `most` where no sum reaches 2^64.
 - [x] **`mini/objects.rt`**
   - as in `RattleMini.Objects`: `plus`, `times`, `width_for`, `load_integer`, `store_integer`, `minus`, `look_up`, `as_integer`, `get`, `set`, `field`, `advance`, `element`, `add_entry`, `runs`, `get_variant`, `write_tag`, `set_tag`
   - otherwise: `bits_type` (`bits_type` of `RattleLanguage`); `move_object` (`move`); `integer_of` (`as_integer` on a known view); `read_variant` (`read_tag` followed by `look_up`); `all` (the sequence of commands in `write_fields`)
@@ -389,7 +407,7 @@ needn't give the same.
   - proved: all of it, and that it ends
 - [x] **`selecting.rt`**
   - as in `WasmBackend.Selecting`: `local_type`, `value_in`, `is_divisor`, `never_traps`, `effect`, `effects`, `all_set`, `select_code`, `branch_code`
-  - otherwise: `is_worth_it` (`cost`, up to `most_cost`); `type_of` (`Wasm.Step.ty_of`); `on_one` (cases of `effect`); `on_two` (cases of `effect`)
+  - otherwise: `selects` (`select_code`, for one answer to whether an address may be 0); `is_worth_it` (`cost`, up to `most_cost`); `type_of` (`Wasm.Step.ty_of`); `on_one` (cases of `effect`); `on_two` (cases of `effect`)
 - [x] **`sinking.rt`**
   - as in `WasmBackend.Sinking`: `operand_ok`, `operands_ok`, `place_ok`, `argument_ok`, `arguments_ok`, `callee_ok`, `rvalue_ok`, `sink_body`, `sink_statement`, `built_in`, `sink_function`
   - otherwise: `head_ok` (what `sink_statement` asks before it goes into a statement); `leaves_alone` (what `window` asks of an assignment); `window_at` (the start of `window`, with `prefixed`); `sink_to_nested` (`sink_body` up to a statement with others in it); `begin_side` (the side in `window`); `after_side` (the rest of `window`); `next_arm` (`sink_statement` of a `Switch`); `go_on` (the rest of `sink_body`); `statement` (the statement that builds the value); `has` (the predicate `dead`)

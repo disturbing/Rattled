@@ -1,0 +1,508 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Calls of the program's own functions. A call is made in one of two ways: with the promoted homes in their locals, or
+//! with every home in the frame. `calling` finds out once what both need, so that where `layout` gives up, neither way is
+//! tried.
+
+ghost { from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌ };
+ghost { from Rattle.layout.specs.Handles use Meaning };
+ghost { from Rattle.mir.specs.Meaning use function_ref_of, operand_of };
+ghost { from Rattle.wasm32.specs.Calling use Called, both_wrapped, stored_at };
+ghost { from Rattle.wasm32.specs.Commands use Notes, Reads, plan_of };
+ghost { from Rattle.wasm32.specs.Emitted use Names };
+ghost { from Rattle.wasm32.specs.Held use command_of, word_of };
+ghost { from Rattle.wasm32.specs.Meant use home_of, passed_of };
+ghost { from Rattle.wasm32.specs.Noted use Every, WordNoted };
+ghost { from Rattle.wasm32.specs.Pushed use Emits, SameCode };
+ghost { from Rattle.wasm32.specs.Ready use Codes, Makes, Wanders, Written };
+ghost { from Rattle.wasm32.specs.Same use promoted_of };
+ghost { use Rattle.wasm_theory.specs.Backend.Bodies as B };
+ghost { use Rattle.wasm_theory.specs.Backend.Words as W };
+ghost { from RattleLanguage.Syntax use FunctionRef, Operand };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from native.Bool use leb };
+ghost { from native.List use drop, length, take };
+ghost { from std.List use List, map };
+ghost { from std.Option use map as option_map, some };
+
+use crate::bodies::{
+    Homes, first_half, fits_two_words, flush_for_around, function_type, keep_words, part_of, passed_code, place_code,
+    second_half, spare_place, spill_place,
+};
+use crate::mini::calls::{Laid, Passed};
+use crate::mini::frames::{Home, padded};
+use crate::mini::objects::all;
+use crate::mini::operands::constant_of;
+use crate::mini::program::{Inside, Places};
+use crate::mini::words::{Command, Item, Width, Word, both, high_word, low_word};
+use crate::syntax::{Code, Conversion, Instr};
+use crate::words::{
+    AS_ADDRESS, Promoted, below_code, fill_code, flush_code, misses, misses_all, store_word,
+};
+use mir::{FunctionRef, Operand};
+
+/// A call's parts, once it is known where its words are.
+#[partial]
+#[derive(Drop)]
+pub struct Calling {
+    home: Home,
+    target: Word,
+    laid: Laid,
+    // The same words, for a call with the promoted homes in their locals: each comes from its own bytes.
+    /// Stores of those past the fourth.
+    others: Command,
+    /// The first four, with zeros after the last.
+    words: Vec<Word>,
+}
+
+fn passed_to(out: &mut Code, depth: u64, it: Passed)
+    ensures {
+        (names : Names) (frame : W.Frame) (limit : ℕ)
+        → Emits names out.old out.new (stored_at frame limit depth (passed_of it))
+    }
+{
+    below_code(out, depth);
+    out.push(AS_ADDRESS);
+    passed_code(out, it);
+    out.push(store_word(Width::Bits64));
+}
+
+/// The words past the sixth, at the bottom of the caller's frame.
+fn spilled(out: &mut Code, size: u64, passed: &[Passed])
+    ensures {
+        8 * length passed.now < 2 ^ 64
+        → (names : Names) (frame : W.Frame) (limit : ℕ)
+        → Emits names out.old out.new (B.spilled frame limit size 0 (map passed_of passed.now))
+    }
+{
+    let mut index = 0;
+    for it in passed {
+        passed_to(out, spill_place(size, index), *it);
+        index += 1;
+    }
+}
+
+/// The fifth and the sixth word, in the callee's spare slots.
+fn spared(out: &mut Code, size: u64, passed: &[Passed])
+    ensures {
+        size < 2 ^ 30
+        → length passed.now ≤ 2
+        → (names : Names) (frame : W.Frame) (limit : ℕ)
+        → Emits names out.old out.new (B.spared frame limit size 4 (map passed_of passed.now))
+    }
+{
+    let mut index = 4;
+    for it in passed {
+        passed_to(out, spare_place(size, index), *it);
+        index = index.saturating_add(1);
+    }
+}
+
+/// The four words that go as arguments: zeros after the last.
+fn padded_passed(passed: &[Passed]) -> Vec<Passed>
+    ensures { map passed_of result ≡ B.padded (map passed_of passed.now) }
+{
+    let mut found = Vec::new();
+    for it in passed {
+        if found.len() < 4 {
+            found.push(*it);
+        }
+    }
+    while found.len() < 4 {
+        found.push(Passed::ANumber(0));
+    }
+    found
+}
+
+fn padded_words(given: &[Word]) -> Vec<Word>
+    ensures { (m : Meaning) → map (word_of m) result ≡ B.padded_words (map (word_of m) given.now) }
+{
+    let mut found = Vec::new();
+    for it in given {
+        if found.len() < 4 {
+            found.push(it.clone());
+        }
+    }
+    while found.len() < 4 {
+        found.push(Word::Number(0));
+    }
+    found
+}
+
+fn all_passed(out: &mut Code, passed: &[Passed])
+    ensures {
+        (names : Names) (frame : W.Frame) (limit : ℕ)
+        → Emits names out.old out.new (B.all_passed frame limit (map passed_of passed.now))
+    }
+{
+    for it in passed {
+        passed_code(out, *it);
+    }
+}
+
+/// Stores of the words past the sixth.
+fn spilled_words(size: u64, words: &[Word]) -> Command
+    ensures {
+        8 * length words.now < 2 ^ 64
+        → (m : Meaning) → command_of m result ≡ B.words_to (B.spill_place size) 0 (map (word_of m) words.now)
+    }
+{
+    let mut index = 0;
+    let mut found = Vec::new();
+    for it in words {
+        found.push(Command::Store(Width::Bits64, Word::Below(spill_place(size, index)), it.clone()));
+        index += 1;
+    }
+    all(found)
+}
+
+/// Stores of the fifth and the sixth word.
+fn spared_words(size: u64, words: &[Word]) -> Command
+    ensures {
+        size < 2 ^ 30
+        → length words.now ≤ 2
+        → (m : Meaning) → command_of m result ≡ B.words_to (B.spare_place size) 4 (map (word_of m) words.now)
+    }
+{
+    let mut index = 4;
+    let mut found = Vec::new();
+    for it in words {
+        found.push(Command::Store(Width::Bits64, Word::Below(spare_place(size, index)), it.clone()));
+        index = index.saturating_add(1);
+    }
+    all(found)
+}
+
+/// Those past the sixth.
+fn past_six<T>(all: &[T]) -> &[T]
+    ensures { result.now ≡ drop 6 all.now }
+{
+    all.get(6..).unwrap_or(&[])
+}
+
+/// The fifth and the sixth, if they are there.
+fn next_two<T>(all: &[T]) -> &[T]
+    ensures { result.now ≡ take 2 (drop 4 all.now) }
+{
+    let rest = all.get(4..).unwrap_or(&[]);
+    rest.get(..2).unwrap_or(rest)
+}
+
+fn check_words(places: &Places, words: &[Word]) -> Option<()>
+    ensures { IfSome result λ _. Every (WordNoted places.now) words.now }
+{
+    for it in words {
+        places.check_word(it, &mut Vec::new())?;
+    }
+    Some(())
+}
+
+impl<'c, 'a> Inside<'c, 'a> {
+    /// The two words of an operand of at most 16 bytes.
+    pub fn halves_of(&self, a: &Operand) -> Option<(Word, Word)>
+        ensures value {
+            Reads self.now λ m context plan places. IfSome result λ found.
+              option_map both_wrapped (B.halves_of plan (operand_of a.now))
+              ≡ some (word_of m found.0, word_of m found.1)
+        }
+    {
+        if let Operand::Copy(local) = a {
+            let home = self.plan.home(*local)?;
+            let (first, second) = (first_half(home), second_half(home));
+            return Some((part_of(first.depth, first.size), part_of(second.depth, second.size)));
+        }
+        let (_, bits) = constant_of(a)?;
+        Some((Word::Number(low_word(bits)), Word::Number(high_word(bits))))
+    }
+
+    fn argument_word(&self, a: &Operand) -> Option<Word>
+        ensures value {
+            Reads self.now λ m context plan places. IfSome result λ found.
+              B.argument_word context plan (operand_of a.now) ≡ some (word_of m found)
+        }
+    {
+        self.as_word(a)?;
+        Some(self.halves_of(a)?.0)
+    }
+
+    fn word_to_pass(&self, a: &Operand, it: Passed) -> Option<Word>
+        ensures value {
+            Reads self.now λ m context plan places. IfSome result λ found.
+              B.word_to_pass context plan (operand_of a.now) (passed_of it) ≡ some (word_of m found)
+        }
+    {
+        match it {
+            Passed::AddressAt(depth) => Some(Word::Below(depth)),
+            _ => self.argument_word(a),
+        }
+    }
+
+    fn words_to_pass(&self, arguments: &[Operand], passed: &[Passed]) -> Option<Vec<Word>>
+        ensures value {
+            Reads self.now λ m context plan places. IfSome result λ found.
+              B.words_to_pass context plan (map operand_of arguments.now) (map passed_of passed.now)
+                ≡ some (map (word_of m) found)
+        }
+        ensures counted { IfSome result λ found. length found ≡ length passed.now }
+    {
+        let mut rest = passed;
+        let mut found = Vec::new();
+        for a in arguments {
+            let (it, others) = rest.split_first()?;
+            found.push(self.word_to_pass(a, *it)?);
+            rest = others;
+        }
+        if rest.is_empty() { Some(found) } else { None }
+    }
+
+    /// Whether an argument that goes by its address has a byte of the promoted home.
+    fn is_passed(&self, arguments: &[Operand], p: &Promoted) -> Option<bool>
+        ensures value {
+            Reads self.now λ m context plan places. IfSome result λ found.
+              found ≡ B.is_passed plan (map operand_of arguments.now) (promoted_of p.now)
+        }
+    {
+        for a in arguments {
+            if let Operand::Copy(local) = a {
+                let home = self.plan.home(*local)?;
+                if !self.program.is_word(home.ty)? && !misses(p, home.depth, home.size) {
+                    return Some(true);
+                }
+            }
+        }
+        Some(false)
+    }
+
+    /// The promoted homes that the callee reads in the frame.
+    fn passed_homes(&self, arguments: &[Operand], promoted: &[Promoted]) -> Option<Vec<Promoted>>
+        ensures value {
+            Reads self.now λ m context plan places. IfSome result λ found.
+              map promoted_of found ≡ B.passed_homes plan (map operand_of arguments.now) (map promoted_of promoted.now)
+        }
+    {
+        let mut found = Vec::new();
+        for p in promoted {
+            if self.is_passed(arguments, p)? {
+                found.push(*p);
+            }
+        }
+        Some(found)
+    }
+
+    /// Where a call's words go, but the first four.
+    fn other_words(&self, given: &[Word]) -> Command
+        ensures {
+            self.now.plan.now.size < 2 ^ 30
+            → 8 * length given.now < 2 ^ 64
+            → (m : Meaning)
+            → command_of m result ≡ B.other_words (plan_of m self.now.plan.now) (map (word_of m) given.now)
+        }
+    {
+        let size = self.plan.size;
+        both(spilled_words(size, past_six(given)), spared_words(size, next_two(given)))
+    }
+
+    fn has_room_for(&self, passed: usize) -> bool
+        ensures {
+            result ≡ leb (self.now.plan.now.limit + 8 * (passed - 6)) self.now.plan.now.size
+        }
+    {
+        match (passed as u64).saturating_sub(6).checked_mul(8) {
+            Some(words) => match self.plan.limit.checked_add(words) {
+                Some(needed) => needed <= self.plan.size,
+                None => false,
+            },
+            None => false,
+        }
+    }
+
+    pub fn calling(
+        &mut self,
+        to: u32,
+        name: &FunctionRef<'_>,
+        arguments: &[Operand],
+        top: u64,
+    ) -> Option<Calling>
+        ensures value {
+            Notes self.old self.new λ m context plan places. plan.size < 2 ^ 30 → IfSome result
+                (Called m self.new.program.old.places context plan places to (function_ref_of name.now)
+                  (map operand_of arguments.now) top)
+        }
+        ensures same { Wanders self.old self.new }
+    {
+        let home = self.plan.home(to)?;
+        // Every home is in the frame, so this never gives `None`.
+        if home.size > self.plan.size {
+            return None;
+        }
+        let target = self.callee_code(name)?;
+        let laid = self.lay(arguments, top)?;
+        let given = self.words_to_pass(arguments, &laid.passed)?;
+        if !self.has_room_for(given.len()) {
+            return None;
+        }
+        let (others, words) = (self.other_words(&given), padded_words(&given));
+        // These name only items that are noted, so this never gives `None`.
+        let places = &self.program.places;
+        places.check_word(&target, &mut Vec::new())?;
+        places.check_command(&laid.command)?;
+        places.check_command(&others)?;
+        check_words(places, &words)?;
+        Some(Calling { home, target, laid, others, words })
+    }
+
+    /// How the call is made, once its words are on the stack.
+    fn call_target(&self, out: &mut Code, h: Homes<'_>, target: &Word) -> Option<()>
+        ensures {
+            Codes self.now h λ m names context plan frame. (count : ℕ)
+              → WordNoted self.now.program.old.places target.now
+              → SameCode names result out.old out.new
+                  (B.call_target frame self.now.program.old.stack_bottom frame.promoted (word_of m target.now) count)
+        }
+    {
+        if let Word::AddressOf(item) = target {
+            if let Item::Function(_) = &**item {
+                let index = self.program.places.find(item)?;
+                out.push(Instr::CallNamed(index));
+                return Some(());
+            }
+        }
+        self.word_code(out, h, target)?;
+        out.push(Instr::Change(Conversion::WrapI64));
+        out.push(Instr::CallIndirect(function_type()));
+        Some(())
+    }
+
+    fn words_code(&self, out: &mut Code, h: Homes<'_>, words: &[Word]) -> Option<()>
+        ensures {
+            Codes self.now h λ m names context plan frame.
+              Every (WordNoted self.now.program.old.places) words.now
+              → SameCode names result out.old out.new
+                  (B.all_words frame self.now.program.old.stack_bottom (map (word_of m) words.now))
+        }
+    {
+        for it in words {
+            self.word_code(out, h, it)?;
+        }
+        Some(())
+    }
+
+    /// With every home in the frame.
+    fn function_call(&self, out: &mut Code, h: Homes<'_>, it: &Calling) -> Option<()>
+        ensures {
+            Codes self.now h λ m names context plan frame.
+              (to : ℕ) (name : FunctionRef) (arguments : List Operand) (top : ℕ)
+              → Called m self.now.program.old.places context plan frame.places to name arguments top it.now
+              → SameCode names result out.old out.new
+                  (B.function_call frame self.now.program.old.stack_bottom context plan h.temporary
+                    (word_of m it.now.target) arguments (home_of m it.now.home) top)
+        }
+    {
+        let passed = &it.laid.passed;
+        self.command_code(out, h.none(), &it.laid.command)?;
+        spilled(out, self.plan.size, past_six(passed));
+        spared(out, self.plan.size, next_two(passed));
+        below_code(out, self.plan.size.saturating_add(16));
+        place_code(out, it.home);
+        all_passed(out, &padded_passed(passed));
+        self.call_target(out, h.none(), &it.target)?;
+        keep_words(out, h.temporary, it.home);
+        Some(())
+    }
+
+    /// After a call, with its two words on the stack.
+    fn keep_pair(&self, out: &mut Code, h: Homes<'_>, home: Home) -> Option<()>
+        ensures {
+            Codes self.now h λ m names context plan frame.
+              home.size ≤ self.now.plan.now.size
+              → SameCode names result out.old out.new
+                (B.keep_pair frame self.now.program.old.stack_bottom context plan h.temporary (home_of m home))
+        }
+    {
+        if fits_two_words(home.size) {
+            self.keep_in(out, h, second_half(home))?;
+            return self.keep_in(out, h, first_half(home));
+        }
+        if !misses_all(h.promoted, home.depth, padded(home.size)) {
+            return None;
+        }
+        out.push(Instr::Drop);
+        out.push(Instr::Drop);
+        Some(())
+    }
+
+    /// With the promoted homes in their locals, which the callee keeps. `None` if there are none. `flushed` has those
+    /// that the callee reads.
+    fn kept_call(&self, out: &mut Code, h: Homes<'_>, it: &Calling, flushed: &[Promoted]) -> Option<()>
+        ensures {
+            Codes self.now h λ m names context plan frame.
+              (to : ℕ) (name : FunctionRef) (arguments : List Operand) (top : ℕ)
+              → Called m self.now.program.old.places context plan frame.places to name arguments top it.now
+              → map promoted_of flushed.now ≡ B.passed_homes plan arguments frame.promoted
+              → SameCode names result out.old out.new
+                  (B.kept_call frame self.now.program.old.stack_bottom context plan h.temporary to name arguments top)
+        }
+    {
+        if h.promoted.is_empty() {
+            return None;
+        }
+        self.command_code(out, h, &it.laid.command)?;
+        self.command_code(out, h, &it.others)?;
+        flush_code(out, flushed);
+        below_code(out, self.plan.size.saturating_add(16));
+        place_code(out, it.home);
+        self.words_code(out, h, &it.words)?;
+        self.call_target(out, h, &it.target)?;
+        self.keep_pair(out, h, it.home)
+    }
+
+    /// The code of a call that keeps the promoted homes in their locals, if it has any so.
+    pub fn direct_call(
+        &mut self,
+        out: &mut Code,
+        h: Homes<'_>,
+        to: u32,
+        name: &FunctionRef<'_>,
+        arguments: &[Operand],
+    ) -> Option<()>
+        ensures { Wanders self.old self.new }
+    {
+        let it = self.calling(to, name, arguments, self.plan.homes_end)?;
+        let flushed = self.passed_homes(arguments, h.promoted)?;
+        self.kept_call(out, h, &it, &flushed)
+    }
+
+    pub fn call_code(
+        &mut self,
+        out: &mut Code,
+        h: Homes<'_>,
+        to: u32,
+        name: &FunctionRef<'_>,
+        arguments: &[Operand],
+        top: u64,
+    ) -> Option<()>
+        ensures value {
+            Makes self.old self.new h λ m names context plan frame.
+              Written names result out.old out.new
+                (B.either frame self.old.program.old.stack_bottom context plan h.temporary
+                  (B.kept_call frame self.old.program.old.stack_bottom context plan h.temporary to
+                    (function_ref_of name.now) (map operand_of arguments.now) top) λ _.
+                  W.around frame.promoted h.temporary
+                    (B.call_statement frame self.old.program.old.stack_bottom context plan h.temporary to
+                      (function_ref_of name.now) (map operand_of arguments.now) top))
+        }
+    {
+        let it = self.calling(to, name, arguments, top)?;
+        let flushed = self.passed_homes(arguments, h.promoted)?;
+        let mut code = Vec::new();
+        if self.kept_call(&mut code, h, &it, &flushed).is_some() {
+            out.append(&mut code);
+            return Some(());
+        }
+        flush_for_around(out, h)?;
+        self.function_call(out, h, &it)?;
+        fill_code(out, h.promoted);
+        Some(())
+    }
+}

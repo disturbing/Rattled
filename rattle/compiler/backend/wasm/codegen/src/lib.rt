@@ -107,6 +107,8 @@ struct Mode {
     stack_bottom: u64,
     /// Whether each new NaN gets the same bits (`nans.rt`).
     has_canonical_nans: bool,
+    /// The host's function that a full heap calls.
+    lacks_memory: u64,
 }
 
 /// `None` if the function stays as it is.
@@ -153,7 +155,7 @@ fn builds_tables(function: &PackedFunction) -> bool {
     let f = function.get();
     let mut walk = Preorder::new(f.body, ());
     while let Some(statement) = &walk.next_untagged() {
-        if matches!(statement, Statement::WithWitness(..)) || bodies::is_late(statement) {
+        if matches!(statement, Statement::WithWitness(..)) || bodies::running::is_late(statement) {
             return true;
         }
         walk.enter(statement, ());
