@@ -1,4 +1,46 @@
 -- Copyright 2026 d-rattle contributors
 -- SPDX-License-Identifier: Apache-2.0
 
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.wasm32_goal.crate.needs {𝓁} as goal
+from Rattle.layout.specs.Handles use Meaning
+from Rattle.wasm32.specs.Commands use learn
+from Rattle.wasm32.specs.Emitted use Names
+from Rattle.wasm32.specs.Ready use Named
+from Rattle.wasm32.specs.Same use IsSame
+from Rattle.wasm32.types use
+    bodies-functions-Choice as Choice, mini-program-Places as Places, syntax-Function as Function
+from Rattle.wasm32_goal.specs.Parts use IsCode, IsFrame
+use Rattle.wasm_theory.specs.Backend.Words as W
+from RattleLemmas.Options use IfSome
+from std.Bool use false
+from std.Option use Option, none, some
+from std.Path use refl
+use Wasm.Syntax as Wasm
+
+-- `codegen` says the same of a frame, and also what the host's function for an overflow is.
+named_in : {m : Meaning} {names : Names} {own : Places} {frame : W.Frame}
+    → IsFrame m names own frame → Named m names own frame 0 false
+named_in is = record {
+  places = is.places;
+  addresses = is.agrees.addresses;
+  functions = is.agrees.functions;
+  hosts = is.agrees.hosts;
+  thread = is.thread;
+  promoted = is.promoted;
+  memory = is.agrees.hosts 0 omega;
+  calls = refl;
+}
+
+code_of : {names : Names} (result : Option (Function × Choice)) {it : Choice → Wasm.Function}
+    → IfSome result (λ found. IsSame names found.0 (it found.1))
+    → IfSome result (λ found. IsCode names found.0 (it found.1))
+code_of none _ = tt
+code_of (some _) (type, locals, body) = record { type = type; locals = locals; body = body }
+
+pub bodies-function_code-returns : goal.bodies-function_code-returns-goal
+bodies-function_code-returns known = learn known.function_code.ensures.value
+    λ m _ gives names frame functions id entry found is.
+      code_of known.function_code.result (gives names frame functions id entry found (named_in is))

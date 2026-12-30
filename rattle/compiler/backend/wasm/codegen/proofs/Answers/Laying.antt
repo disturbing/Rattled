@@ -1,0 +1,204 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How a call lays its arguments, whom it calls, and the number of a system call.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Laying {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Traits.Cmp use list_eq
+from RattleCallTable.Abi.Sysno use number, numbers
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+from Rattle.layout.specs.Handles use Agrees, Meaning, value_of
+from Rattle.mir.specs.Meaning use function_ref_of, int_ty_of, name_of, operand_of, ty_of
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.crate.proofs.Answers.ObjectLayout {𝓁} use last_command
+from Rattle.wasm32.crate.contracts {𝓁} use calls-CALLS-value
+from Rattle.wasm32.specs.Commands use chain, learn, plan_of
+from Rattle.wasm32.specs.Held use command_of, item_of, word_of
+from Rattle.wasm32.specs.Meant use home_of, passed_of
+from Rattle.wasm32.specs.Noted use Every
+from Rattle.wasm32.specs.Numbered use Numbers
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+use Rattle.wasm_theory.specs.Mini.Arithmetic as A
+use Rattle.wasm_theory.specs.Mini.Control as K
+use Rattle.wasm_theory.specs.Mini.Operands as P
+use Rattle.wasm_theory.specs.Mini.Statements.Scalars as S
+use Rattle.wasm_theory.specs.Mini.Statements.Calls as C
+use Rattle.wasm_theory.specs.Mini.Words as M
+from RattleLanguage.Syntax use IntTy, constant
+use RattleLanguage.Types
+from RattleLanguage.Value use width
+from native.Bool use eqb, ltb
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, map, map-append, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- System calls
+
+abbrev is_number : Option ℕ → ℕ → Bool
+is_number (some a) b = eqb a b
+is_number none _ = false
+
+one_right : (found : Option ℕ) (n : ℕ) → is_number found n ≡ true → found ≡ some n
+one_right (some a) n is = grind (is)
+one_right none _ is = absurd (grind only (is))
+
+both_true : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both_true true b is = (refl, is)
+both_true false b is = absurd (grind only (is))
+
+mod _ {A : Type 0} (name : A → List ℕ) (number : A → ℕ) where
+  abbrev all_right : List A → Bool
+  all_right [] = true
+  all_right (it ∷ rest) = is_number (B.call_number (name_of (name it))) (number it) && all_right rest
+
+  each_right : (all : List A) → all_right all ≡ true → Every (λ it. Numbers (name it) (number it)) all
+  each_right [] _ = tt
+  each_right (it ∷ rest) is =
+      let (first, others) = both_true (is_number (B.call_number (name_of (name it))) (number it)) (all_right rest) is in
+      (one_right (B.call_number (name_of (name it))) (number it) first, each_right rest others)
+
+same_bytes : (eq : ℕ → ℕ → Bool) → ((x y : ℕ) → eq x y ≡ true → x ≡ y)
+    → (a b : List ℕ) → list_eq eq a b ≡ true → a ≡ b
+same_bytes _ _ [] [] _ = refl
+same_bytes _ _ [] (_ ∷ _) is = absurd (grind only (is))
+same_bytes _ _ (_ ∷ _) [] is = absurd (grind only (is))
+same_bytes eq each (x ∷ xs) (y ∷ ys) is =
+    let (first, rest) = both_true (eq x y) (list_eq eq xs ys) is in
+    ap₂ (λ a b. a ∷ b) (each x y first) (same_bytes eq each xs ys rest)
+
+all_numbered : Every (λ it. Numbers it.0.now it.1) calls-CALLS-value.now
+unfolding number numbers
+all_numbered = each_right (λ it. it.0.now) (λ it. it.1) calls-CALLS-value.now refl
+
+same_integer : (ty : Types.Concrete) → K.integer_type ty ≡ S.as_int ty
+same_integer ty = grind
+
+long_width : (ty : IntTy) → ltb 64 (width ty) ≡ A.is_long ty
+long_width ty = grind
+
+pub mini-calls-impl-Inside-c-a-word_way-returns : goal.mini-calls-impl-Inside-c-a-word_way-returns-goal
+unfolding C.as_word
+mini-calls-impl-Inside-c-a-word_way-returns k m is c places d a =
+    elim k.match-it.branch [
+      | inl w ↦ grind (usual, w.is_word.ensures.value m is, w.home-home.ensures.value)
+      | inr (inl w) ↦ grind (usual, w.is_word-in-Constant.ensures.value m is, w.concrete.ensures.value m is c places d a)
+      | inr (inr w) ↦ grind (usual, w.is_word-in-WideConstant.ensures.value m is, w.concrete-in-WideConstant.ensures.value m is c places d a)
+    ]
+
+pub mini-calls-impl-Inside-c-a-lay-returns-in_err-word_way : goal.mini-calls-impl-Inside-c-a-lay-returns-in_err-word_way-goal
+mini-calls-impl-Inside-c-a-lay-returns-in_err-word_way k =
+    rw k.end-self (learn k.loop-it.invariant.0 (λ _ _ _ _ _ _ _. tt), k.loop-it.invariant.1)
+
+pub mini-calls-impl-Inside-c-a-lay-returns-in_err-home : goal.mini-calls-impl-Inside-c-a-lay-returns-in_err-home-goal
+mini-calls-impl-Inside-c-a-lay-returns-in_err-home k =
+    rw k.end-self (learn k.loop-it.invariant.0 (λ _ _ _ _ _ _ _. tt), k.loop-it.invariant.1)
+
+pub mini-calls-impl-Inside-c-a-lay-returns-in_err-command : goal.mini-calls-impl-Inside-c-a-lay-returns-in_err-command-goal
+mini-calls-impl-Inside-c-a-lay-returns-in_err-command k =
+    let step = k.lay_constant-command.ensures.value in
+    let (before, stable) = k.loop-it.invariant in
+    rw k.end-self (chain before step.0 (λ _ _ _ _ _ _ _ _. tt), grind (stable, step.1))
+
+pub mini-calls-impl-Inside-c-a-lay-loop-it-preserved : goal.mini-calls-impl-Inside-c-a-lay-loop-it-preserved-goal
+unfolding C.lay
+mini-calls-impl-Inside-c-a-lay-loop-it-preserved k =
+    let (before, stable) = k.loop-it.invariant in
+    (learn before (λ m is it c places d e later rest.
+      let own : Agrees m k.loop-it.self.environment.now c.environment = grind (e, stable) in
+      let way = k.word_way.ensures.value m is c places d own in
+      it c places d e (record later { passed = passed_of k.in-Some-word_way.field-0 ∷ later.passed }) (grind (usual, stable, way, rest)) ∙ grind (usual, map-append passed_of, append_assoc)), stable)
+
+pub mini-calls-impl-Inside-c-a-lay-returns : goal.mini-calls-impl-Inside-c-a-lay-returns-goal
+unfolding C.lay
+mini-calls-impl-Inside-c-a-lay-returns k =
+    rw k.end-self (learn k.loop-it.invariant.0 (λ m is before c places d e.
+      grind (usual, before c places d e (record { command = M.skip; passed = [] }) (grind usual), k.all.ensures.value m, append-nil)), k.loop-it.invariant.1)
+
+pub calls-call_number-loop-it-preserved : goal.calls-call_number-loop-it-preserved-goal
+calls-call_number-loop-it-preserved k =
+    grind (usual, k.loop-it.invariant)
+
+pub calls-call_number-loop-it-init : goal.calls-call_number-loop-it-init-goal
+calls-call_number-loop-it-init k =
+    grind (usual, all_numbered)
+
+pub calls-call_number-returns-then-eq : goal.calls-call_number-returns-then-eq-goal
+calls-call_number-returns-then-eq k _ =
+    let same : k.args.name.now ≡ _ = same_bytes _ (λ x y at. grind (usual, at)) _ _ (sym k.eq.ensures.value ∙ k.if-eq.is) in
+    rw same refl
+
+pub calls-call_number-returns-then-eq-2 : goal.calls-call_number-returns-then-eq-2-goal
+calls-call_number-returns-then-eq-2 k _ =
+    let same : k.in-Some.field-0.now.0.now ≡ k.args.name.now = sym k.as_bytes.ensures.same ∙ same_bytes _ (λ x y at. grind (usual, at)) _ _ (sym k.eq-2.ensures.value ∙ k.if-eq-2.is) in
+    let is : Numbers k.in-Some.field-0.now.0.now k.in-Some.field-0.now.1 = grind (usual, k.loop-it.invariant) in
+    subst (λ name. Numbers name k.in-Some.field-0.now.1) same is
+
+pub mini-operands-impl-Inside-c-a-callee_code-returns-in-Known : goal.mini-operands-impl-Inside-c-a-callee_code-returns-in-Known-goal
+unfolding P.callee_code
+mini-operands-impl-Inside-c-a-callee_code-returns-in-Known k =
+    let (made, (same, fixed)) = k.known_callee-callee.ensures.value in
+    let named = k.item_address.ensures in
+    rw (k.end-self, named.same) (learn made (λ m is it c places d e has.
+      let callee = it c places d e in
+      let address = named.value m c (plan_of m k.args.self.old.plan.now) places has in
+      grind (usual, callee, address, k.after-match-name-2.branch)),
+      ((λ item number at. named.continues.0 item number (grind (at, same)), named.continues.1 ∙ same.1, named.continues.2 ∙ same.2), fixed))
+
+pub mini-operands-impl-Inside-c-a-callee_code-returns : goal.mini-operands-impl-Inside-c-a-callee_code-returns-goal
+unfolding P.callee_code
+mini-operands-impl-Inside-c-a-callee_code-returns k =
+    let (made, kept) = k.callee_pointer.ensures.value in
+    (learn made (λ m is it c places d e has.
+      grind (usual, it c places d e has, k.code_behind.ensures.value m, k.not-in-Method, k.in_default.is)), kept)
+
+pub mini-calls-impl-Inside-c-a-lay-loop-it-preserved-2 : goal.mini-calls-impl-Inside-c-a-lay-loop-it-preserved-2-goal
+unfolding C.lay
+mini-calls-impl-Inside-c-a-lay-loop-it-preserved-2 k =
+    let (before, stable) = k.loop-it.invariant in
+    let none_way = k.in_ok-word_way.is ∙ ap some k.in-None.is in
+    elim k.after-match-it.branch [
+      | inl w ↦ rw (w.self-is, w.commands-is, w.passed-is, w.top-is) (learn before (λ m is it c places d e later rest.
+          let own : Agrees m k.loop-it.self.environment.now c.environment = grind (e, stable) in
+          let way = k.word_way.ensures.value m is c places d own in
+          it c places d e (record later { passed = C.address_at w.in_ok-home.field-0.depth ∷ later.passed })
+              (grind (usual, stable, way, none_way, rest, w.in-Copy.is, w.home.ensures.value, w.in_ok-home.is))
+            ∙ grind (usual, w.push-in-Copy.ensures.value, map-append passed_of, append_assoc)), stable)
+      | inr w ↦
+          let step = w.lay_constant-command.ensures.value in
+          rw (w.self-is, w.commands-is, w.passed-is, w.top-is) (chain before step.0 (λ m is it laid c places d e later rest.
+            let own : Agrees m k.loop-it.self.environment.now c.environment = grind (e, stable) in
+            let way = k.word_way.ensures.value m (step.0.at m is).0 c places d own in
+            let known = laid c places d own in
+            let written : (b : ℕ) → operand_of k.in-Some.field-0.now ≡ constant (ty_of w.after-match-it-2.ty.now) b
+                → C.lay c (plan_of m k.args.self.old.plan.now) places (map operand_of k.loop-it.it-iterator) k.loop-it.top
+                  ≡ some (record { command = M.then (command_of m w.in_ok-command.field-0.0) later.command;
+                      passed = C.address_at w.in_ok-command.field-0.1 ∷ later.passed }) =
+              λ b as_constant. grind (usual, stable, way, none_way, rest, known, w.in_ok-command.is, as_constant) in
+            it c places d e (record { command = M.then (command_of m w.in_ok-command.field-0.0) later.command;
+                passed = C.address_at w.in_ok-command.field-0.1 ∷ later.passed })
+                (elim w.after-match-it-2.branch [
+                  | inl v ↦ written v.in-Constant.field-1 (grind (usual, v.in-Constant.is, v.ty-is))
+                  | inr v ↦ written v.in-WideConstant.field-1 (grind (usual, v.in-WideConstant.is, v.ty-is))
+                ])
+              ∙ grind (usual, w.push-2.ensures.value, w.push-3.ensures.value, map-append passed_of, map-append (command_of m), append_assoc,
+                last_command (map (command_of m) k.loop-it.commands) (command_of m w.in_ok-command.field-0.0) later.command)), grind (stable, step.1))
+    ]
+
+pub mini-calls-impl-Inside-c-a-bits_of-returns : goal.mini-calls-impl-Inside-c-a-bits_of-returns-goal
+unfolding K.bits_of K.without_sign
+mini-calls-impl-Inside-c-a-bits_of-returns k =
+    λ m is c places d a returned.
+      let ty = k.type_of.ensures.value m is c places d a in
+      let int = k.as_int-ty.ensures.value m is in
+      let it = k.read-it.ensures.value m is c places d a in
+      elim k.if-is_signed.branch [
+        | inl w ↦ grind (usual, ty, int, it, k.in_ok-type_of.is, k.in_ok-ty.is, k.in_ok-it.is, same_integer (value_of m k.in_ok-type_of.field-0),
+            long_width (int_ty_of k.in_ok-ty.field-0), k.is_long.ensures.value, k.is_signed.ensures.value, w.if-is_signed.is, w.bits-is,
+            w.unsigned_of.ensures.value, w.extended-bits.ensures.value m)
+        | inr w ↦ grind (usual, ty, int, it, k.in_ok-type_of.is, k.in_ok-ty.is, k.in_ok-it.is, same_integer (value_of m k.in_ok-type_of.field-0),
+            long_width (int_ty_of k.in_ok-ty.field-0), k.is_long.ensures.value, k.is_signed.ensures.value, w.if-is_signed.is, w.bits-is)
+      ]

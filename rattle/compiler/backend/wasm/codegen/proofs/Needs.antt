@@ -1,0 +1,148 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A walk that goes into each statement finds what `needs` finds by recursion.
+
+mod Needs where
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.mir.specs.Walks use Tagged, in_arms, in_body, in_statement
+from Rattle.wasm32.specs.Frames use needs_left, own_needs
+use Rattle.wasm_theory.specs.Mini.Control as C
+use Rattle.wasm_theory.specs.Mini.Frames as F
+from RattleDenotation.Context use Context
+from RattleLanguage.Syntax use
+    Arms, Body, Statement, arm, block, call, loop, otherwise, skip, switch, with_storage, with_witness, ◌⨾◌
+from RattleLanguage.Options use bind
+from native.List use drop, get_elem?, get_elem?-eq-none, length, take
+from std.List use List, [], map, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use map as option_map, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ (context : Context) where
+  abbrev pub most : ℕ × ℕ → ℕ × ℕ → ℕ × ℕ
+  most = C.most context
+
+  pub most-assoc : (a b c : ℕ × ℕ) → most (most a b) c ≡ most a (most b c)
+  most-assoc a b c = grind
+
+  pub in_body_is : (body : Body) (top : ℕ) (after : Tagged ℕ)
+      → most (top, 0) (needs_left context (in_body top body after))
+        ≡ most (C.body_needs context body top) (needs_left context after)
+  in_body_is skip top after = refl
+  in_body_is (first ⨾ rest) top after = grind (in_body_is rest top after)
+
+  in_arms_is : (arms : Arms) (top : ℕ) (after : Tagged ℕ)
+      → most (top, 0) (needs_left context (in_arms top arms after))
+        ≡ most (C.arms_need context arms top) (needs_left context after)
+  in_arms_is (arm _ body rest) top after =
+      let first_needs = C.body_needs context body top in
+      let first = in_body_is body top (in_arms top rest after) in
+      let later = in_arms_is rest top after in
+      grind (first, later)
+  in_arms_is (otherwise body) top after = in_body_is body top after
+
+  abbrev pub HasCode : Statement → Type 0
+  HasCode (with_witness _ _ _ _ _) = ⊥
+  HasCode _ = Unit {0}
+
+  pub enters : (it : Statement) (top : ℕ) (after : Tagged ℕ)
+      → HasCode it
+      → most (own_needs context it top) (needs_left context (in_statement (own_needs context it top).0 it after))
+        ≡ most (C.needs context it top) (needs_left context after)
+  enters (block body) top after _ = in_body_is body top after
+  enters (loop body) top after _ = in_body_is body top after
+  enters (with_storage p ty body) top after _ =
+      in_body_is body (own_needs context (with_storage p ty body) top).0 after
+  enters (with_witness _ _ _ _ _) top after never = absurd never
+  enters (Statement.cond _ a b) top after _ =
+      grind (in_body_is a top (in_body top b after), in_body_is b top after)
+  enters (switch _ arms) top after _ = in_arms_is arms top after
+  enters _ top after _ = refl
+
+  pub passes : (it : Statement) (top : ℕ) (after : Tagged ℕ)
+      → (HasCode it → ⊥)
+      → most (own_needs context it top) (needs_left context after) ≡ most (C.needs context it top) (needs_left context after)
+  passes (with_witness _ _ _ _ _) _ _ _ = refl
+  passes it top after wrong = grind wrong
+
+  pub goes_in : (found own : ℕ × ℕ) (it : Statement) (top : ℕ) (after : Tagged ℕ)
+      → HasCode it
+      → own ≡ own_needs context it top
+      → most (most found own) (needs_left context (in_statement own.0 it after))
+        ≡ most found (needs_left context ((it, top) ∷ after))
+  goes_in found own it top after code is =
+      rw is (most-assoc found (own_needs context it top) _ ∙ ap (most found) (enters it top after code))
+
+  pub goes_past : (found own : ℕ × ℕ) (it : Statement) (top : ℕ) (after : Tagged ℕ)
+      → (HasCode it → ⊥)
+      → own ≡ own_needs context it top
+      → most (most found own) (needs_left context after) ≡ most found (needs_left context ((it, top) ∷ after))
+  goes_past found own it top after code is =
+      rw is (most-assoc found (own_needs context it top) _ ∙ ap (most found) (passes it top after code))
+
+-- Homes in groups of 32 are found where the list has them.
+mod _ {A : Type 0} where
+  past : (all : List A) (n : ℕ) → length all ≤ n → get_elem? all n ≡ none
+  past all n long = get_elem?-eq-none all {n = n} long
+
+  within : (n : ℕ) (all : List A) (index : ℕ) → index < n → get_elem? (take n all) index ≡ get_elem? all index
+  within zero all index never = absurd (omega never)
+  within (suc n) [] index _ = refl
+  within (suc n) (_ ∷ _) zero _ = refl
+  within (suc n) (_ ∷ rest) (suc index) less = within n rest index (omega less)
+
+  beyond : (n : ℕ) (all : List A) (index : ℕ) → get_elem? (drop n all) index ≡ get_elem? all (n + index)
+  beyond zero all index = ap (get_elem? all) (omega)
+  beyond (suc n) [] index = refl
+  beyond (suc n) (x ∷ rest) index = beyond n rest index ∙ ap (get_elem? (x ∷ rest)) {x = suc (n + index)} {y = suc n + index} omega
+
+  grouped : (count : ℕ) (all : List A) (group place : ℕ)
+      → place < 32
+      → group < count
+      → bind (get_elem? (C.in_groups count all) group) (λ it. get_elem? it place) ≡ get_elem? all (32 * group + place)
+  unfolding C.in_groups
+  grouped zero all group place _ never = absurd (omega never)
+  grouped (suc count) all zero place less _ = within 32 all place less ∙ ap (get_elem? all) (omega)
+  grouped (suc count) all (suc group) place less more =
+      grouped count (drop 32 all) group place less (omega more)
+        ∙ (beyond 32 all (32 * group + place) ∙ ap (get_elem? all) (omega))
+
+  lacks : (count : ℕ) (all : List A) (group : ℕ) → count ≤ group → get_elem? (C.in_groups count all) group ≡ none
+  unfolding C.in_groups
+  lacks zero all group _ = refl
+  lacks (suc count) all zero never = absurd (omega never)
+  lacks (suc count) all (suc group) more = lacks count (drop 32 all) group (omega more)
+
+  pub in_group_is : (all : List A) (index : ℕ)
+      → C.in_group (C.in_groups (length all / 32 + 1) all) index ≡ get_elem? all index
+  unfolding C.in_group
+  in_group_is all index =
+      elim (split (index / 32) (length all / 32 + 1)) [
+        | inl inside ↦
+            grouped (length all / 32 + 1) all (index / 32) (index % 32) (omega) inside ∙ ap (get_elem? all) (omega)
+        | inr outside ↦
+            rw (lacks (length all / 32 + 1) all (index / 32) outside) (sym (past all index (omega outside)))
+      ]
+    where
+      split : (a b : ℕ) → (a < b) ⊎ (b ≤ a)
+      split a b = omega
+
+  pub get-map : {B : Type 0} (f : A → B) (all : List A) (index : ℕ)
+      → get_elem? (map f all) index ≡ option_map f (get_elem? all index)
+  get-map f [] index = refl
+  get-map f (_ ∷ _) zero = refl
+  get-map f (_ ∷ rest) (suc index) = get-map f rest index
+
+homes_are : {A B : Type 0} (f : A → B) (all : List A)
+    → C.in_group (C.in_groups (length (map f all) / 32 + 1) (map f all)) ≡ λ index. option_map f (get_elem? all index)
+homes_are f all i index = (in_group_is (map f all) index ∙ get-map f all index) i
+
+pub plan_is : {A : Type 0} (context : Context) (f : A → F.Home) (homes : List A) (end limit size : ℕ)
+    → end ≤ limit → limit ≤ size → size < 2 ^ 30 → size % 16 ≡ 0
+    → C.plan_with context (map f homes) end limit size
+      ≡ some (record {
+        home = λ index. option_map f (get_elem? homes index); homes_end = end; limit = limit; size = size;
+      })
+unfolding C.plan_with
+plan_is context f homes end limit size a b c d = grind (homes_are f homes, a, b, c, d)

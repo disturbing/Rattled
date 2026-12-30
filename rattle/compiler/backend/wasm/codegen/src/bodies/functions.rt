@@ -3,6 +3,26 @@
 
 //! A whole function. The counterpart of the part of `WasmBackend.Bodies` called "The function".
 
+ghost { from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌ };
+ghost { from Rattle.layout.specs.Handles use Agrees, value_of };
+ghost { from Rattle.layout.specs.Interpreting use Learns };
+ghost { from Rattle.mir.specs.Bodies use body_of };
+ghost { from Rattle.mir.specs.Items use function_of, written_function_of };
+ghost { from Rattle.wasm32.specs.Emitted use Names };
+ghost { from Rattle.wasm32.specs.Ready use GivesFunction, KeepsProgram, Makes, Named, chosen_by };
+ghost { from Rattle.wasm32.specs.Same use IsSame, promoted_of };
+ghost { use Rattle.wasm_theory.specs.Backend.Bodies as B };
+ghost { use Rattle.wasm_theory.specs.Backend.Words as W };
+ghost { from RattleDenotation.Context use Context };
+ghost { from RattleDenotation.Denotation use context_of };
+ghost { from RattleLanguage.Options use bind };
+ghost { from RattleLanguage.Syntax use Function as SourceFunction };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from Rattle.mir.types use item-Entry as Entry };
+ghost { from std.Bool use false, true };
+ghost { from std.List use [], map };
+ghost { from std.Option use Option, map as option_map, some };
+
 use crate::bodies::choices::with_address;
 use crate::bodies::{FIRST_TEMPORARY, Homes, OVERFLOWS, fits_two_words, function_type, stops};
 use crate::mini::frames::spare_depth;
@@ -17,7 +37,9 @@ use mir::{Body, PackedFunction};
 const IN_ARGUMENTS: u64 = 4;
 
 /// The places of the first words, whose locals are parameters.
-fn entry_words(count: u64) -> Vec<Promoted> {
+fn entry_words(count: u64) -> Vec<Promoted>
+    ensures { map promoted_of result ≡ B.entry_words 0 (B.in_arguments count) }
+{
     let mut found = Vec::new();
     for index in 0..count.min(IN_ARGUMENTS) {
         let depth = spare_depth(index);
@@ -26,13 +48,19 @@ fn entry_words(count: u64) -> Vec<Promoted> {
     found
 }
 
-fn numbered_from(index: u64, homes: &[Promoted]) -> bool {
+/// There are never so many that an index can't be counted.
+fn numbered_from(index: u64, homes: &[Promoted]) -> bool
+    ensures { result ≡ true → B.numbered_from index (map promoted_of homes.now) ≡ true }
+{
     let mut index = index;
     for p in homes {
         if p.index != index {
             return false;
         }
-        index = index.saturating_add(1);
+        let Some(next) = index.checked_add(1) else {
+            return false;
+        };
+        index = next;
     }
     true
 }
@@ -47,7 +75,13 @@ pub struct Choice {
 }
 
 /// A function that can't be compiled overflows as it starts.
-fn stub() -> Function {
+fn stub() -> Function
+    ensures {
+        (names : Names) (frame : W.Frame) (limit count : ℕ)
+        → names.own 0 ≡ 0
+        → IsSame names result (B.stub frame limit count)
+    }
+{
     let mut body = Vec::new();
     stops(&mut body, OVERFLOWS);
     Function { ty: function_type(), locals: Vec::new(), body }
@@ -58,12 +92,21 @@ impl<'c, 'a> Inside<'c, 'a> {
     fn compiled_with(
         &mut self,
         count: u64,
-        result: Concrete,
+        returned: Concrete,
         bytes: u64,
         body: &Body<'_>,
         own: &[Promoted],
         kept: bool,
-    ) -> Option<Function> {
+        lacks_memory: u64,
+        all_calls: bool,
+    ) -> Option<Function>
+        ensures value {
+            Makes self.old self.new (record { promoted = record { now = [] }; temporary = 0; lacks_memory = lacks_memory; all_calls = all_calls }) λ m names context plan frame.
+              GivesFunction names result
+                (B.compiled_with frame self.old.program.old.stack_bottom context plan count (value_of m returned) bytes
+                  (body_of body.now) (map promoted_of own.now) kept)
+        }
+    {
         let mut entering = with_address(kept, &entry_words(count));
         entering.extend_from_slice(own);
         if !valid(&entering)
@@ -72,14 +115,18 @@ impl<'c, 'a> Inside<'c, 'a> {
         {
             return None;
         }
-        let temporary = FIRST_TEMPORARY + own.len() as u64;
+        let temporary = FIRST_TEMPORARY.checked_add(own.len() as u64)?;
+        // An engine takes far fewer locals.
+        if temporary > u32::MAX as u64 {
+            return None;
+        }
         let mut code = Vec::new();
         let stored = !fits_two_words(bytes) && !kept;
-        self.prologue(&mut code, Homes { promoted: &entering, temporary }, stored, count)?;
+        self.prologue(&mut code, Homes { promoted: &entering, temporary, lacks_memory, all_calls }, stored, count)?;
         let homes = with_address(kept, own);
         let top = self.plan.homes_end;
-        let h = Homes { promoted: &homes, temporary };
-        self.run_body(&mut code, h, result, body, top)?;
+        let h = Homes { promoted: &homes, temporary, lacks_memory, all_calls };
+        self.run_body(&mut code, h, returned, body, top)?;
         code.push(Instr::Unreachable);
 
         let mut locals = Vec::new();
@@ -94,7 +141,17 @@ impl<'c, 'a> Inside<'c, 'a> {
 }
 
 impl<'a> Program<'a> {
-    fn compiled_in(&mut self, environment: &Environment, f: &mir::Function<'_>) -> Option<(Function, Choice)> {
+    fn compiled_in(&mut self, environment: &Environment, f: &mir::Function<'_>, lacks_memory: u64, all_calls: bool) -> Option<(Function, Choice)>
+        ensures value {
+            Learns self.old.types self.new.types λ m. (names : Names) (context : Context) (frame : W.Frame)
+              → Named m names self.new.places frame lacks_memory all_calls
+              → context.declarations ≡ m.program
+              → Agrees m environment.now context.environment
+              → GivesFunction names (option_map (λ it. it.0) result)
+                  (B.compiled_in frame self.old.stack_bottom m.program (chosen_by result) context (written_function_of f.now))
+        }
+        ensures same { KeepsProgram self.old self.new }
+    {
         if !environment.all_have_values() {
             return None;
         }
@@ -108,17 +165,27 @@ impl<'a> Program<'a> {
         let kept = inside.keeps_address(bytes, &f.body, &own);
         // What the choices above looked at says nothing of what the code names.
         inside.program.places.take_noted();
-        if let Some(it) = inside.compiled_with(count, result, bytes, &f.body, &own, kept) {
+        if let Some(it) = inside.compiled_with(count, result, bytes, &f.body, &own, kept, lacks_memory, all_calls) {
             return Some((it, Choice { own, kept }));
         }
-        let it = inside.compiled_with(count, result, bytes, &f.body, &[], false)?;
+        let it = inside.compiled_with(count, result, bytes, &f.body, &[], false, lacks_memory, all_calls)?;
         Some((it, Choice { own: Vec::new(), kept: false }))
     }
 
-    fn compiled(&mut self, function: &PackedFunction, generic_args: &[Concrete]) -> Option<(Function, Choice)> {
+    fn compiled(&mut self, function: &PackedFunction, generic_args: &[Concrete], lacks_memory: u64, all_calls: bool) -> Option<(Function, Choice)>
+        ensures value {
+            Learns self.old.types self.new.types λ m. (names : Names) (frame : W.Frame)
+              → Named m names self.new.places frame lacks_memory all_calls
+              → GivesFunction names (option_map (λ it. it.0) result)
+                  (bind (context_of m.program (written_function_of function.now) (map (value_of m) generic_args.now)) λ context.
+                    B.compiled_in frame self.old.stack_bottom m.program (chosen_by result) context
+                      (written_function_of function.now))
+        }
+        ensures same { KeepsProgram self.old self.new }
+    {
         let f = function.get();
         let environment = self.environment_of(&f.generics, generic_args)?;
-        self.compiled_in(&environment, &f)
+        self.compiled_in(&environment, &f, lacks_memory, all_calls)
     }
 
     /// `None` stands for `stub`, so that the caller knows which functions can't be compiled. `places` has the items
@@ -127,9 +194,45 @@ impl<'a> Program<'a> {
         &mut self,
         function: &PackedFunction,
         generic_args: &[Concrete],
-    ) -> Option<(Function, Choice)> {
+    ) -> Option<(Function, Choice)>
+        ensures value {
+            Learns self.old.types self.new.types λ m.
+              (names : Names) (frame : W.Frame) (functions : ℕ → Option SourceFunction) (id : ℕ)
+              → function.now.entry ≡ Entry.Start
+              → functions id ≡ some (function_of function.now)
+              → Named m names self.new.places frame 0 false
+              → IfSome result λ it. IsSame names it.0
+                  (B.function_code frame self.old.stack_bottom m.program functions (B.with_homes (map promoted_of it.1.own) it.1.kept)
+                    (record { id = id; generic_args = map (value_of m) generic_args.now }))
+        }
+        ensures same { (self.new.statics ≡ self.old.statics) × (self.new.stack_bottom ≡ self.old.stack_bottom) }
+    {
+        self.function_code_with(function, generic_args, OVERFLOWS, false)
+    }
+
+    /// `lacks_memory` is the host's function that a full heap calls. In a library it is one of its own. With `all_calls`, a system
+    /// call without a proof has code too.
+    pub fn function_code_with(
+        &mut self,
+        function: &PackedFunction,
+        generic_args: &[Concrete],
+        lacks_memory: u64,
+        all_calls: bool,
+    ) -> Option<(Function, Choice)>
+        ensures value {
+            Learns self.old.types self.new.types λ m.
+              (names : Names) (frame : W.Frame) (functions : ℕ → Option SourceFunction) (id : ℕ)
+              → function.now.entry ≡ Entry.Start
+              → functions id ≡ some (function_of function.now)
+              → Named m names self.new.places frame lacks_memory all_calls
+              → IfSome result λ it. IsSame names it.0
+                  (B.function_code frame self.old.stack_bottom m.program functions (B.with_homes (map promoted_of it.1.own) it.1.kept)
+                    (record { id = id; generic_args = map (value_of m) generic_args.now }))
+        }
+        ensures same { (self.new.statics ≡ self.old.statics) × (self.new.stack_bottom ≡ self.old.stack_bottom) }
+    {
         self.places.take_noted();
-        let found = self.compiled(function, generic_args);
+        let found = self.compiled(function, generic_args, lacks_memory, all_calls);
         if found.is_none() {
             self.places.take_noted();
         }

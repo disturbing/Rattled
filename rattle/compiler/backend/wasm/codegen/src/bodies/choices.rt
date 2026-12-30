@@ -4,8 +4,13 @@
 //! Which homes stay in locals. The counterpart of the part of `WasmBackend.Bodies` called "Promoted homes",
 //! which says why it chooses as it does.
 
+ghost { from Rattle.wasm32.specs.Ready use Wanders };
+ghost { from Rattle.wasm32.specs.Same use promoted_of };
+ghost { use Rattle.wasm_theory.specs.Backend.Bodies as B };
+ghost { from std.List use map };
+
 use crate::bodies::uses::Uses;
-use crate::bodies::{FIRST_TEMPORARY, Homes, RESULT_LOCAL, fits_two_words};
+use crate::bodies::{FIRST_TEMPORARY, Homes, OVERFLOWS, RESULT_LOCAL, fits_two_words};
 use crate::mini::frames::{Home, RESULT_DEPTH};
 use crate::mini::objects::width_for;
 use crate::mini::program::{Inside, Program};
@@ -161,7 +166,9 @@ fn is_system_call(statement: &Statement<'_>) -> bool {
 
 impl<'c, 'a> Inside<'c, 'a> {
     /// The code of a statement that has no body in it, if that code keeps the promoted homes in their locals.
-    fn is_direct(&mut self, h: Homes<'_>, statement: &Statement<'_>) -> bool {
+    fn is_direct(&mut self, h: Homes<'_>, statement: &Statement<'_>) -> bool
+        ensures { Wanders self.old self.new }
+    {
         match statement {
             Statement::WithWitness(..)
             | Statement::Exit(_)
@@ -178,7 +185,9 @@ impl<'c, 'a> Inside<'c, 'a> {
 
     /// Whether this part of the body has a statement that is not direct, not on its way to a trap and no system
     /// call: `costly_body` and `loops_costly` there.
-    fn is_costly(&mut self, h: Homes<'_>, part: Part, body: &Body<'_>) -> bool {
+    fn is_costly(&mut self, h: Homes<'_>, part: Part, body: &Body<'_>) -> bool
+        ensures { Wanders self.old self.new }
+    {
         let mut waiting = vec![(body.clone(), part)];
         while let Some((mut rest, part)) = waiting.pop() {
             while let Some(statement) = rest.next() {
@@ -199,7 +208,9 @@ impl<'c, 'a> Inside<'c, 'a> {
 
     /// The locals that the direct statements of this part of the body use: `loop_locals` and `inner_locals`
     /// there.
-    fn part_locals(&mut self, counts: &mut Counts, h: Homes<'_>, part: Part, body: &Body<'_>) {
+    fn part_locals(&mut self, counts: &mut Counts, h: Homes<'_>, part: Part, body: &Body<'_>)
+        ensures { Wanders self.old self.new }
+    {
         let mut waiting = vec![(body.clone(), part)];
         while let Some((rest, part)) = waiting.pop() {
             for statement in rest {
@@ -220,8 +231,10 @@ impl<'c, 'a> Inside<'c, 'a> {
         body: &Body<'_>,
         every: bool,
         found: &[Promoted],
-    ) -> Vec<Promoted> {
-        let h = Homes { promoted: found, temporary: (found.len() as u64).saturating_add(FIRST_TEMPORARY) };
+    ) -> Vec<Promoted>
+        ensures { Wanders self.old self.new }
+    {
+        let h = Homes { promoted: found, temporary: (found.len() as u64).saturating_add(FIRST_TEMPORARY), lacks_memory: OVERFLOWS, all_calls: true };
         if self.is_costly(h, Part::Deepest(deepest), body) {
             return Vec::new();
         }
@@ -237,7 +250,9 @@ impl<'c, 'a> Inside<'c, 'a> {
         keep_used(&counts, 1, found)
     }
 
-    fn chosen_among(&mut self, body: &Body<'_>, split: bool) -> Vec<Promoted> {
+    fn chosen_among(&mut self, body: &Body<'_>, split: bool) -> Vec<Promoted>
+        ensures { Wanders self.old self.new }
+    {
         let mut slots = Vec::new();
         for home in &self.plan.homes {
             home_slots(self.program, &mut slots, split, *home);
@@ -252,7 +267,7 @@ impl<'c, 'a> Inside<'c, 'a> {
         if deep.len() <= FEW {
             return deep;
         }
-        let h = Homes { promoted: &found, temporary: (found.len() as u64).saturating_add(FIRST_TEMPORARY) };
+        let h = Homes { promoted: &found, temporary: (found.len() as u64).saturating_add(FIRST_TEMPORARY), lacks_memory: OVERFLOWS, all_calls: true };
         let mut counts = Counts::new();
         self.part_locals(&mut counts, h, Part::Deepest(deepest), body);
         let fewer = self.kept_among(deepest, body, true, &hottest(&counts, &found));
@@ -271,25 +286,31 @@ impl<'c, 'a> Inside<'c, 'a> {
         }
     }
 
-    fn has_code_with(&mut self, result: Concrete, body: &Body<'_>, own: &[Promoted]) -> bool {
+    fn has_code_with(&mut self, result: Concrete, body: &Body<'_>, own: &[Promoted]) -> bool
+        ensures { Wanders self.old self.new }
+    {
         if own.is_empty() {
             return false;
         }
-        let h = Homes { promoted: own, temporary: (own.len() as u64).saturating_add(FIRST_TEMPORARY) };
+        let h = Homes { promoted: own, temporary: (own.len() as u64).saturating_add(FIRST_TEMPORARY), lacks_memory: OVERFLOWS, all_calls: true };
         let mut code = Vec::new();
         let top = self.plan.homes_end;
         self.run_body(&mut code, h, result, body, top).is_some()
     }
 
     /// Pairs split in two only if the whole body has code with them; else whole homes only.
-    fn chosen_homes(&mut self, result: Concrete, body: &Body<'_>) -> Vec<Promoted> {
+    fn chosen_homes(&mut self, result: Concrete, body: &Body<'_>) -> Vec<Promoted>
+        ensures { Wanders self.old self.new }
+    {
         let split = self.chosen_among(body, true);
         let own = self.promoted_for(split.clone());
         if self.has_code_with(result, body, &own) { split } else { self.chosen_among(body, false) }
     }
 
     /// Whether every statement of a body has code with the promoted homes in their locals.
-    fn all_direct(&mut self, h: Homes<'_>, body: &Body<'_>) -> bool {
+    fn all_direct(&mut self, h: Homes<'_>, body: &Body<'_>) -> bool
+        ensures { Wanders self.old self.new }
+    {
         let mut waiting = vec![(body.clone(), Part::All)];
         while let Some((rest, part)) = waiting.pop() {
             for statement in rest {
@@ -309,24 +330,28 @@ impl<'c, 'a> Inside<'c, 'a> {
         result: Concrete,
         bytes: u64,
         body: &Body<'_>,
-    ) -> Vec<Promoted> {
+    ) -> Vec<Promoted>
+        ensures { Wanders self.old self.new }
+    {
         let mut uses = Uses { parts: Vec::new(), ranges: Vec::new() };
         self.body_uses(&mut uses, bytes, body);
         self.parameter_uses(&mut uses, count);
         let all = self.kept_parts(uses, FIRST_TEMPORARY);
         let homes = with_address(!fits_two_words(bytes), &all);
-        let h = Homes { promoted: &homes, temporary: FIRST_TEMPORARY + all.len() as u64 };
+        let h = Homes { promoted: &homes, temporary: FIRST_TEMPORARY + all.len() as u64, lacks_memory: OVERFLOWS, all_calls: true };
         if self.all_direct(h, body) { all } else { self.chosen_homes(result, body) }
     }
 
     /// Whether the result's address stays in its local: when it is needed, and no statement of the body puts the
     /// homes back in the frame around it.
-    pub fn keeps_address(&mut self, bytes: u64, body: &Body<'_>, own: &[Promoted]) -> bool {
+    pub fn keeps_address(&mut self, bytes: u64, body: &Body<'_>, own: &[Promoted]) -> bool
+        ensures { Wanders self.old self.new }
+    {
         if fits_two_words(bytes) {
             return false;
         }
         let homes = with_address(true, own);
-        let h = Homes { promoted: &homes, temporary: (own.len() as u64).saturating_add(FIRST_TEMPORARY) };
+        let h = Homes { promoted: &homes, temporary: (own.len() as u64).saturating_add(FIRST_TEMPORARY), lacks_memory: OVERFLOWS, all_calls: true };
         !self.is_costly(h, Part::All, body)
     }
 }
@@ -335,7 +360,9 @@ impl<'c, 'a> Inside<'c, 'a> {
 const FEW: usize = 32;
 
 /// With the result's address's place, if it is kept in its local.
-pub fn with_address(kept: bool, homes: &[Promoted]) -> Vec<Promoted> {
+pub fn with_address(kept: bool, homes: &[Promoted]) -> Vec<Promoted>
+    ensures { map promoted_of result ≡ B.with_address kept (map promoted_of homes.now) }
+{
     let mut found = Vec::new();
     if kept {
         found.push(RESULT_HOME);

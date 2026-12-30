@@ -1,0 +1,40 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `bodies.rt` gives of a frame: a command's code with every home in it, and the promoted ones back in their
+-- locals after it.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Around {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.crate.proofs.Ready use around_code, around_never, around_none, without_as
+from Rattle.wasm32.specs.Held use command_of
+use Rattle.wasm_theory.specs.Backend.Words as W
+from RattleLanguage.Proofs.Usable.Lists use split_option
+from std.List use []
+from std.Logic use inl, inr
+
+pub bodies-impl-Inside-c-a-command_around-returns-in_err-flush_for_around : goal.bodies-impl-Inside-c-a-command_around-returns-in_err-flush_for_around-goal
+bodies-impl-Inside-c-a-command_around-returns-in_err-flush_for_around k m is names c frame ready noted fits =
+    let code = W.command_code (record frame { promoted = [] }) k.args.h.temporary (command_of m k.args.command.now) in
+    grind (usual, ready.promoted, k.flush_for_around.ensures.value.0, around_never frame.promoted k.args.h.temporary code)
+
+pub bodies-impl-Inside-c-a-command_around-returns-in_err-command_code : goal.bodies-impl-Inside-c-a-command_around-returns-in_err-command_code-goal
+bodies-impl-Inside-c-a-command_around-returns-in_err-command_code k m is names c frame ready noted fits =
+    let made = k.command_code.ensures.value m is names c _ (without_as k.none.ensures.value ready) noted fits in
+    grind (usual, k.none.ensures.value, made, around_none frame.promoted k.args.h.temporary)
+
+pub bodies-impl-Inside-c-a-command_around-returns : goal.bodies-impl-Inside-c-a-command_around-returns-goal
+bodies-impl-Inside-c-a-command_around-returns k m is names c frame ready noted fits =
+    let made = k.command_code.ensures.value m is names c _ (without_as k.none.ensures.value ready) noted fits in
+    let t = k.args.h.temporary in
+    elim (split_option (W.command_code (record frame { promoted = [] }) t (command_of m k.args.command.now))) [
+      | inl absent ↦ absurd (grind (usual, k.none.ensures.value, made, absent))
+      | inr (code, there) ↦
+          let whole = around_code {names = names} {a = k.args.out.old} {b = k.borrow-flush_for_around.new} {c = k.borrow-command_code.new}
+            {d = k.args.out.new} frame.promoted t code (grind (usual, ready.promoted, k.flush_for_around.ensures.value.0))
+            (grind (usual, ready.promoted, k.flush_for_around.ensures.value.1 names)) (grind (usual, k.none.ensures.value, made, there))
+            (grind (usual, ready.promoted, k.fill_code.ensures.value names)) in
+          grind (usual, there, whole)
+    ]

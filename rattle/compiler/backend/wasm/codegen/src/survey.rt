@@ -106,7 +106,14 @@ fn function_of(
         None => own,
     };
     let found = match (function, &generic_args) {
-        (Some(it), Some(all)) => program.function_code(it, all),
+        (Some(it), Some(all)) => {
+            let lacks_memory = shared.mode.lacks_memory;
+            match program.function_code_with(it, all, lacks_memory, false) {
+                Some(found) => Some(found),
+                // The AnTT backend has a stub here. Ours may do better if the function makes a call without a proof.
+                None => program.function_code_with(it, all, lacks_memory, true),
+            }
+        }
         _ => None,
     };
     let (code, choice) = match found {

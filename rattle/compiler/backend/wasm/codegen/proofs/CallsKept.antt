@@ -1,0 +1,70 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The AnTT backend's code of a call, once it is known where its words are.
+
+mod CallsKept where
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+use Rattle.wasm_theory.specs.Backend.Words as W
+use Rattle.wasm_theory.specs.Mini.Frames as F
+use Rattle.wasm_theory.specs.Mini.Operands as P
+use Rattle.wasm_theory.specs.Mini.Statements.Calls as C
+use Rattle.wasm_theory.specs.Mini.Words as M
+from RattleDenotation.Context use Context
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use FunctionRef, Operand
+from Wasm.Syntax use Code, ◌then◌
+from native.Bool use leb
+from native.List use drop, length, take
+from std.Bool use true
+from std.List use List, []
+from std.Option use Option, some
+from std.Path use refl, ◌≡◌
+
+mod _ (frame : W.Frame) (limit : ℕ) (context : Context) (plan : F.Plan) (t to : ℕ) (name : FunctionRef)
+    (arguments : List Operand) (top : ℕ) {home : F.Home} {target : M.Word} {laid : C.Laid} (its : plan.home to ≡ some home)
+    (there : P.callee_code context plan frame.places name ≡ some target)
+    (lays : C.lay context plan frame.places arguments top ≡ some laid) where
+
+  -- With the promoted homes in their locals.
+  pub any_call_is : {given : List M.Word} (passes : B.words_to_pass context plan arguments laid.passed ≡ some given)
+      (room : leb (plan.limit + 8 * (length given - 6)) plan.size ≡ true)
+      → B.any_call frame limit context plan t to name arguments top
+        ≡ (bind (W.command_code frame t laid.command) λ first.
+            bind (W.command_code frame t (B.other_words plan given)) λ second.
+              bind (B.call_target frame limit frame.promoted target (length given)) λ how.
+                bind (B.all_words frame limit (B.padded_words given)) λ words.
+                  bind (B.keep_pair frame limit context plan t home) λ kept.
+                    some ((first then second) then (W.flush_code (B.passed_homes plan arguments frame.promoted)
+                      then (B.callee_frame frame limit plan then (B.place_code frame limit home
+                        then (words then (how then kept)))))))
+  unfolding B.any_call W.command_code
+  any_call_is passes room = grind (its, there, lays, passes, room)
+
+  -- With every home in the frame.
+  pub call_is : (room : leb (plan.limit + 8 * (length laid.passed - 6)) plan.size ≡ true)
+      → B.call_statement frame limit context plan t to name arguments top
+        ≡ B.function_call frame limit context plan t target arguments home top
+  call_is room = grind (its, there)
+
+  pub function_call_is : (room : leb (plan.limit + 8 * (length laid.passed - 6)) plan.size ≡ true)
+      → B.function_call frame limit context plan t target arguments home top
+        ≡ (bind (W.command_code (record frame { promoted = [] }) t laid.command) λ writes.
+            bind (B.call_target frame limit [] target (length laid.passed)) λ how. some (writes
+              then B.spilled frame limit plan.size 0 (drop 6 laid.passed)
+              then B.spared frame limit plan.size 4 (take 2 (drop 4 laid.passed))
+              then B.callee_frame frame limit plan
+              then B.place_code frame limit home
+              then B.all_passed frame limit (B.padded laid.passed)
+              then how
+              then B.keep_words frame limit t home))
+  unfolding B.function_call
+  function_call_is room = grind (lays, room)
+
+-- The frame's own homes don't matter.
+pub target_is : (frame : W.Frame) (limit : ℕ) (homes promoted : List W.Promoted) (target : M.Word) (count : ℕ)
+    → B.call_target (record frame { promoted = homes }) limit promoted target count
+      ≡ B.call_target frame limit promoted target count
+unfolding B.call_target
+target_is frame limit homes promoted target count = grind

@@ -4,6 +4,8 @@
 //! How a function's code uses its frame, and the parts that may each have a local. The counterpart of the
 //! part of `WasmBackend.Bodies` called "Every home in a local".
 
+ghost { from Rattle.wasm32.specs.Ready use Wanders };
+
 use crate::bodies::choices::is_f64;
 use crate::bodies::{first_half, fits_two_words, part_width, second_half};
 use crate::mini::frames::Home;
@@ -133,7 +135,9 @@ impl<'c, 'a> Inside<'c, 'a> {
         }
     }
 
-    fn rvalue_uses(&mut self, uses: &mut Uses, to: u32, rvalue: &Rvalue<'_>) {
+    fn rvalue_uses(&mut self, uses: &mut Uses, to: u32, rvalue: &Rvalue<'_>)
+        ensures { Wanders self.old self.new }
+    {
         match rvalue {
             Rvalue::Binary(_, _, a, b) => {
                 self.operand_uses(uses, a);
@@ -160,7 +164,9 @@ impl<'c, 'a> Inside<'c, 'a> {
     }
 
     /// Of the statement alone, without those in it.
-    fn statement_uses(&mut self, uses: &mut Uses, bytes: u64, statement: &Statement<'_>) {
+    fn statement_uses(&mut self, uses: &mut Uses, bytes: u64, statement: &Statement<'_>)
+        ensures { Wanders self.old self.new }
+    {
         match statement {
             Statement::Assign(to, rvalue) => match self.simple(statement) {
                 Some(command) => uses.command(&command),
@@ -175,7 +181,7 @@ impl<'c, 'a> Inside<'c, 'a> {
                         continue;
                     };
                     if let Some(home) = self.plan.home(local) {
-                        if self.program.is_word(home.ty) {
+                        if self.program.is_word(home.ty) == Some(true) {
                             uses.home(home);
                         }
                     }
@@ -208,7 +214,9 @@ impl<'c, 'a> Inside<'c, 'a> {
     }
 
     /// The function's result has `bytes` bytes.
-    pub fn body_uses(&mut self, uses: &mut Uses, bytes: u64, body: &Body<'_>) {
+    pub fn body_uses(&mut self, uses: &mut Uses, bytes: u64, body: &Body<'_>)
+        ensures { Wanders self.old self.new }
+    {
         let mut walk = Preorder::new(body.clone(), ());
         while let Some(statement) = walk.next_untagged() {
             self.statement_uses(uses, bytes, &statement);

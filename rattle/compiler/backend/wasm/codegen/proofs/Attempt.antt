@@ -1,0 +1,137 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A function compiled in its environment: with the homes that were chosen, whichever attempt had code with them.
+
+mod Attempt where
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from Rattle.layout.specs.Errors use Gives
+from Rattle.layout.specs.Handles use Agrees, Meaning, value_of
+from Rattle.layout.specs.Interpreting use IsMeaningOf, Known, Learns
+from Rattle.layout.types use concrete-Concrete as Concrete, error-Error as Error
+from Rattle.mir.specs.Bodies use body_of
+from Rattle.mir.specs.Items use function_of, written_function_of
+from Rattle.mir.specs.Types.Items.ItemFunction use Function as Source
+from Rattle.wasm32.crate.proofs.Rehomed use at_first
+from Rattle.wasm32.specs.Commands use chain, plan_of
+from Rattle.wasm32.specs.Emitted use Names
+from Rattle.wasm32.specs.Ready use GivesFunction, Makes, Named, chosen_by
+from Rattle.wasm32.specs.Same use IsSame, promoted_of
+from Rattle.wasm32.types use
+    bodies-functions-Choice as Choice,
+    mini-frames-Plan as Plan, mini-program-Inside as Inside, mini-program-Program as Program, syntax-Function as Function,
+    words-Promoted as Promoted
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+use Rattle.wasm_theory.specs.Backend.Words as W
+use Rattle.wasm_theory.specs.Mini.Control as C
+use Rattle.wasm_theory.specs.Mini.Frames as F
+use Rattle.wasm_theory.specs.Mini.Objects as O
+from RattleDenotation.Context use Context, concrete
+from RattleDenotation.Denotation use context_of
+from Rattle.mir.types use item-Entry as Entry
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleLanguage.Options use all, bind, is_some
+use RattleLanguage.Syntax as mir
+use RattleLanguage.Types
+from RattleLemmas.Options use IfSome
+from RattleLemmas.Quantifiers use AllZip
+from RattleLemmas.Results use is_ok
+from native.List use length, length-map
+from std.Bool use Bool, false, true
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, map as option_map, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+all_known : (P : Concrete → Types.Concrete) (values : List (Result Concrete Error)) (terms : Types.Environment)
+    → AllZip (λ value. Gives value P) values terms → all is_ok values ≡ true → all is_some terms ≡ true
+all_known P [] [] _ _ = refl
+all_known P [] (_ ∷ _) never _ = absurd never
+all_known P (_ ∷ _) [] never _ = absurd never
+all_known P (Ok a ∷ rest) (some t ∷ terms) (_, more) known = all_known P rest terms more known
+all_known P (Ok a ∷ rest) (none ∷ terms) (never, _) _ = absurd (grind only (never))
+all_known P (Err _ ∷ _) (_ ∷ _) _ never = absurd (grind only (never))
+
+pub with_choice : {names : Names} {it : Function} (frame : W.Frame) (limit : ℕ) (declarations : Types.Declarations)
+    (own : List W.Promoted) (kept : Bool) (context : Context) (f : mir.Function)
+    {result : Types.Concrete} {bytes : ℕ} {plan : F.Plan}
+    → all is_some context.environment ≡ true
+    → concrete context f.result ≡ some result
+    → O.size declarations result ≡ some bytes
+    → C.plan_for context f ≡ some plan
+    → GivesFunction names (some it) (B.compiled_with frame limit context plan (length f.parameters) result bytes f.body own kept)
+    → GivesFunction names (some it) (B.compiled_in frame limit declarations (B.with_homes own kept) context f)
+unfolding B.compiled_in
+with_choice {names} {it} frame limit declarations own kept context f {result} {bytes} {plan} known resolved sized planned gives =
+    rw (known, resolved, sized, planned) (split
+      (B.compiled_with frame limit context plan (length f.parameters) result bytes f.body own kept) gives) where
+  split : (found : Option _) {other : Option _} → GivesFunction names (some it) found
+      → GivesFunction names (some it) (elim found [ some code ↦ some code | none ↦ other ])
+  split (some _) is = is
+  split none never = absurd never
+
+-- What is known once the function's result, its size and the frame's plan are.
+abbrev pub Planned : (result : Concrete) (bytes : ℕ) → List (Result Concrete Error) → Source → Plan → Meaning → Type 0
+Planned result bytes environment f plan m =
+    (O.size m.program (value_of m result) ≡ some bytes)
+    × ((context : Context) → context.declarations ≡ m.program → Agrees m environment context.environment
+      → C.plan_for context (written_function_of f) ≡ some (plan_of m plan))
+
+pub attempt : {old : Known} {limit : ℕ} {a b : Inside} {environment : List (Result Concrete Error)} {f : Source} {result : Concrete}
+    {bytes count lacks_memory : ℕ} {all_calls : Bool} {plan : Plan} {own : List Promoted} {kept : Bool} {it : Function}
+    → Learns old a.program.old.types (Planned result bytes environment f plan)
+    → a.environment.now ≡ environment → a.plan.now ≡ plan → a.program.old.stack_bottom ≡ limit
+    → plan.size < 2 ^ 30 → all is_ok environment ≡ true → count ≡ length f.parameters
+    → ((m : Meaning) (context : Context) → context.declarations ≡ m.program → Agrees m environment context.environment
+      → concrete context (written_function_of f).result ≡ some (value_of m result))
+    → Makes a b (record { promoted = record { now = [] }; temporary = 0; lacks_memory = lacks_memory; all_calls = all_calls })
+      (λ m names context p frame. GivesFunction names (some it)
+        (B.compiled_with frame a.program.old.stack_bottom context p count (value_of m result) bytes (body_of f.body)
+          (map promoted_of own) kept))
+    → Learns old b.program.old.types (λ m. (names : Names) (context : Context) (frame : W.Frame)
+      → Named m names b.program.old.places frame lacks_memory all_calls
+      → context.declarations ≡ m.program
+      → Agrees m environment context.environment
+      → GivesFunction names (some it)
+          (B.compiled_in frame limit m.program (B.with_homes (map promoted_of own) kept) context (written_function_of f)))
+attempt {limit = limit} {a = a} {b = b} {f = f} {result = result} {bytes} {count} {lacks_memory} {all_calls} {plan = plan} {own = own} {kept = kept}
+    {it = it} learned environment_is plan_is limit_is small known counted resolves (made, (went, fixed)) =
+  chain learned made λ m is (sized, planned) compiled names context frame named declares agrees.
+    let ready = at_first {own = b} lacks_memory all_calls named declares
+      (subst (λ (e : List _). Agrees m e context.environment) (sym (ap (λ r. r.now) fixed.0 ∙ environment_is)) agrees)
+      (subst (λ (p : Plan). p.size < 2 ^ 30) (sym (ap (λ r. r.now) fixed.1 ∙ plan_is)) small) in
+    with_choice {it = it} frame limit m.program (map promoted_of own) kept context (written_function_of f)
+      (all_known (value_of m) _ context.environment agrees.each known)
+      (resolves m context declares agrees) sized (planned context declares agrees)
+      (subst (λ (n : ℕ). GivesFunction names (some it) (B.compiled_with frame limit context (plan_of m plan) n (value_of m result) bytes
+          (body_of f.body) (map promoted_of own) kept)) (counted ∙ sym (length-map f.parameters _))
+        (subst (λ (n : ℕ). GivesFunction names (some it) (B.compiled_with frame n context (plan_of m plan) count (value_of m result) bytes
+            (body_of f.body) (map promoted_of own) kept)) limit_is
+          (subst (λ (p : Plan). GivesFunction names (some it) (B.compiled_with frame a.program.old.stack_bottom context (plan_of m p) count
+              (value_of m result) bytes (body_of f.body) (map promoted_of own) kept)) plan_is
+            (compiled names context frame ready))))
+
+pub is_nothing : {A : Type 0} (it : Option A) → true ≡ elim it [ some _ ↦ false | none ↦ true ] → it ≡ none
+is_nothing none _ = refl
+is_nothing (some _) never = absurd (grind only (never))
+
+-- The function of an identifier, where the compiled one is what it has.
+pub function_so : {names : Names} (frame : W.Frame) (limit : ℕ) (declarations : Types.Declarations)
+    (functions : ℕ → Option mir.Function) (id : ℕ) (f : Source) (arguments : List Types.Concrete)
+    (result : Option (Function × Choice))
+    → f.entry ≡ Entry.Start → functions id ≡ some (function_of f)
+    → GivesFunction names (option_map (λ it. it.0) result)
+        (bind (context_of declarations (written_function_of f) arguments) λ context.
+          B.compiled_in frame limit declarations (chosen_by result) context (written_function_of f))
+    → IfSome result λ it. IsSame names it.0
+        (B.function_code frame limit declarations functions (B.with_homes (map promoted_of it.1.own) it.1.kept)
+          (record { id = id; generic_args = arguments }))
+unfolding B.function_code
+function_so _ _ _ _ _ _ _ none _ _ _ = tt
+function_so {names} frame limit declarations functions id f arguments (some (it, choice)) entry found gives =
+    let start : function_of f ≡ written_function_of f = rw entry refl in
+    rw (found, start) (given (bind (context_of declarations (written_function_of f) arguments) λ context.
+      B.compiled_in frame limit declarations (chosen_by (some (it, choice))) context (written_function_of f)) gives) where
+  given : (code : Option _) {other : _} → GivesFunction names (some it) code
+      → IsSame names it (elim code [ some own ↦ own | none ↦ other ])
+  given (some _) is = is
+  given none never = absurd never

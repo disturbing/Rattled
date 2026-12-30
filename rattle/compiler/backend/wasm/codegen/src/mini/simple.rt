@@ -487,7 +487,7 @@ impl<'c, 'a> Inside<'c, 'a> {
 // Check the command while the function's item numbers are available. Both commands and their
 // address expressions can be deeply nested, so walk them with explicit stacks.
 impl Places {
-    fn check_word<'w>(&self, word: &'w Word, waiting: &mut Vec<&'w Word>) -> Option<()>
+    pub fn check_word<'w>(&self, word: &'w Word, waiting: &mut Vec<&'w Word>) -> Option<()>
         ensures { IfSome result λ _. WordNoted self.now word.now }
     {
         waiting.push(word);
@@ -500,7 +500,7 @@ impl Places {
         Some(())
     }
 
-    fn check_command(&self, command: &Command) -> Option<()>
+    pub fn check_command(&self, command: &Command) -> Option<()>
         ensures { IfSome result λ _. CommandNoted self.now command.now × SpreadsFit command.now }
     {
         let mut waiting = vec![command];

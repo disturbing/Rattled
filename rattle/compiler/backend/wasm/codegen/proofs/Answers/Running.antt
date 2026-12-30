@@ -1,0 +1,707 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The code of a body, with its levels on a stack.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Running {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use popped, popped_none, usual
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from Rattle.wasm32.crate.proofs.Emitting use tokens-then
+from Rattle.wasm32.crate.proofs.Levels use
+    all_done, both_done, close_block, close_else, close_loop, close_same, next_side, nothing_yet, open_arm, open_block, open_first, open_loop,
+    open_same, pop, then_done, goes_on,
+    same_left, to_others
+from Rattle.wasm32.crate.proofs.Walking use top_is
+from Rattle.wasm32.specs.Reversed use reversed
+from Rattle.wasm32.crate.proofs.Ready use earlier, went_on
+from Rattle.wasm32.crate.proofs.Running use 
+    arms_are, block_is, exit_at, gathered, holds_no_command, leaves, loop_is, next_test, no_command, not_simply, pair_is,
+    run_end, run_late, run_next, simply_first, storage_is, switch_is, ways_absent
+from Rattle.layout.specs.Handles use Agrees, Meaning, value_of
+from Rattle.mir.specs.Bodies use arms_with, body_of, statement_of
+from Rattle.mir.specs.Meaning use abort_kind_of, operand_of, ty_of
+from RattleLanguage.Proofs.Usable.Lists use split_option
+from Rattle.wasm32.specs.Commands use Continues, Fixed, Notes, Stable, chain, learn, plan_of, stay
+from Rattle.wasm32.specs.Emitted use Names, token_of
+from Rattle.wasm32.specs.Levels use HasWays, IsSimple, MayRun, and_then, exits_of, has_bodies, nothing_left, run, run_left, run_one, taken
+from Rattle.layout.specs.Interpreting use IsMeaningOf, Known, Learns
+from RattleLanguage.Syntax use cond, skip, ◌⨾◌ as then_body
+from RattleDenotation.Tables use late_method
+from RattleLanguage.Options use is_some
+from RattleDenotation.Context use Context
+from Rattle.wasm32.specs.Held use Word, command_of, number_of, word_of
+from Rattle.wasm32.types use bodies-running-Level as Level, bodies-running-Switching as Switching, bodies-running-Rest as Rest, mini-program-Inside as Inside, mini-program-Places as Places, mini-words-Binary as Binary
+from RattleOwnership.References use RefValue
+from std.Bool use Bool, false, true
+from std.Option use Option, none, some
+from Rattle.wasm32.specs.Noted use CommandNoted, WordNoted
+from Rattle.wasm32.specs.Walk use SpreadsFit
+from Rattle.wasm32.specs.Ready use Goal, Makes, Ready, Written
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+from Rattle.wasm_theory.specs.Backend.Selecting use branch_code, local_type, select_code
+from Rattle.wasm32.specs.Same use GivesCode, IsCode, promoted_of
+use Rattle.wasm_theory.specs.Backend.Words as W
+use Rattle.wasm_theory.specs.Mini.Simple as Simple
+from Rattle.wasm_theory.specs.Mini.Operands use read_word
+use Rattle.wasm_theory.specs.Mini.Control as C
+from RattleLanguage.Options use bind
+from RattleLanguage.Types use Concrete
+from Wasm.Syntax use Code, done, ◌then◌
+from std.List use List, [], append-nil, append_assoc, map, map-append, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌
+from native.List use get_elem?, length, take
+from RattleLemmas.Options use IfSome
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The words of a comparison name what its command does.
+both_noted : {own : Places} {result : Option (ℕ × Bool × Binary × RefValue Word × RefValue Word)}
+    {found : ℕ × Bool × Binary × RefValue Word × RefValue Word}
+    → result ≡ some found
+    → IfSome result (λ found. WordNoted own found.3.now × WordNoted own found.4.now)
+    → WordNoted own found.3.now × WordNoted own found.4.now
+both_noted {own} is noted = subst (λ result. IfSome result λ found. WordNoted own found.3.now × WordNoted own found.4.now) is noted
+
+stable : {old new : Inside} → Stable old new → Continues old.program.old new.program.old × Fixed old new
+stable ((same, statics, bottom), fixed) = ((λ item number at. grind (same, at), statics, bottom), fixed)
+
+all_three : {a b c d : Known} {P Q R G : Meaning → Type 0} → Learns a b P → Learns b c Q → Learns c d R
+    → ((m : Meaning) → IsMeaningOf m d → P m → Q m → R m → G m) → Learns a d G
+all_three {P} {Q} first second third prove =
+    chain (chain {R = λ m. P m × Q m} first second λ _ _ it that. (it, that)) third λ m is both own. prove m is both.0 both.1 own
+
+-- ---- The levels
+
+mod _ {old new : List (Level Word)} {top : Option (Level Word)} {level : Level Word} where
+  -- The level that is left.
+  left_is : top ≡ some level → top ≡ get_elem? old (length old - 1) → new ≡ take (length old - 1) old
+      → reversed old ≡ level ∷ reversed new
+  left_is is last rest = top_is (rw is at (popped old last rest))
+
+-- An exit goes with its level.
+exit_left : (old : List ℕ) {new : List ℕ} (top : Option ℕ) {depth : ℕ} {more : List ℕ}
+    → top ≡ get_elem? old (length old - 1) → new ≡ take (length old - 1) old
+    → reversed old ≡ depth ∷ more → reversed old ≡ depth ∷ reversed new
+exit_left old (some a) last rest is = let there = top_is (popped old last rest) in grind only (there, is)
+exit_left old none last rest is = absurd (grind only (is, (popped_none old last rest).0))
+
+kept : (own : Inside) → Continues own.program.old own.program.old × Fixed own own
+kept _ = ((λ _ _ at. at, refl, refl), (refl, refl, refl))
+
+pub bodies-running-pair_code-returns : goal.bodies-running-pair_code-returns-goal
+bodies-running-pair_code-returns k names compare set_true set_false a b ways is_a is_b =
+    grind (usual, ways.comparing, ways.setting_true, ways.setting_false, is_a, is_b, map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub bodies-running-impl-Inside-c-a-simply-returns-then-is_some : goal.bodies-running-impl-Inside-c-a-simply-returns-then-is_some-goal
+unfolding B.simply
+bodies-running-impl-Inside-c-a-simply-returns-then-is_some k m is names c frame ready statement access noted fits its =
+    grind (usual, k.placed_code.ensures.value m is names c frame ready statement access noted fits, its, map-append (token_of names), append_assoc, append-nil)
+
+pub bodies-running-impl-Inside-c-a-simply-returns : goal.bodies-running-impl-Inside-c-a-simply-returns-goal
+unfolding B.simply
+bodies-running-impl-Inside-c-a-simply-returns k m is names c frame ready statement access noted fits its =
+    grind (usual, k.placed_code.ensures.value m is names c frame ready statement access noted fits, k.command_around.ensures.value m is names c frame ready noted fits, its)
+
+pub bodies-running-impl-Inside-c-a-command_of-returns : goal.bodies-running-impl-Inside-c-a-command_of-returns-goal
+unfolding Simple.simple
+bodies-running-impl-Inside-c-a-command_of-returns k =
+    elim k.match-statement.branch [
+      | inl w ↦ rw w.end-self (learn w.simple.ensures.value.0 λ m is it context places d a has. elim w.match-simple.branch [
+          | inl v ↦ grind (usual, it context places d a has)
+          | inr v ↦
+              let agrees = subst (λ (e : List _). Agrees m e context.environment) (sym (ap (λ own. own.now) w.simple.ensures.value.1.1.0)) a in
+              let beyond = v.is_beyond_commands.ensures.value m is context places d agrees in
+              elim v.if-is_beyond_commands.branch [
+                | inl u ↦ grind (usual, beyond u.if-is_beyond_commands.is w.in-Assign.field-0)
+                | inr u ↦ grind usual
+              ]
+        ], w.simple.ensures.value.1)
+      | inr (inl w) ↦ (learn w.simple-in-Store.ensures.value.0 λ m is it context places d a has.
+          grind (usual, it context places d a has), w.simple-in-Store.ensures.value.1)
+      | inr (inr w) ↦ rw w.end-self (stay λ m is context places d a has. grind usual, kept k.args.self.old)
+    ]
+
+pub bodies-running-begin_arms-returns : goal.bodies-running-begin_arms-returns-goal
+bodies-running-begin_arms-returns k m names frame limit context plan t returned total start exits joined joins it =
+    let next = open_first k.args.test k.args.on_true k.args.on_false k.args.rest
+      (record { body = k.args.on_true; top = k.args.rest.top; depth = suc k.args.rest.depth }) joined it k.take.ensures.left refl joins refl in
+    grind (usual, next)
+
+pub bodies-running-impl-Inside-c-a-run_statement-returns-then-is_some : goal.bodies-running-impl-Inside-c-a-run_statement-returns-then-is_some-goal
+bodies-running-impl-Inside-c-a-run_statement-returns-then-is_some k =
+    rw k.end-self (stay λ m is names c frame ready index its may exits.
+      let its = rw k.in-Some.is at its in
+      let may = rw k.in-Some.is at may in
+      let was = k.simply.ensures.value m is names c frame ready (statement_of k.args.statement.now) k.is_access.ensures.value may.0 may.1 its in
+      let plan = plan_of m k.args.self.old.plan.now in
+      let limit = k.args.self.old.program.old.stack_bottom in
+      elim (split_option (B.simply frame limit c plan k.args.h.temporary (statement_of k.args.statement.now))) [
+        | inl absent ↦ absurd (grind (usual, was, absent))
+        | inr (code, there) ↦
+            let same = simply_first frame limit c plan k.args.h.temporary (value_of m k.args.returned)
+              (statement_of k.args.statement.now) k.args.top k.args.depth index its there in
+            grind (usual, was, there, same, map-append (token_of names), append-nil)
+      ], kept k.args.self.old)
+
+pub bodies-running-impl-Inside-c-a-compared-returns-in_err-word_code : goal.bodies-running-impl-Inside-c-a-compared-returns-in_err-word_code-goal
+bodies-running-impl-Inside-c-a-compared-returns-in_err-word_code k m is names c frame ready noted fine =
+    let words = both_noted {own = k.args.self.now.program.old.places} k.in_ok-depth.is (k.compared_in-depth.ensures.noted k.args.self.now.program.old.places fine) in
+    grind (usual, k.compared_in-depth.ensures.value m, k.reads_home.ensures.value m, k.comparison-op.ensures.value, k.word_code.ensures.value m is names c frame ready words.0)
+
+pub bodies-running-impl-Inside-c-a-compared-returns-in_err-word_code-2 : goal.bodies-running-impl-Inside-c-a-compared-returns-in_err-word_code-2-goal
+bodies-running-impl-Inside-c-a-compared-returns-in_err-word_code-2 k m is names c frame ready noted fine =
+    let words = both_noted {own = k.args.self.now.program.old.places} k.in_ok-depth.is (k.compared_in-depth.ensures.noted k.args.self.now.program.old.places fine) in
+    grind (usual, k.compared_in-depth.ensures.value m, k.reads_home.ensures.value m, k.comparison-op.ensures.value, k.word_code-2.ensures.value m is names c frame ready words.1)
+
+pub bodies-running-impl-Inside-c-a-compared-returns-in_err-command_code : goal.bodies-running-impl-Inside-c-a-compared-returns-in_err-command_code-goal
+bodies-running-impl-Inside-c-a-compared-returns-in_err-command_code k m is names c frame ready noted fine =
+    let own = k.args.self.now.program.old.places in
+    let flag = k.store_flag.ensures.noted own in
+    grind (usual, k.compared_in-depth.ensures.value m, k.reads_home.ensures.value m, k.comparison-op.ensures.value,
+      k.store_flag.ensures.value m, k.command_code.ensures.value m is names c frame ready flag.0 flag.1)
+
+pub bodies-running-impl-Inside-c-a-compared-returns-in_err-command_code-2 : goal.bodies-running-impl-Inside-c-a-compared-returns-in_err-command_code-2-goal
+bodies-running-impl-Inside-c-a-compared-returns-in_err-command_code-2 k m is names c frame ready noted fine =
+    let own = k.args.self.now.program.old.places in
+    let flag = k.store_flag-2.ensures.noted own in
+    grind (usual, k.compared_in-depth.ensures.value m, k.reads_home.ensures.value m, k.comparison-op.ensures.value,
+      k.store_flag-2.ensures.value m, k.command_code-2.ensures.value m is names c frame ready flag.0 flag.1)
+
+pub bodies-running-impl-Inside-c-a-compared-returns : goal.bodies-running-impl-Inside-c-a-compared-returns-goal
+bodies-running-impl-Inside-c-a-compared-returns k m is names c frame ready noted fine =
+    let own = k.args.self.now.program.old.places in
+    let words = both_noted {own = own} k.in_ok-depth.is (k.compared_in-depth.ensures.noted own fine) in
+    let one = k.store_flag.ensures.noted own in
+    let zero = k.store_flag-2.ensures.noted own in
+    grind (usual, k.compared_in-depth.ensures.value m, k.reads_home.ensures.value m, k.comparison-op.ensures.value,
+      k.word_code.ensures.value m is names c frame ready words.0, k.word_code-2.ensures.value m is names c frame ready words.1,
+      k.store_flag.ensures.value m, k.command_code.ensures.value m is names c frame ready one.0 one.1,
+      k.store_flag-2.ensures.value m, k.command_code-2.ensures.value m is names c frame ready zero.0 zero.1,
+      map-append (token_of names), append_assoc, append-nil, tokens-then)
+
+pub bodies-running-impl-Inside-c-a-run_statement-returns : goal.bodies-running-impl-Inside-c-a-run_statement-returns-goal
+unfolding B.run_statement
+bodies-running-impl-Inside-c-a-run_statement-returns k =
+    elim k.match-statement.branch [
+      | inl w ↦ (learn w.assign_code.ensures.value.0 λ m is it names c frame ready index its may exits.
+          let before = earlier {h = k.args.h} w.assign_code.ensures.value.1 ready in
+          let none_yet = alone m (w.assign_code.ensures.value.0.at m is).0 names c frame before its may in
+          grind (usual, none_yet, it names c frame ready refl), w.assign_code.ensures.value.1)
+      | inr (inl w) ↦ (learn w.call_code.ensures.value.0 λ m is it names c frame ready index its may exits.
+          let list : w.deref.result.now ≡ w.in-Call.field-2 = w.deref.ensures.value
+            ∙ gathered w.clone.result w.collect-arguments.result w.collect-arguments.ensures.value ∙ w.clone.ensures.value in
+          grind (usual, list, it names c frame ready), w.call_code.ensures.value.1)
+      | inr (inr (inl w)) ↦ rw w.end-self (stay λ m is names c frame ready index its may exits.
+          grind (usual, w.stops.ensures.value names B.overflows (ready.hosts 0 omega)), kept k.args.self.old)
+      | inr (inr (inr (inl w))) ↦ rw w.end-self (stay λ m is names c frame ready index its may exits.
+          let inner : w.in_ok-inner.field-0 + suc w.in-Exit.field-0 ≡ length k.args.exits.now =
+            grind (usual, w.checked_sub.ensures.value, w.checked_sub-inner.ensures.value, w.len.ensures.value) in
+          let there = exit_at {self = k.args.exits.now} {index = w.in-Exit.field-0} w.get-target.ensures.value w.in_ok-target.is inner in
+          let code = leaves frame k.args.self.old.program.old.stack_bottom c (plan_of m k.args.self.old.plan.now) k.args.h.temporary
+            (value_of m k.args.returned) w.in-Exit.field-0 k.args.top k.args.depth index (rw exits at there) w.if-target-depth.is in
+          grind (usual, code, map-append (token_of names)), kept k.args.self.old)
+      | inr (inr (inr (inr (inl w)))) ↦ (learn w.return_code.ensures.value.0 λ m is it names c frame ready index its may exits.
+          grind (usual, it names c frame ready), w.return_code.ensures.value.1)
+      | inr (inr (inr (inr (inr (inl w))))) ↦ rw w.end-self (stay λ m is names c frame ready index its may exits.
+          grind (usual, append-nil), kept k.args.self.old)
+      | inr (inr (inr (inr (inr (inr (inl w)))))) ↦ rw w.end-self (stay λ m is names c frame ready index its may exits.
+          let host = w.trap_host.ensures.value names ready.memory ready.hosts in
+          grind (usual, w.stops-in-Abort.ensures.value names (B.trap_host (abort_kind_of w.in-Abort.field-0)) host), kept k.args.self.old)
+      | inr (inr (inr (inr (inr (inr (inr (inl w))))))) ↦ rw w.end-self (stay λ m is names c frame ready index its may exits.
+          grind (usual, map-append (token_of names)), kept k.args.self.old)
+      | inr (inr (inr (inr (inr (inr (inr (inr w))))))) ↦ rw w.end-self (stay λ m is names c frame ready index its may exits.
+          grind usual, kept k.args.self.old)
+    ]
+    where
+    alone : (m : Meaning) → IsMeaningOf m k.args.self.old.program.old.types → (names : Names) (c : Context) (frame : W.Frame)
+        → Ready m names k.args.self.old k.args.h c frame
+        → IsSimple m c (plan_of m k.args.self.old.plan.now) frame.places k.args.statement.now k.args.command.now
+        → MayRun k.args.self.old.program.old.places k.args.command.now
+        → B.simply frame k.args.self.old.program.old.stack_bottom c (plan_of m k.args.self.old.plan.now) k.args.h.temporary
+            (statement_of k.args.statement.now) ≡ none
+    alone m is names c frame ready its may = elim k.after-match-command.branch [
+      | inl w ↦
+          let its = rw w.in-Some.is at its in
+          let may = rw w.in-Some.is at may in
+          let was = w.simply.ensures.value m is names c frame ready (statement_of k.args.statement.now) w.is_access.ensures.value may.0 may.1 its in
+          elim (split_option (B.simply frame k.args.self.old.program.old.stack_bottom c (plan_of m k.args.self.old.plan.now) k.args.h.temporary (statement_of k.args.statement.now))) [
+            | inl absent ↦ absent
+            | inr (code, there) ↦ absurd (grind (usual, was, there))
+          ]
+      | inr w ↦ grind (usual, its)
+    ]
+
+pub bodies-running-impl-Inside-c-a-next_arm-returns-else-next : goal.bodies-running-impl-Inside-c-a-next_arm-returns-else-next-goal
+unfolding B.run_arms
+bodies-running-impl-Inside-c-a-next_arm-returns-else-next k =
+    rw k.end-self (stay λ m is names c frame ready returned total start exits it.
+      let none_left : k.args.it.arms ≡ [] = grind (usual, k.next-arm.ensures.value) in
+      grind (usual, same_left {next = run m names frame k.args.self.old.program.old.stack_bottom c (plan_of m k.args.self.old.plan.now)
+        k.args.h.temporary returned (record { body = k.args.it.otherwise; top = k.args.it.top; depth = k.args.it.depth })} it
+        (grind (usual, none_left))), kept k.args.self.old)
+
+pub bodies-running-impl-Inside-c-a-next_arm-returns : goal.bodies-running-impl-Inside-c-a-next_arm-returns-goal
+bodies-running-impl-Inside-c-a-next_arm-returns k =
+    rw k.end-self (stay λ m is names c frame ready returned total start exits it.
+      let limit = k.args.self.old.program.old.stack_bottom in
+      let plan = plan_of m k.args.self.old.plan.now in
+      let arm = k.in-Some.field-0 in
+      let others : Switching Word = record {
+        arms = k.borrow-next.new; otherwise = k.args.it.otherwise; is_long = k.args.it.is_long; bits = k.args.it.bits;
+        top = k.args.it.top; depth = suc k.args.it.depth
+      } in
+      let arms : k.args.it.arms ≡ arm ∷ k.borrow-next.new = grind (usual, k.next-arm.ensures.value) in
+      let keys : k.deref.result.now ≡ arm.keys = k.deref.ensures.value
+        ∙ gathered k.clone.result k.collect-keys.result k.collect-keys.ensures.value ∙ k.clone.ensures.value in
+      let noted = subst (λ r. IfSome r λ _. WordNoted k.args.self.old.program.old.places k.is_one_of-test.result) k.in_ok-check_word.is k.check_word.ensures.value in
+      let was = k.word_code.ensures.value m is names c frame ready noted in
+      let word = k.is_one_of-test.ensures.value m in
+      elim (split_option (W.word_code frame (word_of m k.is_one_of-test.result))) [
+        | inl absent ↦ absurd (grind (usual, was, absent))
+        | inr (test, there) ↦
+            let next = next_test frame limit c plan k.args.h.temporary returned arm.keys (body_of arm.body)
+              (arms_with body_of k.borrow-next.new k.args.it.otherwise) k.args.it.is_long (number_of m k.args.it.bits) k.args.it.top
+              k.args.it.depth (exits_of (reversed k.args.levels.old)) (rw (word, keys) at there) in
+            let stage = open_arm {before = k.borrow-word_code.new}
+              {next = run m names frame limit c plan k.args.h.temporary returned
+                (record { body = arm.body; top = k.args.it.top; depth = suc k.args.it.depth })}
+              test others it k.take.ensures.left (grind (usual, was, there)) (rw arms next) in
+            grind (usual, stage)
+      ], kept k.args.self.old)
+
+pub bodies-running-impl-Inside-c-a-join-returns-else-compared : goal.bodies-running-impl-Inside-c-a-join-returns-else-compared-goal
+bodies-running-impl-Inside-c-a-join-returns-else-compared k =
+    rw k.end-self (stay λ m is names c frame ready index joined a b exits joins is_a is_b.
+      let (code, is_code, joined_is) = rw k.in-None.is at joins in
+      grind (usual, ready.promoted, joined_is a b, k.branch_code.ensures.value names code a b is_code is_a is_b), kept k.args.self.old)
+
+pub bodies-running-impl-Inside-c-a-join-returns-else-select_code : goal.bodies-running-impl-Inside-c-a-join-returns-else-select_code-goal
+bodies-running-impl-Inside-c-a-join-returns-else-select_code k =
+    rw k.end-self (stay λ m is names c frame ready index joined a b exits joins is_a is_b.
+      let (code, is_code, both) = rw k.in-Some.is at joins in
+      let (its, some_ways) = both in
+      let (compare, set_true, set_false, ways, joined_is) = some_ways in
+      let given = subst (λ r. IfSome r λ found. GivesCode names found (select_code (local_type (map promoted_of k.args.h.promoted.now)) code a b))
+        (k.in_ok-select_code.is ∙ ap some k.in-None-select_code.is)
+        (k.select_code.ensures.value names code a b (rw k.deref.ensures.value is_code) (rw k.deref-2.ensures.value is_a) (rw k.deref-3.ensures.value is_b)) in
+      grind (usual, ready.promoted, given, joined_is a b, k.pair_code.ensures.value names compare set_true set_false a b ways is_a is_b), kept k.args.self.old)
+
+pub bodies-running-impl-Inside-c-a-join-returns : goal.bodies-running-impl-Inside-c-a-join-returns-goal
+bodies-running-impl-Inside-c-a-join-returns k =
+    (learn k.run_statement.ensures.value.0 λ m is it names c frame ready index joined a b exits joins is_a is_b.
+      let (code, is_code, both) = rw k.in-Some.is at joins in
+      let (its, some_ways) = both in
+      let (compare, set_true, set_false, ways, joined_is) = some_ways in
+      let given = subst (λ r. IfSome r λ found. GivesCode names found (select_code (local_type (map promoted_of k.args.h.promoted.now)) code a b))
+        (k.in_ok-select_code.is ∙ ap some k.in-Some-select_code.is)
+        (k.select_code.ensures.value names code a b (rw k.deref.ensures.value is_code) (rw k.deref-2.ensures.value is_a) (rw k.deref-3.ensures.value is_b)) in
+      let may : MayRun k.args.self.old.program.old.places k.in-Some.field-0.command = elim k.after-match-command.branch [
+        | inl w ↦ rw w.in-Some-command.is (subst (λ r. IfSome r λ _. CommandNoted k.args.self.old.program.old.places w.in-Some-command.field-0
+            × SpreadsFit w.in-Some-command.field-0) w.in_ok-check_command.is w.check_command.ensures.value)
+        | inr w ↦ rw w.in-None-command.is tt
+      ] in
+      let own = it names c frame ready index its may exits in
+      grind (usual, ready.promoted, given, joined_is a b, own, tokens-then, append_assoc, map-append (token_of names)), k.run_statement.ensures.value.1)
+
+pub bodies-running-impl-Inside-c-a-leave-loop-levels-init : goal.bodies-running-impl-Inside-c-a-leave-loop-levels-init-goal
+bodies-running-impl-Inside-c-a-leave-loop-levels-init k =
+    grind usual
+
+pub bodies-running-impl-Inside-c-a-leave-returns-in-Same : goal.bodies-running-impl-Inside-c-a-leave-returns-in-Same-goal
+bodies-running-impl-Inside-c-a-leave-returns-in-Same k =
+    rw k.end-self (stay λ m is names c frame ready total start it.
+      let now = k.loop-levels.invariant m names frame k.args.self.old.program.old.stack_bottom c (plan_of m k.args.self.old.plan.now)
+        k.args.h.temporary (value_of m k.args.returned) total start it in
+      let top = left_is (k.in-Some.is ∙ ap some k.in-Same.is) k.pop.ensures.last k.pop.ensures.rest in
+      let next = close_same {levels = k.borrow-pop.new} now top in
+      grind (usual, next), kept k.args.self.old)
+
+pub bodies-running-impl-Inside-c-a-leave-returns-in-Block : goal.bodies-running-impl-Inside-c-a-leave-returns-in-Block-goal
+bodies-running-impl-Inside-c-a-leave-returns-in-Block k =
+    rw k.end-self (stay λ m is names c frame ready total start it.
+      let now = k.loop-levels.invariant m names frame k.args.self.old.program.old.stack_bottom c (plan_of m k.args.self.old.plan.now)
+        k.args.h.temporary (value_of m k.args.returned) total start it in
+      let top = left_is (k.in-Some.is ∙ ap some k.in-Block.is) k.pop.ensures.last k.pop.ensures.rest in
+      let exits = exit_left k.args.exits.old k.pop-in-Block.result k.pop-in-Block.ensures.last k.pop-in-Block.ensures.rest (pop {others = reversed k.borrow-pop.new} now top).exiting in
+      let next = close_block {levels = k.borrow-pop.new} {exits' = k.args.exits.new} {out' = k.args.out.new} now top exits (grind (usual, map-append (token_of names))) in
+      grind (usual, next), kept k.args.self.old)
+
+pub bodies-running-impl-Inside-c-a-leave-returns-in-Loop : goal.bodies-running-impl-Inside-c-a-leave-returns-in-Loop-goal
+bodies-running-impl-Inside-c-a-leave-returns-in-Loop k =
+    rw k.end-self (stay λ m is names c frame ready total start it.
+      let now = k.loop-levels.invariant m names frame k.args.self.old.program.old.stack_bottom c (plan_of m k.args.self.old.plan.now)
+        k.args.h.temporary (value_of m k.args.returned) total start it in
+      let top = left_is (k.in-Some.is ∙ ap some k.in-Loop.is) k.pop.ensures.last k.pop.ensures.rest in
+      let exits = exit_left k.args.exits.old k.pop-in-Loop.result k.pop-in-Loop.ensures.last k.pop-in-Loop.ensures.rest (pop {others = reversed k.borrow-pop.new} now top).exiting in
+      let next = close_loop {levels = k.borrow-pop.new} {exits' = k.args.exits.new} {out' = k.args.out.new} now top exits (grind (usual, map-append (token_of names), append_assoc)) in
+      grind (usual, next), kept k.args.self.old)
+
+pub bodies-running-impl-Inside-c-a-leave-returns-in-First : goal.bodies-running-impl-Inside-c-a-leave-returns-in-First-goal
+bodies-running-impl-Inside-c-a-leave-returns-in-First k =
+    rw k.end-self (stay λ m is names c frame ready total start it.
+      let now = k.loop-levels.invariant m names frame k.args.self.old.program.old.stack_bottom c (plan_of m k.args.self.old.plan.now)
+        k.args.h.temporary (value_of m k.args.returned) total start it in
+      let top = left_is (k.in-Some.is ∙ ap some k.in-First.is) k.pop.ensures.last k.pop.ensures.rest in
+      let next = next_side {levels = k.borrow-pop.new} {out' = k.args.out.new}
+        {inside = record { body = k.in-First.on_false; top = k.in-First.rest.top; depth = suc k.in-First.rest.depth }}
+        now top k.take-on_true.ensures.left refl in
+      grind (usual, next), kept k.args.self.old)
+
+pub bodies-running-impl-Inside-c-a-leave-returns-in-Second : goal.bodies-running-impl-Inside-c-a-leave-returns-in-Second-goal
+bodies-running-impl-Inside-c-a-leave-returns-in-Second k =
+    (learn k.join.ensures.value.0 λ m is given names c frame ready total start it.
+      let now = k.loop-levels.invariant m names frame k.args.self.old.program.old.stack_bottom c (plan_of m k.args.self.old.plan.now)
+        k.args.h.temporary (value_of m k.args.returned) total start it in
+      let top = left_is (k.in-Some.is ∙ ap some k.in-Second.is) k.pop.ensures.last k.pop.ensures.rest in
+      let done = both_done {levels = k.borrow-pop.new} now top in
+      let wrote = given names c frame ready (exits_of (reversed k.borrow-pop.new)) done.joined done.a done.b
+        (rw k.deref.ensures.value done.exiting) done.joins done.is_a (rw k.replace-on_false.ensures.value done.is_b) in
+      elim (split_option (done.joined done.a done.b)) [
+        | inl absent ↦ absurd (grind (usual, wrote, absent))
+        | inr (code, there) ↦
+            let next = done.then_on code {new = k.args.out.new} there (grind (usual, wrote, there)) in
+            grind (usual, next)
+      ], k.join.ensures.value.1)
+
+pub bodies-running-impl-Inside-c-a-leave-returns-in-Arm : goal.bodies-running-impl-Inside-c-a-leave-returns-in-Arm-goal
+bodies-running-impl-Inside-c-a-leave-returns-in-Arm k =
+    (learn k.next_arm.ensures.value.0 λ m is given names c frame ready total start it.
+      let now = k.loop-levels.invariant m names frame k.args.self.old.program.old.stack_bottom c (plan_of m k.args.self.old.plan.now)
+        k.args.h.temporary (value_of m k.args.returned) total start it in
+      let top = left_is (k.in-Some.is ∙ ap some k.in-Arm.is) k.pop.ensures.last k.pop.ensures.rest in
+      let next = to_others {levels = k.borrow-pop.new} {out' = k.borrow-push-in-Arm-2.new} now top
+        (grind (usual, map-append (token_of names), append_assoc)) in
+      let then_it = given names c frame ready (value_of m k.args.returned) total start k.args.exits.old (grind (usual, next)) in
+      grind (usual, then_it), k.next_arm.ensures.value.1)
+
+pub bodies-running-impl-Inside-c-a-leave-loop-levels-preserved : goal.bodies-running-impl-Inside-c-a-leave-loop-levels-preserved-goal
+bodies-running-impl-Inside-c-a-leave-loop-levels-preserved k m names frame limit c plan t result total start it =
+    let now = k.loop-levels.invariant m names frame limit c plan t result total start it in
+    let top = left_is (k.in-Some.is ∙ ap some k.in-Else.is) k.pop.ensures.last k.pop.ensures.rest in
+    let next = close_else {levels = k.borrow-pop.new} {out' = k.borrow-push-in-Else-2.new} now top (grind (usual, map-append (token_of names), append_assoc)) in
+    grind (usual, next)
+
+pub bodies-running-impl-Inside-c-a-leave-returns : goal.bodies-running-impl-Inside-c-a-leave-returns-goal
+bodies-running-impl-Inside-c-a-leave-returns k =
+    rw k.end-self (stay λ m is names c frame ready total start it.
+      let now = k.loop-levels.invariant m names frame k.args.self.old.program.old.stack_bottom c (plan_of m k.args.self.old.plan.now)
+        k.args.h.temporary (value_of m k.args.returned) total start it in
+      let none_left = popped_none k.loop-levels.levels (sym k.in-None.is ∙ k.pop.ensures.last) k.pop.ensures.rest in
+      let done = all_done none_left.0 now in
+      grind (usual, done), kept k.args.self.old)
+
+pub bodies-running-impl-Inside-c-a-enter-returns : goal.bodies-running-impl-Inside-c-a-enter-returns-goal
+bodies-running-impl-Inside-c-a-enter-returns k =
+    elim k.match-statement.branch [
+      | inl w ↦ rw w.end-self (learn w.begin_storage-command.ensures.value.0 λ m is given names c frame ready returned total start it.
+          let limit = k.args.self.old.program.old.stack_bottom in
+          let plan = plan_of m k.args.self.old.plan.now in
+          let t = k.args.h.temporary in
+          let new = w.borrow-begin_storage.new in
+          let command = w.in_ok-command.field-0.0 in
+          let before = earlier {h = k.args.h} {old = k.args.self.old} (stable {old = k.args.self.old} {new = w.borrow-begin_storage.new} w.begin_storage-command.ensures.value.1) ready in
+          let begins = subst (λ r. IfSome r λ found. (frame : W.Frame) (limit t : ℕ)
+              → B.begin_storage frame limit c plan t w.in-WithStorage.field-0 (ty_of w.in-WithStorage.field-1) k.args.rest.top
+                ≡ bind (W.command_code frame t (command_of m found.0)) λ code. some (code, found.1))
+            w.in_ok-command.is (given c frame.places ready.declarations before.environment) frame limit t in
+          let noted = subst (λ r. IfSome r λ found. CommandNoted new.program.old.places found.0 × SpreadsFit found.0)
+            w.in_ok-command.is w.begin_storage-command.ensures.noted in
+          let was = w.command_code.ensures.value m is names c frame ready noted.0 noted.1 in
+          elim (split_option (W.command_code frame t (command_of m command))) [
+            | inl absent ↦ absurd (grind (usual, was, absent))
+            | inr (code, there) ↦
+                let begun = begins ∙ ap (λ x. bind x λ code. some (code, w.in_ok-command.field-0.1)) there in
+                let next = open_same {out' = k.args.out.new} {next = run m names frame limit c plan t returned
+                    (record { body = w.in-WithStorage.field-2; top = w.in_ok-command.field-0.1; depth = k.args.rest.depth })} code k.args.rest it (grind (usual, was, there))
+                  (rw w.in-WithStorage.is (storage_is frame limit c plan t returned k.args.rest.top k.args.rest.depth (exits_of (reversed k.args.levels.old))
+                    (run m names frame limit c plan t returned k.args.rest (exits_of (reversed k.args.levels.old)))
+                    w.in-WithStorage.field-0 (ty_of w.in-WithStorage.field-1) (body_of w.in-WithStorage.field-2) begun)) in
+                grind (usual, next)
+          ], stable {old = k.args.self.old} {new = w.borrow-begin_storage.new} w.begin_storage-command.ensures.value.1)
+      | inr (inl w) ↦ rw w.end-self (stay λ m is names c frame ready returned total start it.
+          let limit = k.args.self.old.program.old.stack_bottom in
+          let plan = plan_of m k.args.self.old.plan.now in
+          let t = k.args.h.temporary in
+          let exits = exits_of (reversed k.args.levels.old) in
+          let reads = subst (λ r. IfSome r λ found. read_word c plan frame.places (operand_of w.in-Cond.field-0) ≡ some (word_of m found))
+            w.in_ok-word.is (w.read_noted-word.ensures.value m is c frame.places ready.declarations ready.environment) in
+          let noted = subst (λ r. IfSome r (WordNoted k.args.self.old.program.old.places)) w.in_ok-word.is w.read_noted-word.ensures.noted in
+          let was = w.word_code.ensures.value m is names c frame ready noted in
+          elim (split_option (W.word_code frame (word_of m w.in_ok-word.field-0))) [
+            | inl absent ↦ absurd (grind (usual, was, absent))
+            | inr (code, there) ↦
+                let joined = λ (a b : Code). some (branch_code frame.promoted code a b) in
+                let is_code : IsCode names w.borrow-word_code.new code = grind (usual, was, there) in
+                let next = w.begin_arms.ensures.value m names frame limit c plan t returned total start k.args.exits.old joined
+                  (code, is_code, λ _ _. refl)
+                  (same_left it (rw w.in-Cond.is (arms_are frame limit c plan t returned k.args.rest.top k.args.rest.depth exits
+                    (run m names frame limit c plan t returned k.args.rest exits)
+                    (operand_of w.in-Cond.field-0) (body_of w.in-Cond.field-1) (body_of w.in-Cond.field-2) reads there))) in
+                grind (usual, next)
+          ], kept k.args.self.old)
+      | inr (inr (inl w)) ↦ (learn w.next_arm.ensures.value.0 λ m is given names c frame ready returned total start it.
+          let limit = k.args.self.old.program.old.stack_bottom in
+          let plan = plan_of m k.args.self.old.plan.now in
+          let t = k.args.h.temporary in
+          let exits = exits_of (reversed k.args.levels.old) in
+          let before = earlier {h = k.args.h} {old = k.args.self.old} w.next_arm.ensures.value.1 ready in
+          let bits = subst (λ r. IfSome r λ found. (returned : Concrete) → C.bits_of frame.places c plan returned (operand_of w.in-Switch.field-0)
+              ≡ some (found.0, number_of m found.1))
+            w.in_ok-is_long.is (w.bits_of-is_long.ensures.value m (w.next_arm.ensures.value.0.at m is).0 c frame.places before.declarations before.environment) returned in
+          let others : Switching Word = record {
+            arms = w.in-Switch.field-1; otherwise = w.in-Switch.field-2; is_long = w.in_ok-is_long.field-0.0; bits = w.in_ok-is_long.field-0.1;
+            top = k.args.rest.top; depth = k.args.rest.depth
+          } in
+          let next = open_same {out' = k.args.out.old} {next = run_left m names frame limit c plan t returned others} done k.args.rest it (sym (append-nil _))
+            (rw w.in-Switch.is (switch_is frame limit c plan t returned k.args.rest.top k.args.rest.depth exits
+              (run m names frame limit c plan t returned k.args.rest exits)
+              (operand_of w.in-Switch.field-0) (arms_with body_of w.in-Switch.field-1 w.in-Switch.field-2) bits)) in
+          let then_it = given names c frame ready returned total start k.args.exits.old (rw w.push-in-Switch.ensures.value next) in
+          grind (usual, then_it), w.next_arm.ensures.value.1)
+      | inr (inr (inr (inl w))) ↦ rw w.end-self (stay λ m is names c frame ready returned total start it.
+          let limit = k.args.self.old.program.old.stack_bottom in
+          let plan = plan_of m k.args.self.old.plan.now in
+          let t = k.args.h.temporary in
+          let exits = exits_of (reversed k.args.levels.old) in
+          let next = open_block {out' = k.args.out.new} {next = run m names frame limit c plan t returned
+              (record { body = w.in-Block.field-0; top = k.args.rest.top; depth = suc k.args.rest.depth })}
+            k.args.rest it (grind (usual, map-append (token_of names))) w.push-in-Block-2.ensures.value
+            (rw w.in-Block.is (block_is frame limit c plan t returned k.args.rest.top k.args.rest.depth exits
+              (run m names frame limit c plan t returned k.args.rest exits) (body_of w.in-Block.field-0))) in
+          grind (usual, next), kept k.args.self.old)
+      | inr (inr (inr (inr (inl w)))) ↦ rw w.end-self (stay λ m is names c frame ready returned total start it.
+          let limit = k.args.self.old.program.old.stack_bottom in
+          let plan = plan_of m k.args.self.old.plan.now in
+          let t = k.args.h.temporary in
+          let exits = exits_of (reversed k.args.levels.old) in
+          let next = open_loop {out' = k.args.out.new} {next = run m names frame limit c plan t returned
+              (record { body = w.in-Loop.field-0; top = k.args.rest.top; depth = suc k.args.rest.depth })}
+            k.args.rest it (grind (usual, map-append (token_of names))) w.push-in-Loop-2.ensures.value
+            (rw w.in-Loop.is (loop_is frame limit c plan t returned k.args.rest.top k.args.rest.depth exits
+              (run m names frame limit c plan t returned k.args.rest exits) (body_of w.in-Loop.field-0))) in
+          grind (usual, next), kept k.args.self.old)
+      | inr (inr (inr (inr (inr w)))) ↦ rw w.end-self (stay λ m is names c frame ready returned total start it.
+          grind usual, kept k.args.self.old)
+    ]
+
+pub bodies-running-impl-Inside-c-a-run_to_nested-loop-rest-init : goal.bodies-running-impl-Inside-c-a-run_to_nested-loop-rest-init-goal
+bodies-running-impl-Inside-c-a-run_to_nested-loop-rest-init k =
+    (stay λ m is names c frame ready total start it. it, kept k.args.self.old)
+
+pub bodies-running-impl-Inside-c-a-run_to_nested-returns : goal.bodies-running-impl-Inside-c-a-run_to_nested-returns-goal
+bodies-running-impl-Inside-c-a-run_to_nested-returns k =
+    rw k.end-self (learn k.loop-rest.invariant.0 λ m is it names c frame ready total start was.
+      let over : body_of k.loop-rest.rest ≡ skip = grind (usual, k.next.ensures.value) in
+      let limit = k.args.self.old.program.old.stack_bottom in
+      let plan = plan_of m k.args.self.old.plan.now in
+      let t = k.args.h.temporary in
+      let returned = value_of m k.args.returned in
+      let next = same_left {next = nothing_left m names frame limit c plan t returned} (it names c frame ready total start was)
+        (rw over (run_end frame limit c plan t returned k.args.it.top k.args.it.depth (exits_of (reversed k.args.levels.old)))) in
+      grind (usual, next), k.loop-rest.invariant.1)
+
+pub bodies-running-impl-Inside-c-a-run_to_nested-returns-then-is_late : goal.bodies-running-impl-Inside-c-a-run_to_nested-returns-then-is_late-goal
+bodies-running-impl-Inside-c-a-run_to_nested-returns-then-is_late k =
+    rw k.end-self (learn k.loop-rest.invariant.0 λ m is it names c frame ready total start was.
+      let limit = k.args.self.old.program.old.stack_bottom in
+      let plan = plan_of m k.args.self.old.plan.now in
+      let t = k.args.h.temporary in
+      let returned = value_of m k.args.returned in
+      let exits = exits_of (reversed k.args.levels.old) in
+      let first = k.in-Some.field-0 in
+      let top = k.args.it.top in
+      let depth = k.args.it.depth in
+      let follows_on : body_of k.loop-rest.rest ≡ then_body (statement_of first) (body_of k.borrow-next.new) = grind (usual, k.next.ensures.value) in
+      let late : is_some (late_method (statement_of first)) ≡ true = grind (usual, k.is_late.ensures.value) in
+      let next = goes_on {new = k.args.out.new} {next = nothing_left m names frame limit c plan t returned} (B.stops B.overflows)
+        (it names c frame ready total start was) (k.stops.ensures.value names B.overflows (ready.hosts 0 omega))
+        (rw follows_on (run_late frame limit c plan t returned (statement_of first) (body_of k.borrow-next.new) top depth exits late)
+          ∙ ap some (sym (then_done (B.stops B.overflows)))) in
+      grind (usual, next), k.loop-rest.invariant.1)
+
+pub bodies-running-impl-Inside-c-a-run_to_nested-returns-then-holds_others : goal.bodies-running-impl-Inside-c-a-run_to_nested-returns-then-holds_others-goal
+bodies-running-impl-Inside-c-a-run_to_nested-returns-then-holds_others k =
+    (chain k.loop-rest.invariant.0 k.enter.ensures.value.0 λ m is it that names c frame ready total start was.
+      let limit = k.args.self.old.program.old.stack_bottom in
+      let plan = plan_of m k.args.self.old.plan.now in
+      let t = k.args.h.temporary in
+      let returned = value_of m k.args.returned in
+      let exits = exits_of (reversed k.args.levels.old) in
+      let first = k.in-Some.field-0 in
+      let top = k.args.it.top in
+      let depth = k.args.it.depth in
+      let follows_on : body_of k.loop-rest.rest ≡ then_body (statement_of first) (body_of k.borrow-next.new) = grind (usual, k.next.ensures.value) in
+      let before = earlier {h = k.args.h} {old = k.loop-rest.self} k.enter.ensures.value.1 ready in
+      let soon : is_some (late_method (statement_of first)) ≡ false = grind (usual, k.is_late.ensures.value) in
+      let holds : has_bodies (statement_of first) ≡ true = grind (usual, k.holds_others.ensures.value) in
+      let alone = no_command frame limit c plan t returned (statement_of first) (body_of k.borrow-next.new) top depth exits
+        (holds_no_command frame limit c plan t returned (statement_of first) holds) in
+      let stage = same_left {next = λ exits. and_then m names frame limit c plan t returned
+          (run_one m names frame limit c plan t returned first top depth exits)
+          (record { body = k.borrow-next.new; top = top; depth = depth }) exits} (it names c frame before total start was)
+        (rw follows_on (run_next frame limit c plan t returned (statement_of first) (body_of k.borrow-next.new) top depth exits soon alone)) in
+      let after = rw (k.loop-rest.invariant.1.0.2, k.loop-rest.invariant.1.1.1) at (that names c frame ready) in
+      grind (usual, after returned total start stage),
+      went_on {a = k.args.self.old} {b = k.loop-rest.self} {c = k.args.self.new} k.loop-rest.invariant.1 k.enter.ensures.value.1)
+
+pub bodies-running-impl-Inside-c-a-run_to_nested-returns-in-Some : goal.bodies-running-impl-Inside-c-a-run_to_nested-returns-in-Some-goal
+bodies-running-impl-Inside-c-a-run_to_nested-returns-in-Some k =
+    rw k.end-self (chain k.loop-rest.invariant.0 k.command_of-command.ensures.value.0 λ m is it that names c frame ready total start was.
+      let limit = k.args.self.old.program.old.stack_bottom in
+      let plan = plan_of m k.args.self.old.plan.now in
+      let t = k.args.h.temporary in
+      let returned = value_of m k.args.returned in
+      let exits = exits_of (reversed k.args.levels.old) in
+      let first = k.in-Some.field-0 in
+      let top = k.args.it.top in
+      let depth = k.args.it.depth in
+      let follows_on : body_of k.loop-rest.rest ≡ then_body (statement_of first) (body_of k.borrow-next.new) = grind (usual, k.next.ensures.value) in
+      let before = earlier {h = k.args.h} {old = k.loop-rest.self} k.command_of-command.ensures.value.1 ready in
+      let soon : is_some (late_method (statement_of first)) ≡ false = grind (usual, k.is_late.ensures.value) in
+      let its = rw k.in-Some-command.is at (subst (λ r. IfSome r (IsSimple m c plan frame.places first)) k.in_ok-command.is
+        (rw k.loop-rest.invariant.1.1.1 at (that c frame.places ready.declarations before.environment ready.places))) in
+      let may = rw k.in-Some-command.is at (subst (λ r. IfSome r (MayRun k.borrow-command_of.new.program.old.places)) k.in_ok-command.is k.command_of-command.ensures.noted) in
+      let same_plan : k.borrow-command_of.new.plan ≡ k.args.self.old.plan = k.command_of-command.ensures.value.1.1.1 ∙ k.loop-rest.invariant.1.1.1 in
+      let reads = rw same_plan at (subst (λ r. IfSome r λ found. read_word c (plan_of m k.borrow-command_of.new.plan.now) frame.places (operand_of k.in-Cond.field-0) ≡ some (word_of m found))
+        k.in_ok-word.is (k.read_noted-word.ensures.value m is c frame.places ready.declarations ready.environment)) in
+      let noted = subst (λ r. IfSome r (WordNoted k.borrow-command_of.new.program.old.places)) k.in_ok-word.is k.read_noted-word.ensures.noted in
+      let (compare, set_true, set_false, ways, codes) = subst (HasWays names frame t (command_of m k.in-Some-command.field-0) (word_of m k.in_ok-word.field-0))
+        k.in-Some-compared.is (k.compared.ensures.value m is names c frame ready noted may.0) in
+      let (is_compare, (is_true, is_false)) = codes in
+      let was_code = k.word_code.ensures.value m is names c frame ready noted in
+      let follows : body_of k.borrow-next.new ≡ then_body (cond (operand_of k.in-Cond.field-0) (body_of k.in-Cond.field-1) (body_of k.in-Cond.field-2)) (body_of k.borrow-next-in-Some.new)
+        = grind (usual, k.clone-after.ensures.value, k.next-in-Some.ensures.value) in
+      elim (split_option (W.word_code frame (word_of m k.in_ok-word.field-0))) [
+        | inl absent ↦ absurd (grind (usual, was_code, absent))
+        | inr (code, there) ↦
+            let it_is = k.in-Some-compared.field-0 in
+            let joined : (a b : Code) → Option Code = λ a b. elim (select_code (local_type frame.promoted) code a b) [
+                | some selects ↦ bind (run_one m names frame limit c plan t returned first top depth exits) λ c. some (c then selects)
+                | none ↦ some (taken it_is.opposite compare set_true set_false a b)
+              ] in
+            let is_code : IsCode names k.borrow-word_code.new code = grind (usual, was_code, there) in
+            let next = k.begin_arms.ensures.value m names frame limit c plan t returned total start k.args.exits.old joined
+              (code, is_code, (rw k.in-Some-command.is its, (compare, set_true, set_false,
+                record { comparing = is_compare; setting_true = is_true; setting_false = is_false }, λ _ _. refl)))
+              (same_left (it names c frame before total start was) (rw (follows_on, follows)
+                (pair_is frame limit c plan t returned (statement_of first) (operand_of k.in-Cond.field-0) (body_of k.in-Cond.field-1) (body_of k.in-Cond.field-2)
+                  (body_of k.borrow-next-in-Some.new) top depth exits joined soon its reads ways there (λ _ _. refl)))) in
+            grind (usual, next)
+      ], went_on {a = k.args.self.old} {b = k.loop-rest.self} {c = k.borrow-command_of.new} k.loop-rest.invariant.1 k.command_of-command.ensures.value.1)
+
+pub bodies-running-impl-Inside-c-a-run_to_nested-loop-rest-preserved : goal.bodies-running-impl-Inside-c-a-run_to_nested-loop-rest-preserved-goal
+unfolding B.run_pair
+bodies-running-impl-Inside-c-a-run_to_nested-loop-rest-preserved k =
+    (all_three k.loop-rest.invariant.0 k.command_of-command.ensures.value.0 k.run_statement.ensures.value.0
+      λ m is it that own names c frame ready total start was.
+      let limit = k.args.self.old.program.old.stack_bottom in
+      let plan = plan_of m k.args.self.old.plan.now in
+      let t = k.args.h.temporary in
+      let returned = value_of m k.args.returned in
+      let exits = exits_of (reversed k.args.levels.old) in
+      let first = k.in-Some.field-0 in
+      let top = k.args.it.top in
+      let depth = k.args.it.depth in
+      let follows_on : body_of k.loop-rest.rest ≡ then_body (statement_of first) (body_of k.borrow-next.new) = grind (usual, k.next.ensures.value) in
+      let there = k.borrow-command_of.new in
+      let middle = earlier {h = k.args.h} {old = there} k.run_statement.ensures.value.1 ready in
+      let before = earlier {h = k.args.h} {old = k.loop-rest.self} k.command_of-command.ensures.value.1 middle in
+      let stage = it names c frame before total start was in
+      let its = subst (λ r. IfSome r (IsSimple m c plan frame.places first)) k.in_ok-command.is
+        (rw k.loop-rest.invariant.1.1.1 at (that c frame.places ready.declarations before.environment middle.places)) in
+      let may = subst (λ r. IfSome r (MayRun there.program.old.places)) k.in_ok-command.is k.command_of-command.ensures.noted in
+      let kept_so = went_on {a = k.args.self.old} {b = k.loop-rest.self} {c = there} k.loop-rest.invariant.1 k.command_of-command.ensures.value.1 in
+      let wrote = (rw (kept_so.0.2, kept_so.1.1) at (own names c frame ready)) exits its may (rw k.deref.ensures.value stage.exiting) in
+      let soon : is_some (late_method (statement_of first)) ≡ false = grind (usual, k.is_late.ensures.value) in
+      let alone = by_itself m (k.run_statement.ensures.value.0.at m is).0 names c frame middle its in
+      elim (split_option (run_one m names frame limit c plan t returned first top depth exits)) [
+        | inl absent ↦ absurd (grind (usual, wrote, absent))
+        | inr (code, is_code) ↦ goes_on
+            {next = run m names frame limit c plan t returned (record { body = k.borrow-next.new; top = top; depth = depth })} code stage
+            (grind (usual, wrote, is_code))
+            (rw follows_on (run_next frame limit c plan t returned (statement_of first) (body_of k.borrow-next.new) top depth exits soon alone)
+              ∙ ap (λ x. bind x λ code. bind (run m names frame limit c plan t returned (record { body = k.borrow-next.new; top = top; depth = depth }) exits) λ later. some (code then later)) is_code)
+      ], went_on {a = k.args.self.old} {b = k.borrow-command_of.new} {c = k.borrow-run_statement.new}
+        (went_on {a = k.args.self.old} {b = k.loop-rest.self} {c = k.borrow-command_of.new} k.loop-rest.invariant.1 k.command_of-command.ensures.value.1)
+        k.run_statement.ensures.value.1)
+    where
+    by_itself : (m : Meaning) → IsMeaningOf m k.borrow-command_of.new.program.old.types → (names : Names) (c : Context) (frame : W.Frame)
+        → Ready m names k.borrow-command_of.new k.args.h c frame
+        → IsSimple m c (plan_of m k.args.self.old.plan.now) frame.places k.in-Some.field-0 k.in_ok-command.field-0
+        → B.run_pair frame k.args.self.old.program.old.stack_bottom c (plan_of m k.args.self.old.plan.now) k.args.h.temporary
+            (value_of m k.args.returned) (statement_of k.in-Some.field-0) (body_of k.borrow-next.new) k.args.it.top k.args.it.depth
+            (exits_of (reversed k.args.levels.old)) ≡ none
+    by_itself m is names c frame ready its =
+      let limit = k.args.self.old.program.old.stack_bottom in
+      let plan = plan_of m k.args.self.old.plan.now in
+      let t = k.args.h.temporary in
+      let returned = value_of m k.args.returned in
+      let exits = exits_of (reversed k.args.levels.old) in
+      let first = statement_of k.in-Some.field-0 in
+      elim k.after-match-command.branch [
+        | inl w ↦
+            let its = rw w.in-Some-command.is at its in
+            let may = rw w.in-Some-command.is at (subst (λ r. IfSome r (MayRun k.borrow-command_of.new.program.old.places)) k.in_ok-command.is k.command_of-command.ensures.noted) in
+            elim w.after-match-next-in-Some.branch [
+              | inl v ↦
+                  let same_plan : k.borrow-command_of.new.plan ≡ k.args.self.old.plan = k.command_of-command.ensures.value.1.1.1 ∙ k.loop-rest.invariant.1.1.1 in
+                  let reads = rw same_plan at (subst (λ r. IfSome r λ found. read_word c (plan_of m k.borrow-command_of.new.plan.now) frame.places (operand_of v.in-Cond.field-0) ≡ some (word_of m found))
+                    v.in_ok-word.is (v.read_noted-word.ensures.value m is c frame.places ready.declarations ready.environment)) in
+                  let noted = subst (λ r. IfSome r (WordNoted k.borrow-command_of.new.program.old.places)) v.in_ok-word.is v.read_noted-word.ensures.noted in
+                  let absent = subst (HasWays names frame t (command_of m w.in-Some-command.field-0) (word_of m v.in_ok-word.field-0))
+                    v.in-None-compared.is (v.compared.ensures.value m is names c frame ready noted may.0) in
+                  let follows : body_of k.borrow-next.new ≡ then_body (cond (operand_of v.in-Cond.field-0) (body_of v.in-Cond.field-1) (body_of v.in-Cond.field-2)) (body_of w.borrow-next-in-Some.new)
+                    = grind (usual, w.clone-after.ensures.value, w.next-in-Some.ensures.value) in
+                  rw follows (ways_absent frame limit c plan t returned first (operand_of v.in-Cond.field-0) (body_of v.in-Cond.field-1) (body_of v.in-Cond.field-2)
+                    (body_of w.borrow-next-in-Some.new) k.args.it.top k.args.it.depth exits its reads absent)
+              | inr v ↦ grind (usual, w.clone-after.ensures.value, w.next-in-Some.ensures.value, v.not-in-Some-in-Some-2.branch)
+            ]
+        | inr w ↦ no_command frame limit c plan t returned first (body_of k.borrow-next.new) k.args.it.top k.args.it.depth exits
+            (rw w.in-None-command.is at its)
+      ]
+
+pub bodies-running-impl-Inside-c-a-run_body-loop-next-init : goal.bodies-running-impl-Inside-c-a-run_body-loop-next-init-goal
+bodies-running-impl-Inside-c-a-run_body-loop-next-init k =
+    (stay λ m is names c frame ready.
+      let begun = nothing_yet {m = m} {names = names} {frame = frame} {limit = k.args.self.old.program.old.stack_bottom} {context = c}
+        {plan = plan_of m k.args.self.old.plan.now} {t = k.args.h.temporary} {result = value_of m k.args.returned} refl
+        {out = k.args.out.old} refl
+        {next = run m names frame k.args.self.old.program.old.stack_bottom c (plan_of m k.args.self.old.plan.now) k.args.h.temporary (value_of m k.args.returned)
+          (record { body = k.args.body.now; top = k.args.top; depth = 0 })} refl in
+      grind (usual, begun), kept k.args.self.old)
+
+pub bodies-running-impl-Inside-c-a-run_body-returns : goal.bodies-running-impl-Inside-c-a-run_body-returns-goal
+bodies-running-impl-Inside-c-a-run_body-returns k =
+    rw k.end-self (learn k.loop-next.invariant.0 λ m is it names c frame ready.
+      let (code, whole, wrote) = rw k.in-None.is at (it names c frame ready) in
+      grind (usual, whole, wrote), k.loop-next.invariant.1)
+
+pub bodies-running-impl-Inside-c-a-run_body-loop-next-preserved : goal.bodies-running-impl-Inside-c-a-run_body-loop-next-preserved-goal
+bodies-running-impl-Inside-c-a-run_body-loop-next-preserved k =
+    elim k.match-run_to_nested.branch [
+      | inl w ↦ rw (w.self-is, w.out-is, w.levels-is, w.exits-is, w.next-is) (chain k.loop-next.invariant.0 k.run_to_nested.ensures.value.0
+          λ m is it that names c frame ready.
+            let before = earlier {h = k.args.h} {old = k.loop-next.self} k.run_to_nested.ensures.value.1 ready in
+            let whole = B.run_body frame k.args.self.old.program.old.stack_bottom c (plan_of m k.args.self.old.plan.now) k.args.h.temporary
+              (value_of m k.args.returned) (body_of k.args.body.now) k.args.top 0 [] in
+            let went = rw (k.loop-next.invariant.1.0.2, k.loop-next.invariant.1.1.1) at (that names c frame ready) in
+            let stage = went whole (map (token_of names) k.args.out.old) (rw k.in-Some.is at (it names c frame before)) in
+            rw (k.in_ok-run_to_nested.is, w.in-Some-run_to_nested.is) at stage,
+          went_on {a = k.args.self.old} {b = k.loop-next.self} {c = k.borrow-run_to_nested-in-Some-2.new} k.loop-next.invariant.1 k.run_to_nested.ensures.value.1)
+      | inr w ↦ rw (w.self-is, w.out-is, w.levels-is, w.exits-is, w.next-is) (all_three k.loop-next.invariant.0 k.run_to_nested.ensures.value.0 w.leave-next.ensures.value.0
+          λ m is it that own names c frame ready.
+            let first_kept = went_on {a = k.args.self.old} {b = k.loop-next.self} {c = k.borrow-run_to_nested-in-Some-2.new} k.loop-next.invariant.1 k.run_to_nested.ensures.value.1 in
+            let middle = earlier {h = k.args.h} {old = k.borrow-run_to_nested-in-Some-2.new} w.leave-next.ensures.value.1 ready in
+            let before = earlier {h = k.args.h} {old = k.loop-next.self} k.run_to_nested.ensures.value.1 middle in
+            let whole = B.run_body frame k.args.self.old.program.old.stack_bottom c (plan_of m k.args.self.old.plan.now) k.args.h.temporary
+              (value_of m k.args.returned) (body_of k.args.body.now) k.args.top 0 [] in
+            let went = rw (k.loop-next.invariant.1.0.2, k.loop-next.invariant.1.1.1) at (that names c frame middle) in
+            let stage = went whole (map (token_of names) k.args.out.old) (rw k.in-Some.is at (it names c frame before)) in
+            let over = rw (k.in_ok-run_to_nested.is, w.in-None-run_to_nested.is) at stage in
+            let after = (rw (first_kept.0.2, first_kept.1.1) at (own names c frame ready)) whole (map (token_of names) k.args.out.old) over in
+            rw w.in_ok-next.is at after,
+          went_on {a = k.args.self.old} {b = k.borrow-run_to_nested-in-Some-2.new} {c = w.borrow-leave-in-None-2.new}
+            (went_on {a = k.args.self.old} {b = k.loop-next.self} {c = k.borrow-run_to_nested-in-Some-2.new} k.loop-next.invariant.1 k.run_to_nested.ensures.value.1)
+            w.leave-next.ensures.value.1)
+    ]

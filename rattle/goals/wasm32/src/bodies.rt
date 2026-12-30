@@ -65,6 +65,5 @@ pub fn function_code(
         (program.new.statics ≡ program.old.statics) × (program.new.stack_bottom ≡ program.old.stack_bottom)
     }
 {
-    todo!("bodies");
     program.function_code(function, generic_args)
 }

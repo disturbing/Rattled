@@ -1,0 +1,232 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! How a function's code begins, where its arguments and the storage of its locals go, and how it returns.
+
+ghost { from Prim.Native.Nat use ◌<◌, ◌^◌, ◌≤◌ };
+ghost { from Rattle.assembler.specs.Machine use byte_count };
+ghost { from Rattle.layout.specs.Handles use value_of };
+ghost { from Rattle.mir.specs.Meaning use operand_of, ty_of };
+ghost { from Rattle.wasm32.specs.Commands use Writes };
+ghost { from Rattle.wasm32.specs.Held use command_of, width_of, word_of };
+ghost { from Rattle.wasm32.specs.Meant use home_of };
+ghost { from Rattle.wasm32.specs.Noted use CommandNoted, WordNoted };
+ghost { from Rattle.wasm32.specs.Ready use Codes, Makes, Written };
+ghost { from Rattle.wasm32.specs.Walk use SpreadsFit };
+ghost { use Rattle.wasm_theory.specs.Backend.Bodies as B };
+ghost { use Rattle.wasm_theory.specs.Backend.Words as W };
+ghost { from RattleLanguage.Options use bind };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from std.Option use map as option_map, some };
+
+use crate::bodies::{Homes, MARGIN, OVERFLOWS, RESULT_LOCAL, fits_two_words, stops};
+use crate::mini::calls::incoming;
+use crate::mini::frames::{Home, RESULT_DEPTH, spare_depth, storage_at, storage_end};
+use crate::mini::objects::{Object, width_for};
+use crate::mini::program::Inside;
+use crate::mini::words::{Binary, Command, Width, Word, binary, byte_count, load, of_word};
+use crate::syntax::{Code, Comparison, Instr, Sign, Ty, plain, push_if};
+use crate::words::{
+    AS_ADDRESS, Access, FRAME_POINTER, SMALL_COPY, below_code, home_access, misses_all, number_code, store_word,
+};
+use layout::Concrete;
+use mir::{Operand, Ty as MirTy};
+
+impl<'c, 'a> Inside<'c, 'a> {
+    /// The widest part of at most `left` bytes that goes whole to a promoted home's local or to memory.
+    fn widest_part(&self, h: Homes<'_>, depth: u64, left: u64) -> Option<Width>
+        ensures fits { IfSome result λ w. byte_count (width_of w) ≤ left }
+        ensures value {
+            Codes self.now h λ m names context plan frame.
+              option_map width_of result
+              ≡ B.widest_part frame self.now.program.old.stack_bottom context plan h.temporary depth left
+        }
+    {
+        for w in [Width::Bits64, Width::Bits32, Width::Bits16, Width::Bits8] {
+            if byte_count(w) <= left {
+                match home_access(h.promoted, depth, w) {
+                    Access::Refused => {}
+                    _ => return Some(w),
+                }
+            }
+        }
+        None
+    }
+
+    /// An argument, a part at a time, from the caller's place to its home.
+    fn receive_parts(
+        &self,
+        out: &mut Code,
+        h: Homes<'_>,
+        from: &Word,
+        depth: u64,
+        size: u64,
+    ) -> Option<()>
+        ensures {
+            Codes self.now h λ m names context plan frame.
+              WordNoted self.now.program.old.places from.now
+              → Written names result out.old out.new (B.receive_parts frame self.now.program.old.stack_bottom context plan h.temporary (word_of m from.now) depth size 0 size)
+        }
+    {
+        let mut at = 0;
+        while at < size {
+            let place = depth.saturating_sub(at);
+            let w = self.widest_part(h, place, size - at)?;
+            let word = load(w, &binary(Binary::Add, from, &Word::Number(at)));
+            self.frame(h).store_in(out, w, &Word::Below(place), &word)?;
+            at += byte_count(w);
+        }
+        Some(())
+    }
+
+    /// Bytes from the caller's place, which is above this frame, go to the argument's home.
+    fn receive_copy(
+        &self,
+        out: &mut Code,
+        h: Homes<'_>,
+        from: &Word,
+        depth: u64,
+        size: u64,
+    ) -> Option<()>
+        ensures {
+            Codes self.now h λ m names context plan frame.
+              WordNoted self.now.program.old.places from.now
+              → Written names result out.old out.new (B.receive_copy frame self.now.program.old.stack_bottom context plan h.temporary (word_of m from.now) depth size)
+        }
+    {
+        if size == 0 {
+            return Some(());
+        }
+        let to = Word::Below(depth);
+        let frame = self.frame(h);
+        let mut code = Vec::new();
+        if frame.copy_code(&mut code, h.temporary, size, &to, from).is_some() {
+            out.append(&mut code);
+            return Some(());
+        }
+        if misses_all(h.promoted, depth, size) {
+            return frame.bulk_copy(out, size, &to, from);
+        }
+        if size <= SMALL_COPY { self.receive_parts(out, h, from, depth, size) } else { None }
+    }
+
+    fn receive_argument(
+        &self,
+        out: &mut Code,
+        h: Homes<'_>,
+        index: u64,
+        home: Home,
+    ) -> Option<()>
+        ensures {
+            index < 2 ^ 32
+            → Codes self.now h λ m names context plan frame.
+                Written names result out.old out.new (B.receive_argument frame self.now.program.old.stack_bottom context plan h.temporary index (home_of m home))
+        }
+    {
+        if !self.program.is_word(home.ty)? {
+            let from = load(Width::Bits64, &incoming(index));
+            return self.receive_copy(out, h, &from, home.depth, home.size);
+        }
+        if index >= 6 {
+            return self.receive_copy(out, h, &incoming(index), home.depth, home.size);
+        }
+        if home.size == 0 {
+            return Some(());
+        }
+        let w = width_for(home.size)?;
+        let from = load(Width::Bits64, &Word::Below(spare_depth(index)));
+        self.frame(h).store_in(out, w, &Word::Below(home.depth), &from)
+    }
+
+    /// It overflows unless the frame, the words it passes and the margin fit above the stack's limit.
+    /// `stored`: whether the result's address goes to its place in the frame.
+    pub fn prologue(
+        &self,
+        out: &mut Code,
+        h: Homes<'_>,
+        stored: bool,
+        parameters: u64,
+    ) -> Option<()>
+        ensures {
+            Codes self.now h λ m names context plan frame.
+              Written names result out.old out.new (B.prologue frame self.now.program.old.stack_bottom context plan h.temporary stored parameters)
+        }
+    {
+        out.push(Instr::LocalGet(FRAME_POINTER));
+        let least = self.plan.size.checked_add(MARGIN)?.checked_add(self.program.stack_bottom)?;
+        number_code(out, least);
+        out.push(Instr::Compare(Ty::I64, Comparison::Lt(Sign::Unsigned)));
+        let mut overflow = Vec::new();
+        stops(&mut overflow, OVERFLOWS);
+        push_if(out, plain(), overflow, Vec::new());
+        if stored {
+            below_code(out, RESULT_DEPTH);
+            out.push(AS_ADDRESS);
+            out.push(Instr::LocalGet(RESULT_LOCAL));
+            out.push(store_word(Width::Bits64));
+        }
+        for index in 0..parameters {
+            let home = self.plan.home(u32::try_from(index).ok()?)?;
+            self.receive_argument(out, h, index, home)?;
+        }
+        Some(())
+    }
+
+    /// The command that sets a storage's pointer, and the depth that the storage reaches.
+    pub fn begin_storage(&mut self, pointer: u32, ty: MirTy, top: u64) -> Option<(Command, u64)>
+        ensures value {
+            Writes self.old self.new λ m context plan places. IfSome result λ found.
+              (frame : W.Frame) (limit t : ℕ)
+              → B.begin_storage frame limit context plan t pointer (ty_of ty) top
+                ≡ bind (W.command_code frame t (command_of m found.0)) λ code. some (code, found.1)
+        }
+        ensures noted {
+            IfSome result λ found. CommandNoted self.new.program.old.places found.0 × SpreadsFit found.0
+        }
+    {
+        let home = self.plan.home(pointer)?;
+        let own = self.concrete(ty)?;
+        let bytes = self.program.size(own)?;
+        let align = self.program.alignment(own)?;
+        // `storage_end` gives nothing without this either.
+        top.checked_add(bytes)?.checked_add(align)?;
+        let end = storage_end(top, bytes, align)?;
+        if end > self.plan.limit || align == 0 {
+            return None;
+        }
+        let to = Object { address: Word::Below(home.depth), ty: home.ty };
+        let command = self.program.set(&to, &of_word(storage_at(top, bytes, align).1))?;
+        Some((self.checked(command)?, end))
+    }
+
+    // ---- Leaving
+
+    /// `returned` is the function's result type.
+    pub fn return_code(
+        &mut self,
+        out: &mut Code,
+        h: Homes<'_>,
+        returned: Concrete,
+        a: &Operand,
+    ) -> Option<()>
+        ensures value {
+            Makes self.old self.new h λ m names context plan frame.
+              Written names result out.old out.new (B.return_code frame self.old.program.old.stack_bottom context plan h.temporary (value_of m returned) (operand_of a.now))
+        }
+    {
+        if fits_two_words(self.program.size(returned)?) {
+            let (first, second) = self.halves_of(a)?;
+            self.word_code(out, h, &first)?;
+            self.word_code(out, h, &second)?;
+        } else {
+            let address = load(Width::Bits64, &Word::Below(RESULT_DEPTH));
+            let writes = self.write(a, &Object { address, ty: returned })?;
+            let writes = self.checked(writes)?;
+            self.command_code(out, h, &writes)?;
+            number_code(out, 0);
+            number_code(out, 0);
+        }
+        out.push(Instr::Return);
+        Some(())
+    }
+}

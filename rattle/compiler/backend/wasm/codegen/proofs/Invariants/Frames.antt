@@ -1,0 +1,54 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Frames ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.mir.specs.Bodies use body_of
+from Rattle.mir.specs.Left use tagged_left
+from Rattle.mir.specs.Meaning use operand_of, ty_of
+from Rattle.wasm32.crate.given use
+    mini-frames-impl-Program-a-body_needs-given, mini-frames-impl-Program-a-call_needs-given,
+    mini-frames-impl-Program-a-homes_from-given, mini-frames-local_types-given
+from Rattle.wasm32.specs.Commands use Unchanged
+from Rattle.wasm32.specs.Frames use Estimates, needs_left
+from Rattle.wasm32.specs.Meant use home_of
+use Rattle.wasm_theory.specs.Mini.Control as C
+use Rattle.wasm_theory.specs.Mini.Frames as F
+from native.List use length
+from std.List use List, map, ◌++◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub mini-frames-impl-Program-a-homes_from {𝓁} : mini-frames-impl-Program-a-homes_from-given {𝓁, 0}
+mini-frames-impl-Program-a-homes_from = record {
+  loop-ty = λ at. Unchanged at.args.self.old at.self.old
+      × Estimates at.args.self.old at.self.old at.args.environment.now λ m context.
+          (later : List F.Home) (end : ℕ)
+          → C.homes_from context at.depth (map ty_of at.ty-iterator) ≡ some (later, end)
+          → C.homes_from context F.first_home (map ty_of at.args.types)
+            ≡ some (map (home_of m) at.homes ++ later, end);
+}
+
+abbrev pub mini-frames-impl-Program-a-call_needs {𝓁} : mini-frames-impl-Program-a-call_needs-given {𝓁, 0}
+mini-frames-impl-Program-a-call_needs = record {
+  loop-it = λ at. Unchanged at.args.self.old at.self.old
+      × Estimates at.args.self.old at.self.old at.args.environment.now λ m context.
+          (at.end + C.constants_size context (map operand_of at.it-iterator)
+            ≡ at.args.top + C.constants_size context (map operand_of at.args.arguments.now))
+          × (at.count + length at.it-iterator ≡ length at.args.arguments.now);
+}
+
+abbrev pub mini-frames-impl-Program-a-body_needs {𝓁} : mini-frames-impl-Program-a-body_needs-given {𝓁, 0}
+mini-frames-impl-Program-a-body_needs = record {
+  loop-walk = λ at. Unchanged at.args.self.old at.self.old
+      × Estimates at.args.self.old at.self.old at.args.environment.now λ m context.
+          C.most context at.found (needs_left context (tagged_left at.walk))
+          ≡ C.body_needs context (body_of at.args.body.now) at.args.top;
+}
+
+abbrev pub mini-frames-local_types {𝓁} : mini-frames-local_types-given {𝓁, 0}
+mini-frames-local_types = record {
+  loop-ty = λ at. at.found ++ at.ty-iterator ≡ at.args.f.now.parameters;
+  loop-ty-2 = λ at. at.found ++ at.ty-iterator ≡ at.args.f.now.parameters ++ at.args.f.now.variables;
+}

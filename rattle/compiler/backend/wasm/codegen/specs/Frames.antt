@@ -1,0 +1,38 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a frame needs, over the statements that a walk still has to visit.
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.layout.specs.Handles use Agrees, Meaning
+from Rattle.layout.specs.Interpreting use Learns
+from Rattle.layout.types use concrete-Concrete as Concrete, error-Error as Error
+from Rattle.mir.specs.Walks use Tagged
+from Rattle.wasm32.types use mini-program-Program as Program
+use Rattle.wasm_theory.specs.Mini.Control as C
+use Rattle.wasm_theory.specs.Mini.Objects as O
+from RattleDenotation.Context use Context, concrete
+from RattleLanguage.Options use ◌>>=◌
+from RattleLanguage.Syntax use Statement, call, with_storage
+from RattleGenerated.Prelude use Result
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- What is known of types once a step has laid some out, where this environment gives the arguments.
+abbrev pub Estimates : Program → Program → List (Result Concrete Error) → (Meaning → Context → Type 0) → Type 0
+Estimates old new environment goal = Learns old.types new.types λ m. (context : Context)
+    → context.declarations ≡ m.program → Agrees m environment context.environment → goal m context
+
+mod _ (context : Context) where
+  -- What a statement needs, but for the bodies in it. The first part is also where those start.
+  abbrev pub own_needs : Statement → (top : ℕ) → ℕ × ℕ
+  own_needs (call _ _ arguments) top = (top + C.constants_size context arguments, length arguments)
+  own_needs (with_storage _ ty _) top =
+      let align = C.or_zero context (concrete context ty >>= O.alignment context.declarations) in
+      ((C.storage_at context top (C.or_zero context (C.size_for context ty)) align).0, 0)
+  own_needs _ top = (top, 0)
+
+  abbrev pub needs_left : Tagged ℕ → ℕ × ℕ
+  needs_left [] = (0, 0)
+  needs_left (it ∷ rest) = C.most context (C.needs context it.0 it.1) (needs_left rest)

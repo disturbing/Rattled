@@ -1,0 +1,14 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The table of system calls says what the AnTT backend's does.
+
+from Prim.Native.Nat use ℕ
+from Rattle.mir.specs.Meaning use name_of
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+from std.List use List
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub Numbers : (name : List ℕ) (number : ℕ) → Type 0
+Numbers name number = B.call_number (name_of name) ≡ some number

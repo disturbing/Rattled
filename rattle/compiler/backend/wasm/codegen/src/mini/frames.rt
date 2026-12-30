@@ -4,19 +4,31 @@
 //! What is where in a function's frame. The counterpart of `RattleMini.Frames` and of the frame's part of
 //! `RattleMini.Control`. A depth counts bytes below the frame pointer.
 
-ghost { from Prim.Native.Nat use ◌+◌, ◌<◌, ◌≤◌, ◌^◌ };
+ghost { from Prim.Native.Nat use ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌ };
 ghost { from Rattle.layout.specs.Handles use Meaning };
+ghost { from Rattle.mir.specs.Bodies use body_of, statement_of };
+ghost { from Rattle.mir.specs.Items use written_function_of };
+ghost { from Rattle.mir.specs.Meaning use operand_of, ty_of };
+ghost { from Rattle.wasm32.specs.Commands use Unchanged, plan_of };
+ghost { from Rattle.wasm32.specs.Frames use Estimates, own_needs };
 ghost { from Rattle.wasm32.specs.Held use word_of };
+ghost { from Rattle.wasm32.specs.Meant use home_of };
 ghost { use Rattle.wasm_theory.specs.Mini.Control as C };
 ghost { use Rattle.wasm_theory.specs.Mini.Frames as F };
+ghost { use Rattle.wasm_theory.specs.Mini.Objects as O };
 ghost { from Rattle.x64_refinement.specs.Convention use padded };
-ghost { from RattleDenotation.Context use Context };
-ghost { from native.List use get_elem? };
+ghost { from RattleDenotation.Context use Context, concrete };
+ghost { from RattleLanguage.Options use bind };
+ghost { from RattleLanguage.Syntax use local_types };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from native.List use get_elem?, length };
+ghost { from std.List use map };
+ghost { from std.Option use some };
 
 use crate::mini::program::{Program, concrete};
 use crate::mini::words::{Binary, Word, binary};
 use layout::{Concrete, Environment};
-use mir::{Body, Function, Local, Operand, Preorder, Statement, Ty};
+use mir::{Body, Function, List, Local, Operand, Preorder, Statement, Ty};
 
 pub const RESULT_DEPTH: u64 = 16;
 
@@ -96,74 +108,158 @@ fn most(a: Needs, b: Needs) -> Needs
     (a.0.max(b.0), a.1.max(b.1))
 }
 
+/// `None` if it can't be counted.
+pub fn padded_size(size: u64) -> Option<u64>
+    ensures { IfSome result λ own. own ≡ padded size }
+{
+    Some(size.checked_add(7)? / 8 * 8)
+}
+
+/// How deep storage goes: `None` if that can't be counted, which is far more than a frame may have.
+pub fn storage_end(top: u64, bytes: u64, align: u64) -> Option<u64>
+    ensures { (m : Meaning) (context : Context) → IfSome result λ own. own ≡ (C.storage_at context top bytes align).0 }
+{
+    top.checked_add(bytes)?.checked_add(align)?;
+    Some(storage_at(top, bytes, align).0)
+}
+
+/// The whole frame, with the words that go on the stack at a call. `None` if that can't be counted.
+fn whole_size(limit: u64, passed: u64) -> Option<u64>
+    ensures { IfSome result λ own. own ≡ C.round_up (limit + 8 * (passed - 6)) 16 }
+{
+    let size = limit.checked_add(passed.saturating_sub(6).checked_mul(8)?)?;
+    size.checked_add(16)?;
+    Some(round_up(size, 16))
+}
+
+/// The parameters', then the variables'.
+fn local_types(f: &Function<'_>) -> Vec<Ty>
+    ensures { map ty_of result ≡ local_types (written_function_of f.now) }
+{
+    let mut found = Vec::new();
+    for ty in f.parameters.clone() {
+        found.push(ty);
+    }
+    for ty in f.variables.clone() {
+        found.push(ty);
+    }
+    found
+}
+
 impl<'a> Program<'a> {
-    fn homes_from(
-        &mut self,
-        environment: &Environment,
-        types: Vec<Ty>,
-    ) -> Option<(Vec<Home>, u64)> {
+    fn homes_from(&mut self, environment: &Environment, types: Vec<Ty>) -> Option<(Vec<Home>, u64)>
+        ensures value {
+            Estimates self.old self.new environment.now λ m context.
+              IfSome result λ it. C.homes_from context F.first_home (map ty_of types) ≡ some (map (home_of m) it.0, it.1)
+        }
+        ensures same { Unchanged self.old self.new }
+    {
         let mut homes = Vec::new();
         let mut depth = FIRST_HOME;
         for ty in types {
             let own = concrete(environment, ty)?;
             let size = self.size(own)?;
-            depth = depth.saturating_add(padded(size));
+            depth = depth.checked_add(padded_size(size)?)?;
             homes.push(Home { depth, size, ty: own });
         }
         Some((homes, depth))
     }
 
-    fn size_or_zero(&mut self, environment: &Environment, ty: Ty) -> u64 {
-        match concrete(environment, ty) {
-            Some(own) => self.size(own).unwrap_or(0),
-            None => 0,
+    // `needs` counts a type without a layout as 0. Such a function has no code, so these may give up.
+
+    fn size_of(&mut self, environment: &Environment, ty: Ty) -> Option<u64>
+        ensures value {
+            Estimates self.old self.new environment.now λ m context.
+              IfSome result λ own. C.size_for context (ty_of ty) ≡ some own
         }
+        ensures same { Unchanged self.old self.new }
+    {
+        self.size(concrete(environment, ty)?)
     }
 
-    fn alignment_or_zero(&mut self, environment: &Environment, ty: Ty) -> u64 {
-        match concrete(environment, ty) {
-            Some(own) => self.alignment(own).unwrap_or(0),
-            None => 0,
+    fn alignment_of(&mut self, environment: &Environment, ty: Ty) -> Option<u64>
+        ensures value {
+            Estimates self.old self.new environment.now λ m context.
+              IfSome result λ own.
+                bind (concrete context (ty_of ty)) (λ it. O.alignment context.declarations it) ≡ some own
+        }
+        ensures same { Unchanged self.old self.new }
+    {
+        self.alignment(concrete(environment, ty)?)
+    }
+
+    /// The depth that a call's constants reach, and the number of its arguments.
+    fn call_needs(&mut self, environment: &Environment, arguments: &List<'_, Operand>, top: u64) -> Option<Needs>
+        ensures value {
+            Estimates self.old self.new environment.now λ m context.
+              IfSome result λ own.
+                own ≡ (top + C.constants_size context (map operand_of arguments.now), length arguments.now)
+        }
+        ensures same { Unchanged self.old self.new }
+    {
+        let mut end = top;
+        let mut count = 0u64;
+        for it in arguments.clone() {
+            count = count.checked_add(1)?;
+            if let Operand::Constant(ty, _) | Operand::WideConstant(ty, _) = it {
+                end = end.checked_add(padded_size(self.size_of(environment, ty)?)?)?;
+            }
+        }
+        Some((end, count))
+    }
+
+    /// What a statement needs, without the bodies in it: they start at the depth that this gives.
+    fn statement_needs(&mut self, environment: &Environment, statement: &Statement<'_>, top: u64) -> Option<Needs>
+        ensures value {
+            Estimates self.old self.new environment.now λ m context.
+              IfSome result λ own. own ≡ own_needs context (statement_of statement.now) top
+        }
+        ensures same { Unchanged self.old self.new }
+    {
+        match statement {
+            Statement::Call(_, _, arguments) => self.call_needs(environment, arguments, top),
+            Statement::WithStorage(_, ty, _) => {
+                let align = self.alignment_of(environment, *ty)?;
+                let bytes = self.size_of(environment, *ty)?;
+                Some((storage_end(top, bytes, align)?, 0))
+            }
+            _ => Some((top, 0)),
         }
     }
 
     /// What a body needs from `top` on. Each body in it starts where the storage around it ends.
-    fn body_needs(&mut self, environment: &Environment, body: &Body<'_>, top: u64) -> Needs {
+    fn body_needs(&mut self, environment: &Environment, body: &Body<'_>, top: u64) -> Option<Needs>
+        ensures value {
+            Estimates self.old self.new environment.now λ m context.
+              IfSome result λ own. own ≡ C.body_needs context (body_of body.now) top
+        }
+        ensures same { Unchanged self.old self.new }
+    {
         let mut found = (top, 0);
         let mut walk = Preorder::new(body.clone(), top);
         while let Some((statement, top)) = walk.next() {
-            let mut end = top;
-            match &statement {
-                Statement::Call(_, _, arguments) => {
-                    let mut count = 0u64;
-                    for it in arguments.clone() {
-                        count = count.saturating_add(1);
-                        if let Operand::Constant(ty, _) | Operand::WideConstant(ty, _) = it {
-                            end = end.saturating_add(padded(self.size_or_zero(environment, ty)));
-                        }
-                    }
-                    found = most(found, (end, count));
-                }
-                Statement::WithStorage(_, ty, _) => {
-                    let align = self.alignment_or_zero(environment, *ty);
-                    let bytes = self.size_or_zero(environment, *ty);
-                    end = storage_at(top, bytes, align).0;
-                    found = most(found, (end, 0));
-                }
-                // The body of a table has no code.
-                Statement::WithWitness(..) => continue,
-                _ => {}
+            let own = self.statement_needs(environment, &statement, top)?;
+            found = most(found, own);
+            // The body of a table has no code.
+            if !matches!(statement, Statement::WithWitness(..)) {
+                walk.enter(&statement, own.0);
             }
-            walk.enter(&statement, end);
         }
-        found
+        Some(found)
     }
 
-    pub fn plan_for(&mut self, environment: &Environment, f: &Function<'_>) -> Option<Plan> {
-        let types = f.parameters.clone().chain(f.variables.clone()).collect();
-        let (homes, homes_end) = self.homes_from(environment, types)?;
-        let (limit, most_passed) = self.body_needs(environment, &f.body, homes_end);
-        let size = round_up(limit.saturating_add(most_passed.saturating_sub(6).saturating_mul(8)), 16);
+    /// `None` too if a type has no layout that is known here, or the frame is too large.
+    pub fn plan_for(&mut self, environment: &Environment, f: &Function<'_>) -> Option<Plan>
+        ensures value {
+            Estimates self.old self.new environment.now λ m context.
+              IfSome result λ own. C.plan_for context (written_function_of f.now) ≡ some (plan_of m own)
+        }
+        ensures bounds { IfSome result λ own. (own.homes_end ≤ own.limit) × (own.limit ≤ own.size) × (own.size < 2 ^ 30) }
+        ensures same { Unchanged self.old self.new }
+    {
+        let (homes, homes_end) = self.homes_from(environment, local_types(f))?;
+        let (limit, most_passed) = self.body_needs(environment, &f.body, homes_end)?;
+        let size = whole_size(limit, most_passed)?;
         if homes_end <= limit && limit <= size && size < 1 << 30 {
             Some(Plan { homes, homes_end, limit, size })
         } else {
@@ -171,4 +267,3 @@ impl<'a> Program<'a> {
         }
     }
 }
-

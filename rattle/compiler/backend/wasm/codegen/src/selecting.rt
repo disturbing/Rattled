@@ -8,7 +8,9 @@ ghost { use Rattle.wasm32.specs.Selecting as S };
 ghost { from native.Bool use leb };
 ghost { from std.List use [], map, ◌++◌ };
 ghost { from Rattle.wasm32.specs.Emitted use Names };
-ghost { from Rattle.wasm32.specs.Same use GivesCode, HasNoNull, IsCode, promoted_of };
+ghost { from Rattle.wasm32.specs.Same use GivesCode, IsCode, promoted_of };
+ghost { from Rattle.wasm32.specs.Pushed use Emits };
+ghost { from RattleLemmas.Options use IfSome };
 ghost { use Rattle.wasm_theory.specs.Backend.Selecting as B };
 ghost { from Wasm.Syntax use Code };
 ghost { from std.Option use map as option_map };
@@ -51,23 +53,23 @@ fn value_in(setting: &Setting, x: u64) -> Code
     vec![Instr::LocalGet(x)]
 }
 
-/// Code that pushes a number other than 0.
-fn is_divisor(code: &Code) -> bool
-    ensures { result ≡ S.is_divisor code.now }
+/// Code that pushes a number other than 0. Only `trusts` says so of an address, which nothing here shows.
+fn is_divisor(trusts: bool, code: &Code) -> bool
+    ensures { result ≡ S.is_divisor trusts code.now }
 {
     match code.as_slice() {
         [Instr::Const(Value::I64Of(n))] => *n != 0,
-        [Instr::Address(_)] => true,
+        [Instr::Address(_)] => trusts,
         _ => false,
     }
 }
 
 /// The operation never traps with what `b` pushes on the right.
-fn never_traps(op: BinaryOp, b: &Code) -> bool
-    ensures { result ≡ S.never_traps op b.now }
+fn never_traps(trusts: bool, op: BinaryOp, b: &Code) -> bool
+    ensures { result ≡ S.never_traps trusts op b.now }
 {
     match op {
-        BinaryOp::Div(Sign::Unsigned) | BinaryOp::Rem(Sign::Unsigned) => is_divisor(b),
+        BinaryOp::Div(Sign::Unsigned) | BinaryOp::Rem(Sign::Unsigned) => is_divisor(trusts, b),
         BinaryOp::Div(Sign::Signed) | BinaryOp::Rem(Sign::Signed) => false,
         _ => true,
     }
@@ -85,8 +87,8 @@ fn on_one(stack: &mut Vec<Pushed>, from: ValueTy, to: ValueTy, it: &Instr) -> Op
     Some(())
 }
 
-fn on_two(stack: &mut Vec<Pushed>, to: ValueTy, it: &Instr) -> Option<()>
-    ensures { S.on_two to it.now (reversed stack.old) ≡ option_map (λ _. reversed stack.new) result }
+fn on_two(trusts: bool, stack: &mut Vec<Pushed>, to: ValueTy, it: &Instr) -> Option<()>
+    ensures { S.on_two trusts to it.now (reversed stack.old) ≡ option_map (λ _. reversed stack.new) result }
 {
     let (right, mut b) = stack.pop()?;
     let (left, mut a) = stack.pop()?;
@@ -94,7 +96,7 @@ fn on_two(stack: &mut Vec<Pushed>, to: ValueTy, it: &Instr) -> Option<()>
         return None;
     }
     if let Instr::Binary(_, op) = it {
-        if !never_traps(*op, &b) {
+        if !never_traps(trusts, *op, &b) {
             return None;
         }
     }
@@ -115,9 +117,15 @@ fn type_of(value: Value) -> ValueTy
 }
 
 /// One instruction, on code in place of values; `None` if it does anything but compute, or could trap.
-fn effect(promoted: &[Promoted], it: &Instr, stack: &mut Vec<Pushed>, now: &mut Setting) -> Option<()>
+fn effect(
+    trusts: bool,
+    promoted: &[Promoted],
+    it: &Instr,
+    stack: &mut Vec<Pushed>,
+    now: &mut Setting,
+) -> Option<()>
     ensures {
-        S.effect (S.local_type promoted.now) it.now (reversed stack.old) now.old
+        S.effect trusts (S.local_type promoted.now) it.now (reversed stack.old) now.old
         ≡ option_map (λ _. (reversed stack.new, now.new)) result
     }
 {
@@ -133,8 +141,8 @@ fn effect(promoted: &[Promoted], it: &Instr, stack: &mut Vec<Pushed>, now: &mut 
             now.insert(0, (*x, a));
         }
         Instr::Unary(Ty::I64, _) => on_one(stack, WORD, WORD, it)?,
-        Instr::Binary(Ty::I64, _) => on_two(stack, WORD, it)?,
-        Instr::Compare(Ty::I64, _) => on_two(stack, I32, it)?,
+        Instr::Binary(Ty::I64, _) => on_two(trusts, stack, WORD, it)?,
+        Instr::Compare(Ty::I64, _) => on_two(trusts, stack, I32, it)?,
         Instr::Eqz(Ty::I64) => on_one(stack, WORD, I32, it)?,
         Instr::Change(Conversion::ExtendI32(_)) => on_one(stack, I32, WORD, it)?,
         Instr::Change(Conversion::ExtendLow(Ty::I64, _)) => on_one(stack, WORD, WORD, it)?,
@@ -146,12 +154,12 @@ fn effect(promoted: &[Promoted], it: &Instr, stack: &mut Vec<Pushed>, now: &mut 
 }
 
 /// What the code leaves in each local that it sets, if it leaves the stack empty.
-fn effects(promoted: &[Promoted], code: &[Instr]) -> Option<Setting>
-    ensures { result ≡ S.effects (S.local_type promoted.now) code.now [] [] }
+fn effects(trusts: bool, promoted: &[Promoted], code: &[Instr]) -> Option<Setting>
+    ensures { result ≡ S.effects trusts (S.local_type promoted.now) code.now [] [] }
 {
     let (mut stack, mut now) = (Vec::new(), Vec::new());
     for it in code {
-        effect(promoted, it, &mut stack, &mut now)?;
+        effect(trusts, promoted, it, &mut stack, &mut now)?;
     }
     if stack.is_empty() { Some(now) } else { None }
 }
@@ -189,21 +197,15 @@ fn is_worth_it(code: &[Instr]) -> bool
 /// An arm with more instructions than this is not tried.
 const LONGEST_ARM: usize = 24;
 
-pub fn select_code(
+/// The selects, if they are worth it, and if no arm divides by what could be 0. `trusts` is about an address.
+fn selects(
+    trusts: bool,
     promoted: &[Promoted],
     test: &[Instr],
     on_true: &[Instr],
     on_false: &[Instr],
 ) -> Option<Code>
-    ensures value { result ≡ S.select_code (S.local_type promoted.now) test.now on_true.now on_false.now }
-    ensures same {
-        (names : Names) (t a b : Code)
-        → HasNoNull names
-        → IsCode names test.now t
-        → IsCode names on_true.now a
-        → IsCode names on_false.now b
-        → GivesCode names result (B.select_code (B.local_type (map promoted_of promoted.now)) t a b)
-    }
+    ensures { result ≡ S.select_code trusts (S.local_type promoted.now) test.now on_true.now on_false.now }
 {
     let [Instr::LocalGet(_)] = test else {
         return None;
@@ -211,8 +213,8 @@ pub fn select_code(
     if on_true.len() > LONGEST_ARM || on_false.len() > LONGEST_ARM {
         return None;
     }
-    let a = effects(promoted, on_true)?;
-    let b = effects(promoted, on_false)?;
+    let a = effects(trusts, promoted, on_true)?;
+    let b = effects(trusts, promoted, on_false)?;
     let mut order = Vec::new();
     all_set(&b, &mut order);
     all_set(&a, &mut order);
@@ -235,30 +237,50 @@ pub fn select_code(
     }
 }
 
-/// With the test's code in `test`: a branch on it, if it is not 0 for `on_true`.
+/// `None` outside if that depends on whether some address is 0.
+pub fn select_code(
+    promoted: &[Promoted],
+    test: &[Instr],
+    on_true: &[Instr],
+    on_false: &[Instr],
+) -> Option<Option<Code>>
+    ensures {
+        (names : Names) (t a b : Code)
+        → IsCode names test.now t
+        → IsCode names on_true.now a
+        → IsCode names on_false.now b
+        → IfSome result λ found.
+            GivesCode names found (B.select_code (B.local_type (map promoted_of promoted.now)) t a b)
+    }
+{
+    if selects(true, promoted, test, on_true, on_false).is_none() {
+        return Some(None);
+    }
+    Some(Some(selects(false, promoted, test, on_true, on_false)?))
+}
+
+/// With the test's code in `test`: a branch on it, if it is not 0 for `on_true`. `None` where `select_code` has it.
 pub fn branch_code(
     out: &mut Code,
     promoted: &[Promoted],
     test: &mut Code,
     on_true: Code,
     on_false: Code,
-)
-    ensures value { out.new ≡ out.old ++ S.branch_code (S.local_type promoted.now) test.old on_true on_false }
-    ensures same {
+) -> Option<()>
+    ensures {
         (names : Names) (t a b : Code)
-        → HasNoNull names
         → IsCode names test.old t
         → IsCode names on_true a
         → IsCode names on_false b
-        → IsCode names (S.branch_code (S.local_type promoted.now) test.old on_true on_false)
-            (B.branch_code (map promoted_of promoted.now) t a b)
+        → IfSome result λ _. Emits names out.old out.new (B.branch_code (map promoted_of promoted.now) t a b)
     }
 {
-    if let Some(mut code) = select_code(promoted, test, &on_true, &on_false) {
+    if let Some(mut code) = select_code(promoted, test, &on_true, &on_false)? {
         out.append(&mut code);
-        return;
+        return Some(());
     }
     out.append(test);
     out.push(Instr::Eqz(Ty::I64));
     push_if(out, plain(), on_false, on_true);
+    Some(())
 }

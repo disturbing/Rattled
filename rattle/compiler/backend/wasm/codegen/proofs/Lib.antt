@@ -28,6 +28,15 @@ pub mod Shared
 pub mod Standing
 pub mod Checking
 pub mod Sinking
+pub mod Needs
+pub mod Ready
+pub mod CallsKept
+pub mod Rehomed
+pub mod Attempt
+pub mod Levels
+pub mod Running
+pub mod Enterings
+pub mod Specials
 pub mod Answers
 pub from Flat use nested
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

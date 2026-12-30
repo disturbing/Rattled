@@ -1,0 +1,225 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the levels around a body that is being compiled still give, once that body has its code. `bodies/running.rt` keeps
+-- them on a stack; the AnTT backend calls itself.
+
+from Prim.Native.Nat use suc, ℕ
+from Rattle.layout.specs.Handles use Meaning
+from Rattle.mir.specs.Bodies use Body, arms_with, body_of, statement_of
+from Rattle.mir.specs.Types.BodyStatement use Statement
+from Rattle.wasm32.specs.Emitted use
+    Names, Token, block_begins, if_begins, loop_begins, token_of, tokens
+from Rattle.wasm32.specs.Held use Word, binary_of, command_of, number_of, word_of
+from Rattle.wasm32.specs.Noted use CommandNoted
+from Rattle.wasm32.specs.Reversed use reversed
+from Rattle.wasm32.specs.Same use IsCode
+from Rattle.wasm32.specs.Walk use SpreadsFit
+from Rattle.wasm32.types use
+    bodies-running-Compared as Compared, bodies-running-Level as Level, bodies-running-Rest as Rest,
+    bodies-running-Switching as Switching, bodies-running-Test as Test, bodies-running-Ways as Ways,
+    mini-program-Places as Places, mini-words-Binary as Binary, mini-words-Command as Command, syntax-Instr as Instr
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+from Rattle.wasm_theory.specs.Backend.Selecting use branch_code, local_type, select_code
+use Rattle.wasm_theory.specs.Backend.Words as W
+use Rattle.wasm_theory.specs.Mini.Frames as F
+use Rattle.wasm_theory.specs.Mini.Item as I
+use Rattle.wasm_theory.specs.Mini.Simple as Simple
+use Rattle.wasm_theory.specs.Mini.Words as M
+from RattleDenotation.Context use Context
+from RattleLanguage.Options use bind, only_if
+from RattleLanguage.Types use Concrete
+use RattleLanguage.Syntax as Syntax
+from RattleOwnership.References use RefValue
+use Wasm.Syntax as S
+from Wasm.Syntax use Code, done, ◌then◌, ◌⨾◌
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- The command of a statement, if it has one.
+abbrev pub IsSimple : Meaning → Context → F.Plan → I.Places → Statement → Option (Command Word) → Type 0
+IsSimple m context plan places statement (some command) =
+    Simple.simple context plan places (statement_of statement) ≡ some (command_of m command)
+IsSimple _ context plan places statement none = Simple.simple context plan places (statement_of statement) ≡ none
+
+abbrev pub MayRun : Places → Option (Command Word) → Type 0
+MayRun own (some command) = CommandNoted own command × SpreadsFit command
+MayRun _ none = Unit {0}
+
+-- What the proof knows of a level: the code of the body around it so far, of an `if` what both arms give, and the first
+-- arm's code.
+pub record Past : Type 0 where
+  pub before : Code
+  pub joined : (on_true on_false : Code) → Option Code
+  pub first : Code
+
+-- The depths of MIR's exits, the innermost first. The levels come so too.
+abbrev pub exits_of : List (Level Word) → List ℕ
+exits_of [] = []
+exits_of (Level.Block rest ∷ levels) = rest.depth ∷ exits_of levels
+exits_of (Level.Loop rest ∷ levels) = rest.depth ∷ exits_of levels
+exits_of (_ ∷ levels) = exits_of levels
+
+-- What the current buffer has before the code of the body.
+abbrev pub opened : List Token → List (Level Word) → List Past → List Token
+opened start (Level.Same _ ∷ levels) (past ∷ others) = opened start levels others ++ tokens past.before
+opened start (Level.Block _ ∷ levels) (past ∷ others) =
+    opened start levels others ++ (tokens past.before ++ [ block_begins S.plain ])
+opened start (Level.Loop _ ∷ levels) (past ∷ others) =
+    opened start levels others ++ (tokens past.before ++ [ loop_begins S.plain ])
+opened start (Level.Else _ ∷ levels) (past ∷ others) =
+    opened start levels others ++ (tokens past.before ++ [ if_begins S.plain ])
+opened _ (_ ∷ _) _ = []
+opened start [] _ = start
+
+abbrev pub taken : (opposite : Bool) → (compare set_true set_false a b : Code) → Code
+taken opposite compare set_true set_false a b =
+    compare then S.if S.plain (cond opposite (set_false then b) (set_true then a))
+        (cond opposite (set_true then a) (set_false then b)) ⨾ done
+
+pub record WaysAre (names : Names) (it : Ways) (compare set_true set_false : Code) : Type 0 where
+  pub comparing : IsCode names it.compare compare
+  pub setting_true : IsCode names it.set_true set_true
+  pub setting_false : IsCode names it.set_false set_false
+
+mod _ (m : Meaning) (names : Names) (frame : W.Frame) (limit : ℕ) (context : Context) (plan : F.Plan) (t : ℕ)
+    (result : Concrete) where
+  abbrev pub run : Rest → List ℕ → Option Code
+  run it exits = B.run_body frame limit context plan t result (body_of it.body) it.top it.depth exits
+
+  abbrev pub run_left : Switching Word → List ℕ → Option Code
+  run_left it exits =
+      B.run_arms frame limit context plan t result (arms_with body_of it.arms it.otherwise) it.is_long
+        (number_of m it.bits) it.top it.depth exits
+
+  abbrev pub run_one : Statement → (top depth : ℕ) → List ℕ → Option Code
+  run_one statement top depth exits =
+      B.run_statement frame limit context plan t result (statement_of statement) top depth exits
+
+  -- What an `if` with this test gives of its arms' code.
+  abbrev pub Joins : Test Word → Rest → List ℕ → ((on_true on_false : Code) → Option Code) → Type 0
+  Joins test rest exits joined = (code : Code) × IsCode names test.code code × elim test.compared [
+    | none ↦ (a b : Code) → joined a b ≡ some (branch_code frame.promoted code a b)
+    | some it ↦
+        IsSimple m context plan frame.places it.first it.command
+        × ((compare : Code) × (set_true : Code) × (set_false : Code) × WaysAre names it.ways compare set_true set_false
+          × ((a b : Code) → joined a b ≡ elim (select_code (local_type frame.promoted) code a b) [
+              | some selects ↦ bind (run_one it.first rest.top rest.depth exits) λ c. some (c then selects)
+              | none ↦ some (taken it.ways.opposite compare set_true set_false a b)
+            ]))
+  ]
+
+  -- The saved buffers have the code that the levels say.
+  abbrev pub Fits : List Token → List (Level Word) → List Past → Type 0
+  Fits _ [] [] = Unit {0}
+  Fits start (level ∷ levels) (past ∷ others) = Fits start levels others × elim level [
+    | Level.Same _ ↦ Unit {0}
+    | Level.Block _ ↦ Unit {0}
+    | Level.Loop _ ↦ Unit {0}
+    | Level.First before test _ rest ↦
+        (map (token_of names) before ≡ opened start levels others ++ tokens past.before)
+        × Joins test rest (exits_of levels) past.joined
+    | Level.Second before test on_true rest ↦
+        (map (token_of names) before ≡ opened start levels others ++ tokens past.before)
+        × (Joins test rest (exits_of levels) past.joined × IsCode names on_true past.first)
+    | Level.Arm before _ ↦ map (token_of names) before ≡ opened start levels others ++ tokens past.before
+    | Level.Else arm ↦ IsCode names arm past.first
+  ]
+  Fits _ _ _ = ⊥
+
+  -- The code of the whole, if the body inside has this.
+  abbrev pub finish : List (Level Word) → List Past → (inside : Option Code) → Option Code
+  finish [] _ inside = inside
+  finish (Level.Same rest ∷ levels) (past ∷ others) inside =
+      finish levels others (bind inside λ i. bind (run rest (exits_of levels)) λ later.
+        some (past.before then (i then later)))
+  finish (Level.Block rest ∷ levels) (past ∷ others) inside =
+      finish levels others (bind inside λ i. bind (run rest (exits_of levels)) λ later.
+        some (past.before then (S.block S.plain i ⨾ later)))
+  finish (Level.Loop rest ∷ levels) (past ∷ others) inside =
+      finish levels others (bind inside λ i. bind (run rest (exits_of levels)) λ later.
+        some (past.before then (S.loop S.plain (i then W.one (S.br 0)) ⨾ later)))
+  finish (Level.First _ _ on_false rest ∷ levels) (past ∷ others) inside =
+      finish levels others (bind inside λ a.
+        bind (B.run_body frame limit context plan t result (body_of on_false) rest.top (suc rest.depth)
+            (exits_of levels)) λ b.
+          bind (past.joined a b) λ joined. bind (run rest (exits_of levels)) λ later.
+            some (past.before then (joined then later)))
+  finish (Level.Second _ _ _ rest ∷ levels) (past ∷ others) inside =
+      finish levels others (bind inside λ b. bind (past.joined past.first b) λ joined.
+        bind (run rest (exits_of levels)) λ later. some (past.before then (joined then later)))
+  finish (Level.Arm _ left ∷ levels) (past ∷ others) inside =
+      finish levels others (bind inside λ a. bind (run_left left (exits_of levels)) λ b.
+        some (past.before then (S.eqz S.i64 ⨾ S.if S.plain b a ⨾ done)))
+  finish (Level.Else _ ∷ levels) (past ∷ others) inside =
+      finish levels others (bind inside λ b. some (past.before then (S.if S.plain b past.first ⨾ done)))
+  finish (_ ∷ _) [] _ = none
+
+  -- `out` has `code` of the current body, and `total` is the whole if the rest of that is `left`.
+  pub record Stage (total : Option Code) (start : List Token) (levels : List (Level Word)) (exits : List ℕ)
+      (out : List Instr) (left : List ℕ → Option Code) : Type 0 where
+    pub pasts : List Past
+    pub code : Code
+    pub fits : Fits start (reversed levels) pasts
+    pub exiting : reversed exits ≡ exits_of (reversed levels)
+    pub written : map (token_of names) out ≡ opened start (reversed levels) pasts ++ tokens code
+    pub whole : total ≡ finish (reversed levels) pasts
+        (bind (left (exits_of (reversed levels))) λ later. some (code then later))
+
+  abbrev pub nothing_left : List ℕ → Option Code
+  nothing_left _ = some done
+
+  -- Where a body's code goes on, or that all is done.
+  abbrev pub Goes : Option Code → List Token → List (Level Word) → List ℕ → List Instr → Option Rest → Type 0
+  Goes total start levels exits out (some rest) = Stage total start levels exits out (run rest)
+  Goes total start _ _ out none =
+      (code : Code) × (total ≡ some code) × (map (token_of names) out ≡ start ++ tokens code)
+
+  -- The same, but at the end of a body the levels around it are left.
+  abbrev pub Stops : Option Code → List Token → List (Level Word) → List ℕ → List Instr → Option Rest → Type 0
+  Stops total start levels exits out (some rest) = Stage total start levels exits out (run rest)
+  Stops total start levels exits out none = Stage total start levels exits out nothing_left
+
+  abbrev pub and_then : Option Code → Rest → List ℕ → Option Code
+  and_then first rest exits = bind first λ code. bind (run rest exits) λ later. some (code then later)
+
+  -- Of an `if` whose arms join so.
+  abbrev pub both_arms : (on_true on_false : Body) → ((a b : Code) → Option Code) → Rest → List ℕ → Option Code
+  both_arms on_true on_false joined rest exits =
+      bind (B.run_body frame limit context plan t result (body_of on_true) rest.top (suc rest.depth) exits) λ a.
+      bind (B.run_body frame limit context plan t result (body_of on_false) rest.top (suc rest.depth) exits) λ b.
+      bind (joined a b) λ joined. bind (run rest exits) λ later. some (joined then later)
+
+-- The statements whose code has that of others inside, or goes on with it.
+abbrev pub has_bodies : Syntax.Statement → Bool
+has_bodies (Syntax.with_storage _ _ _) = true
+has_bodies (Syntax.cond _ _ _) = true
+has_bodies (Syntax.switch _ _) = true
+has_bodies (Syntax.block _) = true
+has_bodies (Syntax.loop _) = true
+has_bodies _ = false
+
+-- What an `if` on this word needs to take the comparison of the command before it: the comparison's code, that of the two
+-- ways to set its result, and whether the test is of the opposite.
+abbrev pub ways_of : W.Frame → (t : ℕ) → M.Command → (test : M.Word) → Option ((Code × Code) × (Code × Bool))
+ways_of frame t command test =
+    bind (B.compared_in command) λ it. bind (only_if (B.reads_home it.depth test) tt) λ _.
+      bind (B.comparison it.op) λ compare.
+      bind (W.word_code frame it.left) λ left. bind (W.word_code frame it.right) λ right.
+      bind (W.command_code frame t (B.store_flag it.depth 1)) λ set_true.
+      bind (W.command_code frame t (B.store_flag it.depth 0)) λ set_false.
+        some ((left then right then W.one (S.compare S.i64 compare), set_true), (set_false, it.opposite))
+
+abbrev pub HasWays : Names → W.Frame → (t : ℕ) → M.Command → (test : M.Word) → Option Ways → Type 0
+HasWays _ frame t command test none = ways_of frame t command test ≡ none
+HasWays names frame t command test (some it) =
+    (compare : Code) × (set_true : Code) × (set_false : Code)
+    × (ways_of frame t command test ≡ some ((compare, set_true), (set_false, it.opposite)))
+    × (IsCode names it.compare compare × (IsCode names it.set_true set_true × IsCode names it.set_false set_false))
+
+abbrev pub compared_of : Meaning → ℕ × Bool × Binary × RefValue Word × RefValue Word → B.Compared
+compared_of m (depth, opposite, op, left, right) = record {
+  depth = depth; op = binary_of op; left = word_of m left.now; right = word_of m right.now; opposite = opposite;
+}
