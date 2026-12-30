@@ -9,4 +9,3 @@
 
 pub const PRIORITY: u32 = 0;
 
-pub mod in_ci;

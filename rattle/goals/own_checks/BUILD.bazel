@@ -6,7 +6,7 @@ load("//tests:defs.bzl", "theorem_test")
 
 rattle_library(
     name = "own_checks_goal",
-    unproved = ["in_ci"],
+    unproved = [],
     deps = ["//library/std"],
 )
 
