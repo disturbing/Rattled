@@ -67,6 +67,8 @@ interner-impl-Interner-listed = record {
   loop-left = λ now. record {
     left : Each (Knows now.args.self.now) now.left;
     known : Each (Knows now.args.self.now) now.found;
+    values : (m : Meaning) → Explains m now.args.self.now
+        → m.lists now.args.arguments ≡ map (value_of m) (now.found ++ now.left);
   };
 }
 

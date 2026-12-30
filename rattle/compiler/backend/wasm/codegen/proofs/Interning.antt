@@ -1,0 +1,405 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleLanguage.Proofs.Usable.Lists use each_cons
+from RattleFunction.Proofs.Blocks use by_test
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌+◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_end, at_front
+from Rattle.std.specs.Collections.Hashed use AreDistinct, Assigns, Map, lookup
+from Rattle.wasm32.specs.Interning use Corresponds, Refers, Reindexed, moved_shape, moved_thing, item, RebasedShapes, RebasedThings, IsNumber
+from Rattle.wasm32.types use table-Thing as Thing
+use Rattle.wasm_theory.specs.Mini.Item as I
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take
+from Rattle.wasm32.specs.Interning use PointsTo, Prefix, Rebased, full, Extends, renumbered
+from RattleLemmas.Proofs.Quantifiers use All-cons, All-head, All-nil, All-tail
+from native.List use get_elem?, length, length-append, take, take-append_of_le, take-length
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌++◌, ◌∷◌, append_assoc, append-nil
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.wasm32.types use table-Table as Table, table-Shape as Shape, table-Numbered as Numbered
+from Rattle.wasm32.specs.Interning use known_number, KnownAll, KnownNumbers, Numbering
+from Rattle.layout.types use concrete-Concrete as Handle
+from Rattle.layout.specs.Handles use Meaning, value_of
+from Rattle.layout.specs.Interpreting use Known, IsMeaningOf
+from RattleLemmas.Quantifiers use AllZip
+from RattleUsable.Conditions use Each
+from std.Option use none
+from std.List use map-append
+from Prim.Native.Nat use ◌-◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some, drop_next
+from native.Bool use eqb
+from native.Nat use zero-add, add-zero
+from Rattle.wasm32.specs.Interning use
+    value_at, meaning_of, shape_values, values, Represents, RepresentsAll, earlier, OrderedShapes
+from RattleLanguage.Types use Concrete
+from RattleLemmas.Proofs.Lists.Elements use get_or-get_elem?
+from RattleLemmas.Quantifiers use All
+from native.List use get_or, get_elem?-eq-get_or, get_or-append, length-take_of_le, take_of_length-le
+from std.List use map
+from std.Logic use inl, inr, ◌⊎◌
+
+from Rattle.wasm32.specs.Interning use KnownHandles, HasHandles, related, Reads, read_term
+from Rattle.wasm32.types use table-Handles as Handles
+from Rattle.layout.specs.Interpreting use Learns, Owns
+from RattleLemmas.Proofs.Lists.Maps use get_elem?-map
+from RattleLanguage.Types use lookup as argument, Environment
+from RattleLanguage.Options use traverse
+from native.List use length-map, drop, drop-length
+from Rattle.mir.specs.Types.TyTerm use Term
+from Rattle.mir.specs.Meaning use term_of
+from Rattle.mir.specs.Items use generics_of
+from RattleLanguage.Types use instantiate
+from Rattle.layout.specs.Handles use Agrees
+from Rattle.layout.specs.Errors use Relates, Gives
+from RattleGenerated.Prelude use Result, Ok
+from Rattle.layout.types use error-Error as Error
+from Rattle.mir.specs.Types.Items.ItemGenerics use Generics
+from std.Option use Option
+
+mod _ {A : Type 0} where
+  pub keeps : (xs ys : List A) → Prefix xs ys → (n : ℕ) (x : A)
+      → get_elem? xs n ≡ some x → get_elem? ys n ≡ some x
+  keeps xs ys (tail, eq) n x found =
+      rw eq (at_front xs tail n (at_bound xs n found) ∙ found)
+
+  pub pointed : (eq : A → A → Bool) → ((a b : A) → eq a b ≡ true → a ≡ b)
+      → (xs : List A) (numbers : Map A ℕ) → PointsTo xs numbers
+      → (key : A) (n : ℕ) → lookup numbers (eq key) ≡ some n → get_elem? xs n ≡ some key
+  pointed _ _ _ [] _ _ _ never = absurd cc
+  pointed eq same xs (first ∷ rest) valid key n found =
+      let point = λ (entry : A × ℕ). get_elem? xs entry.1 ≡ some entry.0 in
+      by_test (eq key first.0)
+        (λ yes. grind_qf only (same key first.0 yes, All-head point first rest valid, found, yes))
+        λ no. pointed eq same xs rest (All-tail point first rest valid) key n (rw no at found)
+
+  pub all_point : (eq : A → A → Bool) → ((a : A) → eq a a ≡ true) → ((a b : A) → eq a b ≡ true → a ≡ b)
+      → (xs : List A) (numbers : Map A ℕ) → AreDistinct eq numbers
+      → ((key : A) (n : ℕ) → lookup numbers (eq key) ≡ some n → get_elem? xs n ≡ some key)
+      → PointsTo xs numbers
+  all_point _ _ _ xs [] _ _ = All-nil _
+  all_point eq own same_key xs (first ∷ rest) distinct each =
+      All-cons (λ entry. get_elem? xs entry.1 ≡ some entry.0) first rest
+        (each first.0 first.1 (rw (own first.0) refl))
+        (all_point eq own same_key xs rest distinct.1 λ key n found.
+          by_test (eq key first.0)
+            (λ yes. absurd (cc only (distinct.0, found, same_key key first.0 yes)))
+            λ no. each key n (rw no found))
+
+  pub inserted : (eq : A → A → Bool) → ((a : A) → eq a a ≡ true)
+      → ((a b : A) → eq a b ≡ true → a ≡ b)
+      → (xs : List A) (numbers more : Map A ℕ) (key : A)
+      → PointsTo xs numbers → {hash : A → ℕ → Type 0}
+      → Assigns eq hash (eq key) (some (length xs)) numbers more
+      → PointsTo (xs ++ [ key ]) more
+  inserted eq own same xs numbers more key valid assignment =
+      all_point eq own same (xs ++ [ key ]) more assignment.is_map.distinct λ other n found.
+        let value = assignment.lookups other in
+        by_test (eq key other)
+          (λ yes. grind_qf only (same key other yes, value, yes, found, at_end xs key))
+          λ no. keeps xs (xs ++ [ key ]) ([ key ], refl) n other
+            (pointed eq same xs numbers valid other n (rw (value, no) at found))
+
+  pub longer : (xs ys : List A) → Prefix xs ys → length xs ≤ length ys
+  longer xs ys (tail, eq) = omega (ap length eq, length-append xs tail)
+
+  pub extend : {xs ys zs : List A} → Prefix xs ys → Prefix ys zs → Prefix xs zs
+  extend {xs} (a, left) (b, right) =
+      (a ++ b, right ∙ rw left (append_assoc xs a b))
+
+  pub next : (old before after : List A) (ns : List ℕ) (n : ℕ) (x : A)
+      (move : List ℕ → A → A)
+      → Prefix before after
+      → Rebased (λ i. move (take i ns)) old before ns
+      → get_elem? old (length ns) ≡ some x → get_elem? after n ≡ some (move ns x)
+      → Rebased (λ i. move (take i (ns ++ [ n ]))) old after (ns ++ [ n ])
+  next old before after ns n x move grows earlier at here i it inside found =
+      let split : (i < length ns) ⊎ (i ≡ length ns) = omega (length-append ns [ n ]) in
+      elim split [
+        | inl prev ↦ rw (at_front ns [ n ] i prev, take-append_of_le i ns [ n ] (omega only prev))
+            (keeps before after grows _ _ (earlier i it prev found))
+        | inr last ↦ rw (last, at_end ns n, take-append_of_le (length ns) ns [ n ] (omega only),
+            take-length ns) (grind_qf only (at, found, last, here))
+      ]
+
+pub extends : {a b c : Table} → Extends a b → Extends b c → Extends a c
+extends left right = (extend left.0 right.0, extend left.1 right.1)
+
+pub small : (a b : Table) → Extends a b → full b ≡ false → full a ≡ false
+small a b grows ok = grind_qf only (longer a.shapes b.shapes grows.0, longer a.things b.things grows.1, ok)
+
+pub shape_length : (xs : List Concrete) (shapes : List Shape)
+    → length (shape_values xs shapes) ≡ length xs + length shapes
+shape_length xs [] = omega
+shape_length xs (first ∷ rest) =
+    let more = [ meaning_of xs first ] in
+    omega (length-append xs more, shape_length (xs ++ more) rest)
+
+pub shape_prefix : (xs : List Concrete) (shapes more : List Shape)
+    → Prefix (shape_values xs shapes) (shape_values xs (shapes ++ more))
+shape_prefix xs [] more = grows xs more
+  where
+    grows : (xs : List Concrete) (more : List Shape) → Prefix xs (shape_values xs more)
+    grows xs [] = ([], sym (append-nil xs))
+    grows xs (first ∷ rest) =
+      let last = [ meaning_of xs first ] in
+      extend {xs = xs} {ys = xs ++ last} (last, refl) (grows (xs ++ last) rest)
+shape_prefix xs (first ∷ rest) more = shape_prefix (xs ++ [ meaning_of xs first ]) rest more
+
+pub same_value : (xs ys : List Concrete) → Prefix xs ys → (i : ℕ) → i < length xs
+    → value_at ys i ≡ value_at xs i
+same_value xs ys (more, eq) i inside = rw eq (get_or-append xs more _ i inside)
+
+pub same_values : (xs ys : List Concrete) → Prefix xs ys → (ns : List ℕ) → All (λ n. n < length xs) ns
+    → map (value_at ys) ns ≡ map (value_at xs) ns
+same_values _ _ _ [] _ = refl
+same_values xs ys grows (n ∷ rest) all =
+    let bound = λ (n : ℕ). n < length xs in
+    rw (same_value xs ys grows n (All-head bound n rest all),
+      same_values xs ys grows rest (All-tail bound n rest all)) refl
+
+pub meaning_stays : (xs ys : List Concrete) → Prefix xs ys → (shape : Shape)
+    → earlier (length xs) shape → meaning_of ys shape ≡ meaning_of xs shape
+meaning_stays xs ys grows (Shape.Array n _) inside = rw (same_value xs ys grows n inside) refl
+meaning_stays xs ys grows (Shape.Simd n _) inside = rw (same_value xs ys grows n inside) refl
+meaning_stays xs ys grows (Shape.MaybeUninit n) inside = rw (same_value xs ys grows n inside) refl
+meaning_stays xs ys grows (Shape.Instance _ ns) inside = rw (same_values xs ys grows ns inside) refl
+meaning_stays xs ys grows (Shape.Witness _ ns) inside = rw (same_values xs ys grows ns inside) refl
+meaning_stays _ _ _ (Shape.Scalar _) _ = refl
+meaning_stays _ _ _ (Shape.Const _) _ = refl
+
+pub shape_at : (xs : List Concrete) (shapes : List Shape) (i : ℕ) (it : Shape)
+    → get_elem? shapes i ≡ some it
+    → earlier (length xs + i) it
+    → value_at (shape_values xs shapes) (length xs + i) ≡ meaning_of (shape_values xs shapes) it
+shape_at _ [] _ _ never _ = absurd cc
+shape_at xs (first ∷ rest) zero it found good =
+    let x = meaning_of xs first in
+    let later = shape_values (xs ++ [ x ]) rest in
+    let prefix = shape_prefix xs [] (first ∷ rest) in
+    let same : first ≡ it = cc in
+    let same_index : length xs ≡ length xs + zero = omega in
+    let old : earlier (length xs) it = rw same_index good in
+    let at : get_elem? later (length xs) ≡ some x =
+        keeps _ _ (shape_prefix (xs ++ [ x ]) [] rest) _ _ (at_end xs x) in
+    let value : value_at later (length xs) ≡ x =
+      let inside = at_bound later (length xs) at in
+      grind_qf only (at, get_elem?-eq-get_or later (value_at [] 0) {n = length xs} inside) in
+    let value_is : x ≡ meaning_of later it = (ap (meaning_of xs) same) ∙ sym (meaning_stays xs later prefix it old) in
+    rw (← same_index) (value ∙ value_is)
+shape_at xs (first ∷ rest) (suc i) it found good =
+    let more = xs ++ [ meaning_of xs first ] in
+    let at : length more + i ≡ length xs + suc i = omega (length-append xs [ meaning_of xs first ]) in
+    rw (← at) (shape_at more rest i it found (rw at good))
+
+pub ordered_push : (t u : Table) (shape : Shape)
+    → OrderedShapes t → earlier (length t.shapes) shape → u.shapes ≡ t.shapes ++ [ shape ]
+    → OrderedShapes u
+ordered_push t u shape ok early eq i it found =
+    let here = rw eq at found in
+    let split : (i < length t.shapes) ⊎ (i ≡ length t.shapes) =
+      omega (at_bound (t.shapes ++ [ shape ]) i here, length-append t.shapes [ shape ]) in
+    elim split [
+      | inl prev ↦ ok i it (rw (at_front t.shapes [ shape ] i prev) at here)
+      | inr last ↦
+          let same : it ≡ shape = grind_qf only (last, here, at_end t.shapes shape) in
+          rw (last, same) early
+    ]
+
+pub values_prefix : (t u : Table) → Extends t u → Prefix (values t) (values u)
+values_prefix t u ((tail, eq), _) = rw eq (shape_prefix [] t.shapes tail)
+
+pub kept_number : (t u : Table) → Extends t u → (n : ℕ) (ty : Concrete)
+    → Represents t n ty → Represents u n ty
+kept_number t u grows n ty (inside, meaning) =
+    let bound = longer t.shapes u.shapes grows.0 in
+    let count = shape_length [] t.shapes in
+    (omega only (bound, inside), same_value (values t) (values u) (values_prefix t u grows) n
+        (omega only (inside, count)) ∙ meaning)
+
+pub unchanged : (t : Table) → Extends t t
+unchanged t = (([], sym (append-nil _)), ([], sym (append-nil _)))
+
+pub same_table : (a b : Table) → Extends a b → a.shapes ≡ b.shapes → OrderedShapes a → OrderedShapes b
+same_table a b _ eq ordered = λ i it found. ordered i it (rw (← eq) at found)
+
+pub known_push : (own : Numbered) (xs : List Handle) (numbers : List ℕ)
+    → KnownAll own xs numbers → (key : Handle) (n : ℕ) → known_number own key ≡ some n
+    → KnownAll own (xs ++ [ key ]) (numbers ++ [ n ])
+known_push _ [] [] _ _ _ found = (found, tt)
+known_push _ [] (_ ∷ _) never _ _ _ = absurd never
+known_push _ (_ ∷ _) [] never _ _ _ = absurd never
+known_push own (_ ∷ xs) (_ ∷ ns) (first, rest) key n found =
+    (first, known_push own xs ns rest key n found)
+
+pub known_values : (m : Meaning) (own : Numbered) (xs : List Handle) (ns : List ℕ)
+    → KnownNumbers m own → KnownAll own xs ns → RepresentsAll own.table ns (map (value_of m) xs)
+known_values m own [] [] _ _ = (All-nil _, refl)
+known_values _ _ [] (_ ∷ _) _ never = absurd never
+known_values _ _ (_ ∷ _) [] _ never = absurd never
+known_values m own (x ∷ xs) (n ∷ ns) lookup (first, rest) =
+    let (below, value) = lookup x n first in
+    let (inside, values) = known_values m own xs ns lookup rest in
+    (All-cons (λ n. n < length own.table.shapes) n ns below inside, rw (value, values) refl)
+
+pub kept_values : (a b : Table) → Extends a b → (ns : List ℕ) (tys : List Concrete)
+    → RepresentsAll a ns tys → RepresentsAll b ns tys
+kept_values a b grows ns tys (inside, same) =
+    let bound = longer a.shapes b.shapes grows.0 in
+    let count = shape_length [] a.shapes in
+    let within : All (λ n. n < length (values a)) ns =
+      λ i d h. omega only (inside i d h, count) in
+    (λ i d h. omega only (inside i d h, bound), same_values _ _ (values_prefix a b grows) ns within ∙ same)
+
+pub more_values : (a b : Table) → Extends a b → (ns : List ℕ) (tys : List Concrete)
+    → RepresentsAll a ns tys → (n : ℕ) (ty : Concrete) → Represents b n ty
+    → RepresentsAll b (ns ++ [ n ]) (tys ++ [ ty ])
+more_values a b grows ns tys old n ty (inside, value) =
+    let (within, same) = kept_values a b grows ns tys old in
+    (all_push (length b.shapes) ns n within inside,
+      map-append (value_at (values b)) ns [ n ] ∙ rw (same, value) refl)
+  where
+    all_push : (k : ℕ) (ns : List ℕ) (n : ℕ) → All (λ i. i < k) ns → n < k → All (λ i. i < k) (ns ++ [ n ])
+    all_push k [] n _ inside = All-cons (λ i. i < k) n [] inside (All-nil _)
+    all_push k (x ∷ xs) n all inside =
+      let P = λ (i : ℕ). i < k in
+      All-cons P x (xs ++ [ n ]) (All-head P x xs all) (all_push k xs n (All-tail P x xs all) inside)
+
+pub takes_number : (t : Table) (n : ℕ) (shape : Shape)
+    → OrderedShapes t → get_elem? t.shapes n ≡ some shape
+    → Represents t n (meaning_of (values t) shape)
+takes_number t n shape ordered found =
+    (at_bound t.shapes n found, rw (← zero-add n) (shape_at [] t.shapes n shape found (rw (zero-add n) (ordered n shape found))))
+
+
+pub recorded : (own : Handles) (ns : List ℕ) (hs : List Handle)
+    → related own ns hs → (n : ℕ) (h : Handle) → lookup own.known (eqb n) ≡ some h
+    → related own (ns ++ [ n ]) (hs ++ [ h ])
+recorded _ [] [] _ _ _ found = (found, tt)
+recorded _ [] (_ ∷ _) never _ _ _ = absurd never
+recorded _ (_ ∷ _) [] never _ _ _ = absurd never
+recorded own (_ ∷ ns) (_ ∷ hs) (head, tail) n h found =
+    (head, recorded own ns hs tail n h found)
+
+pub read_all : (own : Handles) (table : Table) (types : Known) (ns : List ℕ) (hs : List Handle)
+    → HasHandles own table types → related own ns hs
+    → Each (Owns types) hs × ((m : Meaning) → IsMeaningOf m types → OrderedShapes table → Reads m table ns hs)
+read_all _ _ _ [] [] _ _ = (λ _ (_, never). absurd cc, λ _ _ _. refl)
+read_all _ _ _ [] (_ ∷ _) _ never = absurd never
+read_all _ _ _ (_ ∷ _) [] _ never = absurd never
+read_all own table types (n ∷ ns) (h ∷ hs) known (at, rest) =
+    let (owned, values) = read_all own table types ns hs known rest in
+    (each_cons _ h hs (known.0 n h at) owned, λ m is ordered. rw (known.1 m is ordered n h at, values m is ordered) refl)
+
+pub still_known : (own : Handles) (table : Table) {old new : Known} {P : Meaning → Type 0}
+    → Learns old new P → HasHandles own table old → HasHandles own table new
+still_known own table learned known =
+    (λ n h at. learned.owns h (known.0 n h at), λ m is. known.1 m (learned.at m is).0)
+
+pub argument_at : (xs : List Concrete) (i : ℕ) (x : Concrete) → get_elem? xs i ≡ some x
+    → argument (map some xs) i ≡ some x
+argument_at xs i x at = rw (get_elem?-map some xs i, at) refl
+
+pub arguments_at : (xs : List Concrete) (ns : List ℕ) (start : ℕ)
+    → start + length ns ≡ length xs → ((i : ℕ) → i < length ns → get_elem? ns i ≡ some (start + i))
+    → traverse (argument (map some xs)) ns ≡ some (drop start xs)
+arguments_at xs [] start count _ =
+    let end : start ≡ length xs = omega only count in rw (end, drop-length xs) refl
+arguments_at xs (n ∷ ns) start count at =
+    let head : n ≡ start = grind_qf only (at 0 (omega only), add-zero start) in
+    let below : start < length xs = omega only count in
+    let (x, found) = has_some xs start below in
+    let tail = arguments_at xs ns (suc start) (omega only count) λ i inside.
+        let plus : suc start + i ≡ start + suc i = omega only in rw plus (at (suc i) (omega only inside)) in
+    let next : start + 1 ≡ suc start = omega only in
+    rw (head, argument_at xs start x found, tail, drop_next xs start found, next) refl
+
+pub read_one : (m : Meaning) (args : List Handle) (term : Term) (g : Generics)
+    (environment : List (Result Handle Error)) (h : Handle)
+    → g.parameter_count ≡ length args → g.terms ≡ [ term ]
+    → Relates (Ok environment) (Agrees m) (instantiate m.program (generics_of g) (map (value_of m) args))
+    → ((values : Environment) → Agrees m environment values → Gives (Ok h) (value_of m) (argument values g.parameter_count))
+    → read_term m args term ≡ some (value_of m h)
+read_one m args term g environment h count terms (values, instantiated, agrees) found =
+    let xs = map (value_of m) args in
+    let earlier = map some xs in
+    let size : length xs ≡ length args = length-map args (value_of m) in
+    let total : length earlier ≡ g.parameter_count = length-map xs some ∙ size ∙ sym count in
+    let expected : values ≡ earlier ++ [ read_term m args term ] =
+      let same : some values ≡ some (earlier ++ [ read_term m args term ]) =
+        let passed : eqb (length args) (length args) ≡ true = grind_qf in
+        sym instantiated ∙ rw (size, count, terms, passed) refl in
+      cc only same in
+    let out = found values agrees in
+    rw (expected, ← total, at_end earlier (read_term m args term)) at out
+
+-- The numbers are local to a batch. The types denoted by the rebased
+-- numbers must be unchanged, even if an earlier batch had the same shape.
+pub mapped_values : (old new : Table) (ns : List ℕ) → Corresponds old new ns
+    → (xs : List ℕ) → All (λ i. i < length ns) xs
+    → RepresentsAll new (map (renumbered ns) xs) (map (value_at (values old)) xs)
+mapped_values old new ns valid [] _ = (All-nil _, refl)
+mapped_values old new ns valid (i ∷ rest) all =
+    let inside = λ (n : ℕ). n < length ns in
+    let (below, value) = valid i (All-head inside i rest all) in
+    let (many, others) = mapped_values old new ns valid rest (All-tail inside i rest all) in
+    (All-cons (λ n. n < length new.shapes) (renumbered ns i) _ below many, rw (value, others) refl)
+
+pub same_shape : (old new : Table) (ns : List ℕ) → Corresponds old new ns
+    → (shape : Shape) → earlier (length ns) shape
+    → earlier (length new.shapes) (moved_shape ns shape)
+      × (meaning_of (values new) (moved_shape ns shape) ≡ meaning_of (values old) shape)
+same_shape old new ns valid (Shape.Array i count) early =
+    let (inside, value) = valid i early in (inside, rw value refl)
+same_shape old new ns valid (Shape.Simd i count) early =
+    let (inside, value) = valid i early in (inside, rw value refl)
+same_shape old new ns valid (Shape.MaybeUninit i) early =
+    let (inside, value) = valid i early in (inside, rw value refl)
+same_shape old new ns valid (Shape.Instance id args) early =
+    let (inside, value) = mapped_values old new ns valid args early in (inside, rw value refl)
+same_shape old new ns valid (Shape.Witness id args) early =
+    let (inside, value) = mapped_values old new ns valid args early in (inside, rw value refl)
+same_shape _ _ _ _ (Shape.Scalar _) early = (early, refl)
+same_shape _ _ _ _ (Shape.Const _) early = (early, refl)
+
+pub correspondence : (old new : Table) (ns : List ℕ)
+    → (shape : Shape) (n : ℕ) → OrderedShapes old → OrderedShapes new
+    → get_elem? old.shapes (length ns) ≡ some shape
+    → get_elem? new.shapes n ≡ some (moved_shape ns shape)
+    → (before : Table) → Extends before new → Corresponds old before ns
+    → Corresponds old new (ns ++ [ n ])
+correspondence old new ns shape n earlier later found added before grows previous i inside =
+    let split : (i < length ns) ⊎ (i ≡ length ns) = omega only (inside, length-append ns [ n ]) in
+    elim split [
+      | inl prior ↦ rw (at_front ns [ n ] i prior)
+          (kept_number before new grows _ _ (previous i prior))
+      | inr last ↦
+          let valid : Corresponds old new ns =
+            λ i inside. kept_number before new grows _ _ (previous i inside) in
+          let moved = same_shape old new ns valid shape (earlier (length ns) shape found) in
+          let now = takes_number new n (moved_shape ns shape) later added in
+          let was = takes_number old (length ns) shape earlier found in
+          rw (last, at_end ns n) (now.0, now.1 ∙ moved.1 ∙ sym was.1)
+    ]
+
+pub same_item : (old new : Table) (ns : List ℕ) → length ns ≡ length old.shapes → Corresponds old new ns
+    → (it : Thing) → Refers old it → Refers new (moved_thing ns it)
+      × (item new (moved_thing ns it) ≡ item old it)
+same_item old new ns size good (Thing.Function id args) refers =
+    let (inside, same) = mapped_values old new ns good args (rw size refers) in
+    (inside, rw same refl)
+same_item old new ns size good (Thing.Descriptor id args) refers =
+    let (inside, same) = mapped_values old new ns good args (rw size refers) in
+    (inside, rw same refl)
+same_item old new ns size good (Thing.Table n) refers =
+    let (inside, same) = good n (rw size refers) in (inside, rw same refl)
+same_item _ _ _ _ _ (Thing.Static _) _ = (tt, refl)
+same_item _ _ _ _ _ (Thing.Local _) _ = (tt, refl)
+
+pub reindexed : (other here : Table) (shapes ns : List ℕ)
+    → length shapes ≡ length other.shapes → length ns ≡ length other.things
+    → Corresponds other here shapes → RebasedThings other here shapes ns → Reindexed other here ns
+reindexed other here shapes ns count size valid moved i thing found refers =
+    let inside = at_bound other.things i found in
+    let both = same_item other here shapes count valid thing refers in
+    (moved_thing shapes thing, moved i thing (rw size inside) found, both.1, both.0)

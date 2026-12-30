@@ -8,7 +8,13 @@ from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.layout.crate.needs {𝓁} as goal
 from Rattle.layout.specs.Errors use Relates
-from Rattle.layout.specs.Handles use Agrees, value_of
+from Rattle.layout.specs.Handles use Agrees, Meaning, value_of
+from Rattle.layout.specs.Internal.Nodes use Listed, Means, first_node
+from Rattle.layout.specs.Interpreting use ListsArguments
+from Rattle.layout.specs.Lemmas.Meanings use low_is_scalar
+from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some
+from native.List use length
+from Prim.Native.Nat use ◌<◌, ◌+◌
 from Rattle.layout.specs.Internal.Memos use Measures
 from Rattle.layout.specs.Internal.Ranges use IsAt, elements_of
 from Rattle.layout.specs.Interpreting use IsMeaningOf, Known, Owns, Shows, least_arguments
@@ -34,8 +40,8 @@ from RattleLists.Cases use not_none
 from RattleLists.Ends use map_next
 from native.List use get_elem?-eq-get_or, get_or, take-suc, take_of_length-le
 from native.Numerals use add-one
-from std.List use [], map, ◌++◌, ◌∷◌
-from std.Logic use inl, inr
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some
 from std.Path use ap, refl, subst, subst₂, sym, ◌≡◌
 
@@ -424,3 +430,34 @@ types-impl-Types-a-view-unreachable!abort-allowed known = λ _.
           | inr it ↦ inr (it.field-0, it.field-1, it.is)
         ]) in
     absurd never
+
+listed_arguments : (m : Meaning) (i : ℕ) (node : Node) (args : List Concrete)
+    → (((term : ℕ) × (node ≡ Node.Unknown term))
+        ⊎ ((list : ℕ) × (last : Concrete) × (node ≡ Node.Argument list last)) → ⊥)
+    → Means m i node → Listed m node args → ListsArguments m (m.values i) args
+listed_arguments m i (Node.Instance _ _) args _ value listed = rw (value, listed) refl
+listed_arguments m i (Node.Witness _ _) args _ value listed = rw (value, listed) refl
+listed_arguments _ _ (Node.Unknown term) _ never _ _ = absurd (never (inl (term, refl)))
+listed_arguments _ _ (Node.Argument list last) _ never _ _ = absurd (never (inr (list, last, refl)))
+listed_arguments _ _ (Node.Array _ _) _ _ value _ = rw value tt
+listed_arguments _ _ (Node.Simd _ _) _ _ value _ = rw value tt
+listed_arguments _ _ (Node.MaybeUninit _) _ _ value _ = rw value tt
+listed_arguments _ _ (Node.Const _) _ _ value _ = rw value tt
+
+pub types-impl-Types-a-arguments_of-returns-clause-values : goal.types-impl-Types-a-arguments_of-returns-clause-values-goal
+types-impl-Types-a-arguments_of-returns-clause-values k m meaning =
+    let index = k.args.handle.index in
+    let nodes = k.fields_of-self.table.nodes in
+    let cases : (index < first_node) ⊎ (first_node ≤ index) = omega in
+    elim cases [
+      | inl low ↦ rw (low_is_scalar m index low) tt
+      | inr high ↦
+          let (node, found) = has_some nodes (index - first_node) (grind (usual, k.requires.inside)) in
+          let at : IsAt nodes index node = record { high = high; found = found } in
+          let explains = rw k.fields_of-self.is at meaning.1 in
+          let eq : index - first_node + first_node ≡ index = omega in
+          listed_arguments m index node k.arguments_of.result
+            (is_plain_value k.invariant_of-self.invariant.2.known (rw k.fields_of-self.is at k.requires) at)
+            (rw eq at (explains.at (index - first_node) node found))
+            (k.arguments_of.ensures.values m explains node at)
+    ]

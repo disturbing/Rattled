@@ -1,0 +1,254 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Survey {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual, default_hasher, added, contained
+from Rattle.std.specs.Collections.Hashed use has, Set
+from RattleOwnership.References use MutValue
+from std.Logic use Lift
+from std.Bool use not, true, ◌||◌
+from Rattle.core.contracts {𝓁} use cmp-scalars-impl-PartialEq-for-u32-members as id_eq
+from native.Bool use eqb
+from std.Bool use Bool
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same, at_set_other, at_front, at_end
+from Rattle.wasm32.specs.File use at_number, move_part, points, PartOf, OwnedChunk
+from Rattle.wasm32.specs.Data use chunk_of
+from Rattle.wasm32.specs.Interning use Numbering, Extends
+from Rattle.wasm32.crate.proofs.Interning use extends, unchanged, small
+from Rattle.wasm32.crate.proofs.File use parts_more, points_after, more_names
+from Rattle.wasm32.types use mini-data-Chunk as Chunk, survey-Part as Part
+from RattleLanguage.Proofs.Usable.Lists use each_rest
+from std.List use map
+from Rattle.wasm32.specs.Interning use renumbered
+from Rattle.wasm32.crate.proofs.Answers.File {𝓁} use got
+from Rattle.wasm32.types use survey-Made as Made
+from Rattle.wasm32.crate.proofs.File use among_after
+from Rattle.wasm_theory.specs.Mini.Program use is_among, tree_of
+from Rattle.wasm_theory.specs.Backend.Proof.Emitted use has_with
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from native.List use get_elem?, get_elem?-eq-none, length, length-append
+from std.List use List, [], append-nil, append_assoc, map-append, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, some, none
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub survey-impl-Things-made-returns-in_err-get : goal.survey-impl-Things-made-returns-in_err-get-goal
+survey-impl-Things-made-returns-in_err-get k =
+    let same = got k.args.self.now.made k.args.thing k.get.result (rw k.deref.ensures.value at k.get.ensures.value) in
+    grind (usual, same)
+
+push_empty : (xs : List (Option Made)) (n : ℕ) → at_number (xs ++ [ none ]) n ≡ at_number xs n
+push_empty xs n =
+    let cases : (n < length xs) ⊎ ((n ≡ length xs) ⊎ (length xs < n)) = omega in
+    elim cases [
+      | inl before ↦ rw (at_front xs [ none ] n before) refl
+      | inr other ↦ elim other [
+        | inl at ↦ rw (at, at_end xs none, get_elem?-eq-none xs {n = length xs} (omega only)) refl
+        | inr beyond ↦ rw (get_elem?-eq-none xs {n = n} (omega only beyond),
+            get_elem?-eq-none (xs ++ [ none ]) {n = n} (omega only (beyond, length-append xs [ none ]))) refl
+      ]
+    ]
+
+pub survey-impl-Things-put-loop-self-preserved : goal.survey-impl-Things-put-loop-self-preserved-goal
+survey-impl-Things-put-loop-self-preserved k =
+    (refl, refl, λ n. rw k.push.ensures.value
+      (push_empty k.loop-self.self-made n ∙ k.loop-self.invariant.2 n))
+
+pub survey-impl-Things-put-returns-clause-put : goal.survey-impl-Things-put-returns-clause-put-goal
+survey-impl-Things-put-returns-clause-put k small =
+    elim k.after-match-get_mut.branch [
+      | inl way ↦ grind (usual, at_set_same k.loop-self.self-made k.args.thing (some k.args.made))
+      | inr way ↦ grind usual
+    ]
+
+pub survey-impl-Things-put-returns-clause-rest : goal.survey-impl-Things-put-returns-clause-rest-goal
+survey-impl-Things-put-returns-clause-rest k n other =
+    elim k.after-match-get_mut.branch [
+      | inl way ↦ grind (usual, at_set_other k.loop-self.self-made k.args.thing n (some k.args.made) other,
+          k.loop-self.invariant.2 n)
+      | inr way ↦ grind (usual, k.loop-self.invariant.2 n)
+    ]
+
+pub survey-renumber-loop-it-init : goal.survey-renumber-loop-it-init-goal
+survey-renumber-loop-it-init k = ([], grind usual, grind usual)
+
+pub survey-renumber-loop-it-preserved : goal.survey-renumber-loop-it-preserved-goal
+survey-renumber-loop-it-preserved k =
+    let (done, old, new) = k.loop-it.invariant in
+    let x = k.in-Some.field-0.old in
+    (done ++ [ x ], grind (usual, old, append_assoc),
+      grind (usual, new, append_assoc, map-append (renumbered k.args.numbers.now) done [ x ]))
+
+same_has : (xs : Set ℕ) (test : ℕ → Bool) (id : ℕ)
+    → ((x : ℕ) → test x ≡ eqb id x) → has xs test ≡ has xs (eqb id)
+same_has [] _ _ _ = refl
+same_has (first ∷ rest) test id each = grind_qf only (each first.0, same_has rest test id each)
+
+pub survey-renumber_parts-loop-part-init : goal.survey-renumber_parts-loop-part-init-goal
+survey-renumber_parts-loop-part-init k = ([], grind usual, grind usual)
+
+pub survey-renumber_parts-loop-part-preserved : goal.survey-renumber_parts-loop-part-preserved-goal
+survey-renumber_parts-loop-part-preserved k =
+    let (done, old, new) = k.loop-part.invariant in
+    let part = k.in-Some.field-0.old in
+    let same : k.in-Some.field-0.new ≡ move_part k.args.numbers.now part =
+      elim k.after-match-part.branch [
+        | inl way ↦ grind usual
+        | inr way ↦ elim way.in_default.is [
+          | inl literal ↦ grind usual
+          | inr others ↦ elim others [ inl zeros ↦ grind usual | inr index ↦ grind usual ]
+        ]
+      ] in
+    (done ++ [ part ], grind (usual, old, append_assoc),
+      grind (usual, new, same, append_assoc, map-append (move_part k.args.numbers.now) done [ part ]))
+
+pub survey-renumber_parts-returns : goal.survey-renumber_parts-returns-goal
+survey-renumber_parts-returns k =
+    let (_, old, new) = k.loop-part.invariant in
+    grind (usual, old, new, append-nil)
+
+pub survey-renumber-returns : goal.survey-renumber-returns-goal
+survey-renumber-returns k = elim k.after-match-contents.branch [
+  | inl way ↦ grind usual
+  | inr way ↦ elim way.in_default.is [ inl code ↦ grind usual | inr nothing ↦ grind usual ]
+]
+
+pub survey-renumber-returns-clause-names : goal.survey-renumber-returns-clause-names-goal
+survey-renumber-returns-clause-names k =
+    let (_, old, new) = k.loop-it.invariant in
+    elim k.after-match-contents.branch [
+      | inl way ↦
+          rw (way.in-Datum.is, k.end-made, way.made-names-is) λ n.
+            grind (usual, way.loop-name.invariant.1 n, old, new, append-nil)
+      | inr way ↦ elim way.in_default.is [
+          | inl code ↦ grind (usual, old, new, append-nil)
+          | inr nothing ↦ grind (usual, old, new, append-nil)
+        ]
+    ]
+
+pub survey-renumber-loop-name-preserved : goal.survey-renumber-loop-name-preserved-goal
+survey-renumber-loop-name-preserved k =
+    let (seen, all) = k.loop-name.invariant in
+    let (fresh, change) = k.insert.ensures.value default_hasher in
+    let key = k.in-Some-next.field-0.now in
+    let old = k.loop-name.seen in
+    let kept = k.loop-name.kept in
+    let present : k.insert.result ≡ not (is_among kept key) =
+      grind (usual, fresh, seen key, same_has old (id_eq.eq key) key (λ x. grind usual)) in
+    let after : (n : ℕ) → has k.borrow-insert.new (eqb n) ≡ eqb n key || is_among kept n =
+      λ n. grind (usual, change.members n, seen n, same_has old (id_eq.eq n) n (λ x. grind usual),
+          same_has k.borrow-insert.new (id_eq.eq n) n (λ x. grind usual)) in
+    elim k.if-insert.branch [
+      | inl way ↦
+          (λ n. grind (usual, after n, among_after kept key n),
+           λ n. grind (usual, all n, among_after kept key n, has_with n key (tree_of k.borrow-next-in-Datum.new)))
+      | inr way ↦
+          (λ n. grind (usual, after n, present),
+           λ n. grind (usual, all n, present, has_with n key (tree_of k.borrow-next-in-Datum.new)))
+    ]
+
+pub survey-datum_made-loop-chunk-init : goal.survey-datum_made-loop-chunk-init-goal
+survey-datum_made-loop-chunk-init k =
+    (unchanged k.args.numbered.old.table, grind usual, λ valid own. (valid, grind usual),
+      λ _ _ _ _ _. ([], grind usual, rw k.new-2.ensures.value tt))
+
+pub survey-datum_made-returns : goal.survey-datum_made-returns-goal
+survey-datum_made-returns k valid short m is =
+    rw k.in-Some.is λ owned.
+    let (done, order, same) = k.loop-chunk.invariant.3 valid (grind usual) (grind usual) m is in
+    let names = k.loop-chunk.invariant.1 in
+    let all : done ≡ k.in-Some.field-0.chunks = grind (usual, order, append-nil done) in
+    rw k.end-numbered (k.loop-chunk.parts, refl, names, rw all at same)
+
+pub survey-datum_made-returns-else-found-clause-keeps : goal.survey-datum_made-returns-else-found-clause-keeps-goal
+survey-datum_made-returns-else-found-clause-keeps k = rw k.end-numbered (unchanged k.args.numbered.old.table)
+
+pub survey-datum_made-loop-chunk-preserved : goal.survey-datum_made-loop-chunk-preserved-goal
+survey-datum_made-loop-chunk-preserved k =
+    let (prefix, names, numbered, previous) = k.loop-chunk.invariant in
+    let types = k.args.program.now.types in
+    let old = k.loop-chunk.numbered.table in
+    let new = k.match-chunk.numbered.table in
+    let current = k.in-Some-next.field-0 in
+    let rest = k.borrow-next.new in
+    let step : k.loop-chunk.chunk-iterator ≡ current ∷ rest = grind usual in
+    let grows : Extends old new = elim k.match-chunk.branch [
+      | inl way ↦ rw way.numbered-is (unchanged old)
+      | inr branch ↦ elim branch [
+          | inl way ↦ rw way.numbered-is (unchanged old)
+          | inr way ↦ rw way.numbered-is way.thing-thing.ensures.keeps
+        ]
+    ] in
+    let named : k.match-chunk.names ≡ points k.borrow-push-2.new =
+      let after = points_after k.loop-chunk.parts k.match-chunk.value in
+      elim k.match-chunk.branch [
+        | inl way ↦ grind (usual, after, names, append-nil)
+        | inr branch ↦ elim branch [
+            | inl way ↦ grind (usual, after, names, append-nil)
+            | inr way ↦ grind (usual, after, names)
+          ]
+      ] in
+    (extends {a = k.args.numbered.old.table} {b = old} {c = new} prefix grows, named,
+     λ valid owned.
+        let (ready, all) = numbered valid owned in
+        let each = rw step at all in
+        let have = each current (0, refl) in
+        (elim k.match-chunk.branch [
+          | inl way ↦ rw way.numbered-is ready
+          | inr branch ↦ elim branch [
+              | inl way ↦ rw way.numbered-is ready
+              | inr way ↦ rw way.numbered-is (way.thing-thing.ensures.numbered ready (grind (usual, have)))
+            ]
+        ], each_rest _ current rest each),
+     λ valid owned short m is.
+        let (ready, all) = numbered valid owned in
+        let have = (rw step at all) current (0, refl) in
+        let (done, order, prior) = previous valid owned (small old new grows short) m is in
+        let one : PartOf new k.match-chunk.value (chunk_of m current) =
+          elim k.match-chunk.branch [
+            | inl way ↦ grind usual
+            | inr branch ↦ elim branch [
+                | inl way ↦ grind usual
+                | inr way ↦
+                    let known = way.thing-thing.ensures.value ready (grind (usual, have)) (grind usual) m is in
+                    rw (way.value-is, way.numbered-is, way.in-Pointer.is) (refl, known)
+              ]
+          ] in
+        (done ++ [ current ], rw (order, step) (sym (append_assoc done [ current ] rest)),
+          rw (k.push-2.ensures.value, map-append)
+            (parts_more old new grows k.loop-chunk.parts (map (chunk_of m) done) prior
+              k.match-chunk.value (chunk_of m current) one)))
+
+pub survey-names_of-loop-item-init : goal.survey-names_of-loop-item-init-goal
+survey-names_of-loop-item-init k =
+    (unchanged k.args.numbered.old.table, λ valid own. (valid, rw k.into_iter.ensures.value own),
+      λ _ _ _ _ _. ([], grind usual, rw k.new-names.ensures.value tt))
+
+pub survey-names_of-loop-item-preserved : goal.survey-names_of-loop-item-preserved-goal
+survey-names_of-loop-item-preserved k =
+    let (prefix, numbered, previous) = k.loop-item.invariant in
+    let old = k.loop-item.numbered.table in
+    let new = k.borrow-thing.new.table in
+    let grows = k.thing.ensures.keeps in
+    let it = k.in-Some.field-0.now in
+    let rest = k.borrow-next.new in
+    let step : k.loop-item.item-iterator ≡ it ∷ rest = grind usual in
+    (extends {a = k.args.numbered.old.table} {b = old} {c = new} prefix grows,
+      λ valid owned.
+        let (ready, all) = numbered valid owned in
+        let each = rw step at all in
+        (k.thing.ensures.numbered ready (each it (0, refl)), each_rest _ it rest each),
+      λ valid owned short m is.
+        let (ready, all) = numbered valid owned in
+        let (done, order, prior) = previous valid owned (small old new grows short) m is in
+        let here = k.thing.ensures.value ready ((rw step at all) it (0, refl)) short m is in
+        (done ++ [ it ], rw (order, step) (sym (append_assoc done [ it ] rest)),
+          rw k.push.ensures.value (more_names m old new grows done k.loop-item.names prior it k.thing.result here)))
+
+pub survey-names_of-returns : goal.survey-names_of-returns-goal
+survey-names_of-returns k valid owned short m is =
+    let (done, order, same) = k.loop-item.invariant.2 valid owned (grind usual) m is in
+    let all : done ≡ k.args.items.now = grind (usual, order, append-nil done) in
+    rw (k.end-numbered, ← all) same

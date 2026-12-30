@@ -30,7 +30,9 @@ from RattleDenotation.Context use Context, concrete
 from RattleDenotation.Denotation use context_of
 from Rattle.mir.types use item-Entry as Entry
 from RattleGenerated.Prelude use Err, Ok, Result
-from RattleLanguage.Options use all, bind, is_some
+from RattleLanguage.Options use all, bind, is_some, only_if
+from RattleLanguage.Proofs.Options use bind_found
+from RattleLanguage.Value use Callee
 use RattleLanguage.Syntax as mir
 use RattleLanguage.Types
 from RattleLemmas.Options use IfSome
@@ -135,3 +137,37 @@ function_so {names} frame limit declarations functions id f arguments (some (it,
       → IsSame names it (elim code [ some own ↦ own | none ↦ other ])
   given (some _) is = is
   given none never = absurd never
+
+-- A layout may explicitly request a stub even for a function whose body
+-- could be compiled. In that case there is no choice of homes.
+pub stub_at : (frame : W.Frame) (limit : ℕ) (declarations : Types.Declarations)
+    (context : Context) (f : mir.Function)
+    → B.compiled_in frame limit declarations B.as_stub context f ≡ none
+unfolding B.compiled_in
+stub_at frame limit declarations context f =
+    let result = B.compiled_in frame limit declarations B.as_stub context f in
+    elim result as (λ x. result ≡ x → x ≡ none) [
+      | none ↦ λ _. refl
+      | some _ ↦ λ found.
+          let (_, _, checked) = bind_found (only_if (all is_some context.environment) tt) _ found in
+          let (ty, _, concrete) = bind_found (concrete context f.result) _ checked in
+          let (_, _, sized) = bind_found (O.size declarations ty) _ concrete in
+          let (_, _, planned) = bind_found (C.plan_for context f) _ sized in
+          absurd (cc only planned)
+    ] refl
+
+pub stub_chosen : (frame : W.Frame) (limit : ℕ) (declarations : Types.Declarations)
+    (functions : ℕ → Option mir.Function) (callee : Callee)
+    → B.function_code frame limit declarations functions B.as_stub callee ≡ B.stub frame limit 0
+unfolding B.function_code
+stub_chosen frame limit declarations functions callee =
+    elim (functions callee.id) as (λ x. functions callee.id ≡ x →
+        B.function_code frame limit declarations functions B.as_stub callee ≡ B.stub frame limit 0) [
+      | none ↦ λ absent. rw absent refl
+      | some f ↦ λ found.
+          let context = context_of declarations f callee.generic_args in
+          let no_code = elim context as (λ x. bind x (λ c. B.compiled_in frame limit declarations B.as_stub c f) ≡ none) [
+            | none ↦ refl
+            | some c ↦ stub_at frame limit declarations c f
+          ] in rw (found, no_code) refl
+    ] refl

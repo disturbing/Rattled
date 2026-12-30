@@ -11,7 +11,11 @@ from Rattle.wasm32.types use
     mini-program-Places as Places, mini-words-Callee as Callee, mini-words-Item as Item
 from native.Bool use eqb
 from std.Bool use Bool, false, true, ◌&&◌
-from std.Option use Option
+from std.Option use Option, some
+from native.List use get_elem?
+from std.List use List
+from Rattle.std.specs.Collections.Hashed use Map
+from std.Path use ◌≡◌
 
 abbrev pub same_type : Concrete → Concrete → Bool
 same_type a b = eqb a.index b.index
@@ -29,3 +33,7 @@ same_item _ _ = false
 
 abbrev pub number_in : Places → Item → Option ℕ
 number_in places item = lookup places.numbers (same_item item)
+
+abbrev pub IndexedItems : Map Item ℕ → List Item → Type 0
+IndexedItems numbers noted =
+    (item : Item) (n : ℕ) → lookup numbers (same_item item) ≡ some n → get_elem? noted n ≡ some item

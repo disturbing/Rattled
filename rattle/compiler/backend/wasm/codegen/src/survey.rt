@@ -10,6 +10,21 @@
 //! Each function is compiled once, by itself, and leaves open where the items that it names are. So a later build
 //! can take it as it is (`sources.rt`).
 
+ghost { from Rattle.wasm32.specs.Interning use map_ref, renumbered };
+ghost { from Rattle.wasm32.types use survey-Contents as Contents };
+ghost { from Rattle.wasm32.specs.File use FreshFunctions, MadeDatum, OwnedChunk, NumberedItems };
+ghost { from Rattle.wasm32.specs.Interning use Numbering, Extends, full, OwnedItem };
+ghost { from Rattle.layout.specs.Interpreting use IsMeaningOf };
+ghost { from Rattle.layout.specs.Handles use Meaning };
+ghost { from RattleUsable.Conditions use Each };
+ghost { from std.Bool use false };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from RattleGuarantees.Crates use with_id };
+ghost { from Rattle.wasm32.specs.File use at_number, move_part, moved_parts, moved_names };
+ghost { from native.List use get_elem?, set };
+ghost { from std.List use map };
+ghost { from std.Option use some, none };
+
 use crate::bodies::functions::{Choice, or_stub};
 use crate::encoder::Encoded;
 use crate::mini::data::{Chunk, Datum};
@@ -32,13 +47,19 @@ use std::sync::atomic::Ordering;
 pub struct Shared<'a> {
     pub source: &'a Source<'a>,
     pub mode: Mode,
+    pub functions: Option<HashMap<ItemId, &'a PackedFunction>>,
     pub statics: HashMap<ItemId, &'a PackedDeclaration>,
     /// The ids of the statics.
     pub listed: HashSet<ItemId>,
 }
 
 impl<'a> Shared<'a> {
-    pub fn function_at(&self, sources: &Sources, id: ItemId) -> Option<&'a PackedFunction> {
+    pub fn function_at(&self, sources: &Sources, id: ItemId) -> Option<&'a PackedFunction>
+        ensures { FreshFunctions self.now → result ≡ with_id self.now.source.now.functions id }
+    {
+        if let Some(functions) = &self.functions {
+            return functions.get(&id).copied();
+        }
         Some(self.source.functions.get(sources.function_at(id)?)?.1)
     }
 }
@@ -110,8 +131,14 @@ fn function_of(
             let lacks_memory = shared.mode.lacks_memory;
             match program.function_code_with(it, all, lacks_memory, false) {
                 Some(found) => Some(found),
-                // The AnTT backend has a stub here. Ours may do better if the function makes a call without a proof.
-                None => program.function_code_with(it, all, lacks_memory, true),
+                // Only cached, unproved builds may use the extra system calls.
+                None => {
+                    if shared.functions.is_none() {
+                        program.function_code_with(it, all, lacks_memory, true)
+                    } else {
+                        None
+                    }
+                }
             }
         }
         _ => None,
@@ -124,10 +151,8 @@ fn function_of(
     if shared.mode.has_canonical_nans {
         code = with_canonical_nans(code);
     }
-    let mut names = Vec::new();
-    for item in &program.places.take_noted() {
-        names.push(numbered.thing(&program.types, item));
-    }
+    let noted = program.places.take_noted();
+    let names = names_of(program, numbered, &noted);
     Made {
         contents: Contents::Function {
             code: Encoded::of(&code),
@@ -141,7 +166,38 @@ fn function_of(
     }
 }
 
-fn datum_made(at: u64, program: &Program<'_>, numbered: &mut Numbered, found: Option<Datum>) -> Made {
+fn names_of(program: &Program<'_>, numbered: &mut Numbered, items: &[Item]) -> Vec<u32>
+    ensures keeps { Extends numbered.old.table numbered.new.table }
+    ensures numbered {
+        Numbering numbered.old program.now.types → Each (OwnedItem program.now.types) items.now
+        → Numbering numbered.new program.now.types
+    }
+    ensures value {
+        Numbering numbered.old program.now.types → Each (OwnedItem program.now.types) items.now
+        → full numbered.new.table ≡ false → (m : Meaning) → IsMeaningOf m program.now.types
+        → NumberedItems numbered.new.table m items.now result
+    }
+{
+    let mut names = Vec::new();
+    for item in items {
+        names.push(numbered.thing(&program.types, item));
+    }
+    names
+}
+
+fn datum_made(at: u64, program: &Program<'_>, numbered: &mut Numbered, found: Option<Datum>) -> Made
+    ensures keeps { Extends numbered.old.table numbered.new.table }
+    ensures empty { found ≡ none → result.contents ≡ Contents.Nothing }
+    ensures numbered {
+        Numbering numbered.old program.now.types → IfSome found (λ d. Each (OwnedChunk program.now.types) d.chunks)
+        → Numbering numbered.new program.now.types
+    }
+    ensures value {
+        Numbering numbered.old program.now.types → full numbered.new.table ≡ false
+        → (m : Meaning) → IsMeaningOf m program.now.types
+        → IfSome found λ d. Each (OwnedChunk program.now.types) d.chunks → MadeDatum numbered.new.table m d result
+    }
+{
     let Some(it) = found else {
         return Made { contents: Contents::Nothing, names: Vec::new(), at };
     };
@@ -199,17 +255,32 @@ fn batch_of(shared: &Shared<'_>, sources: &Sources, items: &ItemMap, table: &Tab
 }
 
 /// Every thing's number in `numbers`, each once.
-fn renumber(made: &mut Made, numbers: &[u32]) {
+fn renumber(made: &mut Made, numbers: &[u32])
+    ensures { moved_parts numbers.now made.old.contents made.new.contents }
+    ensures names { moved_names numbers.now made.old made.new }
+{
     for it in made.names.iter_mut() {
         *it = renumbered(numbers, *it);
     }
     if let Contents::Datum { parts, .. } = &mut made.contents {
-        let mut own = HashSet::new();
-        made.names.retain(|it| own.insert(*it));
-        for part in parts.iter_mut() {
-            if let Part::Pointer(thing, _) = part {
-                *thing = renumbered(numbers, *thing);
+        let mut seen = HashSet::new();
+        let mut kept = Vec::new();
+        for name in &made.names {
+            if seen.insert(*name) {
+                kept.push(*name);
             }
+        }
+        made.names = kept;
+        renumber_parts(parts, numbers);
+    }
+}
+
+fn renumber_parts(parts: &mut Vec<Part>, numbers: &[u32])
+    ensures { parts.new ≡ map (move_part numbers.now) parts.old }
+{
+    for part in parts.iter_mut() {
+        if let Part::Pointer(thing, _) = part {
+            *thing = renumbered(numbers, *thing);
         }
     }
 }
@@ -239,11 +310,19 @@ impl Things {
         Things { table: Table::new(), sources: Sources::new(), made: Vec::new() }
     }
 
-    pub fn made(&self, thing: u32) -> Option<&Made> {
+    pub fn made(&self, thing: u32) -> Option<&Made>
+        ensures { result ≡ map_ref (at_number self.now.made thing) }
+    {
         self.made.get(thing as usize)?.as_ref()
     }
 
-    fn put(&mut self, thing: u32, made: Made) {
+    fn put(&mut self, thing: u32, made: Made)
+        ensures same { self.new.table ≡ self.old.table × self.new.sources ≡ self.old.sources }
+        ensures put { thing < 2 ^ 32 - 1 → at_number self.new.made thing ≡ some made }
+        ensures rest {
+            (n : ℕ) → n ≢ thing → at_number self.new.made n ≡ at_number self.old.made n
+        }
+    {
         // Of an item that has no number. `survey` then gives up.
         if thing == u32::MAX {
             return;
@@ -268,7 +347,7 @@ impl Things {
     fn make(&mut self, shared: &Shared<'_>, items: &mut Option<ItemMap>, wanted: &[u32], pool: &Pool) {
         let mut others = Vec::new();
         for number in wanted {
-            if self.is_good(*number) {
+            if shared.functions.is_none() && self.is_good(*number) {
                 continue;
             }
             let function = match self.table.thing(*number) {
@@ -309,7 +388,9 @@ impl Things {
                 self.put(number, made);
             }
         }
-        self.sources.note_shapes(&self.table);
+        if shared.functions.is_none() {
+            self.sources.note_shapes(&self.table);
+        }
     }
 
     /// Whether something may be missing, as there are too many.

@@ -1,0 +1,792 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Rattle.wasm32.specs.File use
+    Below, pending, Loaded, CompleteStatics, original, indices_of, layout_from, datum_at, size,
+    write_data, part_bytes, part_size, write_parts, position, Ordered
+from Rattle.wasm32.types use survey-Things as Things, survey-Part as Part
+from Rattle.wasm_theory.specs.Backend.Proof.Storage use rounds_up
+from Rattle.wasm_theory.specs.Mini.Control use round_up
+from Rattle.wasm_theory.specs.Backend.Program use word_bytes
+use Rattle.wasm_theory.specs.Backend.Program as P
+from Rattle.wasm_theory.specs.Backend.Bodies use host_types
+from Rattle.wasm_theory.specs.Backend.Helpers use helpers
+from Rattle.wasm32.specs.Whole use IsModule, IsFunction, DataFit, types_of, segment_of
+from Rattle.wasm32.types use encoder-Module as Output
+from RattleLemmas.Quantifiers use AllZip
+from RattleLanguage.Options use all
+from std.Bool use ◌&&◌
+from Prim.Native.Nat use ◌/◌
+from Wasm.Encoder use encoded_as
+from Wasm.Syntax use Module
+from Rattle.wasm32.specs.Interning use IsNumber, Extends, item, Refers
+from Rattle.wasm32.crate.proofs.Interning use longer, keeps, values_prefix, same_value, same_values, shape_length
+from Rattle.wasm32.specs.File use PartOf, points, NumberedItems, NamesItems, MadeFunction, WrittenCode, selected_choice
+from Rattle.wasm32.specs.Ready use Named
+from Rattle.wasm32.specs.Same use IsSame
+from Rattle.wasm32.specs.Encoded use names_in, place_in, TypesFit, Fits
+from Rattle.wasm32.types use encoder-Piece as Piece, syntax-Function as Code, encoder-Encoded as Encoded, bodies-functions-Choice as Choice
+from Rattle.wasm32.crate.proofs.Functions use is_function_from
+from RattleLanguage.Value use Callee
+from Rattle.wasm32.types use survey-Made as Made, survey-Contents as Contents
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+use Rattle.wasm_theory.specs.Backend.Words as W
+use Wasm.Syntax as WS
+from Rattle.wasm32.specs.Noted use IsNoted
+from Rattle.wasm32.specs.Emitted use Names
+from Prim.Native.Nat use ◌%◌
+from Rattle.wasm32.specs.Held use item_of
+from Rattle.wasm32.types use mini-words-Item as Item, mini-program-Places as Places
+from Rattle.layout.specs.Handles use Meaning
+from Rattle.wasm32.specs.Placed use IndexedItems, number_in
+from Rattle.wasm_theory.specs.Mini.Chunks use Chunk
+use Rattle.wasm_theory.specs.Mini.Chunks as C
+from Rattle.wasm32.types use table-Table as Table, table-Thing as Thing
+from Rattle.wasm32.specs.Interning use values
+from RattleLemmas.Quantifiers use All
+from RattleLemmas.Proofs.Quantifiers use All-cons, All-nil
+from Rattle.wasm32.specs.File use SameFile, rewrite, Functions, FunctionsOf
+from Rattle.mir.specs.Items use function_of, enter, written_function_of
+from Rattle.mir.specs.Types.Items.ItemEntry use Entry
+from Rattle.mir.types use item-Entry as EntryKind
+from Rattle.mir.types use ty-Ty as Ty, ty-IntTy as IntTy
+from Rattle.wasm_theory.specs.Mini.Program use is_like_main
+use Rattle.wasm_theory.specs.Backend.Sinking as S
+use Rattle.wasm_theory.specs.Backend.Checks as Checks
+from Rattle.wasm_theory.specs.Backend.Sinking use sunk_with
+from Rattle.wasm_theory.specs.Backend.Checks use checked_with
+from native.List use length-map
+from Rattle.mir.specs.Types.Items.ItemFunction use Function
+from Rattle.wasm_theory.specs.Mini.Index use Index, empty as no_index, node
+from Rattle.wasm_theory.specs.Backend.Sinking use sunk_index, sink_function
+from Rattle.wasm_theory.specs.Backend.Checks use checked_index, check_function
+use RattleLanguage.Syntax as Mir
+from std.Option use map as option_map
+from std.List use reverse
+from RattleLanguage.Proofs.Options use bind_found
+from Prim.Native.Nat use max, min, ◌^◌
+from RattleLemmas.Proofs.Digits use length-to_digits
+from RattleLemmas.Digits use to_digits
+from native.List use set, get_or, get_elem?-eq-get_or
+from Rattle.wasm32.types use Source
+from Rattle.wasm_theory.specs.Backend.Loading use index_of, no_inputs, input_ids
+from Rattle.wasm_theory.specs.Backend.Proof.PlatformLoader use finds
+from Rattle.wasm_theory.specs.Mini.Index use find
+from Rattle.wasm_theory.specs.Mini.Program use statics_with
+from RattleGuarantees.Crates use with_id
+from RattleLinuxInputs.Inputs use input_statics
+from Rattle.wasm32.specs.Data use HasStatics
+from Rattle.wasm_theory.specs.Backend.Program use datum_of
+use Rattle.wasm_theory.specs.Mini.Item as I
+use Rattle.wasm_theory.specs.Mini.Data as D
+from Rattle.wasm_theory.specs.Mini.Source use Source as Mini
+from Rattle.std.specs.Collections.Hashed use Set, has
+from RattleLemmas.Proofs.Lists.Maps use get_elem?-map
+from Rattle.wasm32.specs.File use Loader, rewritten_source
+from Rattle.wasm32.types use Rewrites
+from Rattle.wasm_theory.specs.Backend.Program use pieces_of, before, shortest_gap
+from Wasm.Syntax use Segment
+from Prim.Native.Nat use zero, suc, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from native.Bool use ltb
+from native.List use get_elem?, length, length-append, length-replicate, replicate
+from std.Bool use cond, Bool
+from std.List use append-nil, map-append
+from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
+from RattleOwnership.References use RefValue
+from RattleLanguage.Options use bind
+from std.Option use Option
+from RattleFunction.Proofs.Blocks use by_test
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_front, at_end, at_bound
+from std.Logic use inl, inr, ◌⊎◌
+from RattleLemmas.Proofs.Lists.Elements use replicate-zero
+from Prim.Native.Nat use ℕ
+from Rattle.std.specs.Collections.Hashed use lookup
+from Rattle.wasm32.specs.File use
+    Declarations, ReadyStatics, StaticMap, entries, find_static, ids_of, lookup_static
+from Rattle.wasm32.specs.Data use static_in
+from Rattle.wasm_theory.specs.Mini.Program use
+    are_distinct, has_id, if_distinct, is_among, tree_of
+from Rattle.wasm_theory.specs.Backend.Proof.Emitted use found_some, has_with, is_tree, first_is_new
+from RattleLanguage.Options use is_some
+from RattleLanguage.Syntax use Static
+from native.Bool use eqb
+from std.Bool use false, true, ◌||◌
+from std.List use List, [], append_assoc, map, ◌++◌, ◌∷◌
+from std.Option use none, some, map as option_map
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub among_after : (ids : List ℕ) (key id : ℕ)
+    → is_among (ids ++ [ key ]) id ≡ eqb id key || is_among ids id
+among_after [] key id = grind_qf
+among_after (first ∷ rest) key id =
+    grind_qf only (has_with id first (tree_of (rest ++ [ key ])),
+      has_with id first (tree_of rest), among_after rest key id)
+
+pub distinct_after : (ids : List ℕ) (key : ℕ)
+    → are_distinct ids ≡ true → is_among ids key ≡ false
+    → are_distinct (ids ++ [ key ]) ≡ true
+distinct_after [] _ _ _ = refl
+distinct_after (first ∷ rest) key once absent =
+    let (smaller, fresh) = first_is_new first rest once in
+    let next = distinct_after rest key smaller (grind_qf only (absent, has_with key first (tree_of rest))) in
+    let (tree, found) = found_some (if_distinct (rest ++ [ key ])) next in
+    let new : has_id first tree ≡ false =
+      ap (has_id first) (is_tree (rest ++ [ key ]) tree found) ∙
+        grind_qf only (among_after rest key first, fresh, absent, has_with key first (tree_of rest)) in
+    rw (found, new) refl
+
+pub entries_after : (ds last : Declarations) → entries (ds ++ last) ≡ entries ds ++ entries last
+entries_after [] _ = refl
+entries_after ((id, it) ∷ rest) last =
+    elim (static_in it.now) as (λ found.
+        elim found [ none ↦ entries (rest ++ last) | some x ↦ (id, x) ∷ entries (rest ++ last) ]
+        ≡ elim found [ none ↦ entries rest | some x ↦ (id, x) ∷ entries rest ] ++ entries last)
+      [ none ↦ entries_after rest last | some x ↦ ap (λ xs. (id, x) ∷ xs) (entries_after rest last) ]
+
+pub find_after : (xs : List (ℕ × Static)) (key id : ℕ) (item : Static)
+    → is_among (ids_of xs) key ≡ false
+    → find_static (xs ++ [ (key, item) ]) id ≡
+        elim (eqb id key) [ true ↦ some item | false ↦ find_static xs id ]
+find_after [] key id _ _ = grind_qf
+find_after ((first, it) ∷ rest) key id item absent =
+    let given = has_with key first (tree_of (ids_of rest)) in
+    grind_qf only (given, absent, find_after rest key id item (grind_qf only (given, absent)))
+
+
+
+pub first_at : (at : ℕ) (bytes : List ℕ) → Below at (pieces_of at bytes)
+unfolding pieces_of before
+first_at _ [] = tt
+first_at at (byte ∷ rest) =
+    let later = first_at (suc at) rest in
+    elim (eqb byte 0) as (λ zero. Below at (cond zero (pieces_of (suc at) rest)
+        (before at byte (pieces_of (suc at) rest)))) [
+      | true ↦ lower at (pieces_of (suc at) rest) later
+      | false ↦ starts at byte (pieces_of (suc at) rest)
+    ]
+  where
+    lower : (at : ℕ) (xs : List Segment) → Below (suc at) xs → Below at xs
+    lower _ [] _ = tt
+    lower _ (_ ∷ _) ok = omega
+    starts : (at byte : ℕ) (xs : List Segment) → Below at (before at byte xs)
+    starts _ _ [] = omega
+    starts at _ (x ∷ _) =
+        by_test (ltb (x.start - suc at) shortest_gap) (λ yes. rw yes omega) λ no. rw no omega
+
+pub skip_zero : (at : ℕ) (rest : List ℕ) → pieces_of at (0 ∷ rest) ≡ pieces_of (suc at) rest
+unfolding pieces_of
+skip_zero _ _ = refl
+
+pub next_piece : (at byte : ℕ) (rest : List ℕ) → 0 < byte
+    → pieces_of at (byte ∷ rest) ≡ before at byte (pieces_of (suc at) rest)
+unfolding pieces_of
+next_piece at byte rest positive = let zero : eqb byte 0 ≡ false = grind_qf in rw zero refl
+
+-- Adding to the front of a piece commutes with adding to its end.
+pub no_piece : (start : ℕ) (xs : List ℕ) (later : List Segment) → length xs ≡ 0
+    → pending start xs later ≡ later
+no_piece _ [] _ _ = refl
+no_piece _ (_ ∷ _) _ empty = absurd omega
+
+pub last_piece : (start : ℕ) (xs : List ℕ) → 0 < length xs
+    → pending start xs [] ≡ [ record { start = start; contents = xs } ]
+last_piece _ [] positive = absurd omega
+last_piece _ (_ ∷ _) _ = refl
+
+pub begins : (at byte : ℕ) (later : List Segment) → Below (suc at) later
+    → before at byte later ≡ pending at [ byte ] later
+unfolding before
+begins at byte [] _ = refl
+begins at byte (first ∷ rest) _ =
+    let gap : first.start - suc at ≡ first.start - (at + 1) = omega in rw gap refl
+
+pub join : (start : ℕ) (contents : List ℕ) (at byte : ℕ) (later : List Segment)
+    → start + length contents ≡ at → Below (suc at) later
+    → pending start (contents ++ [ byte ]) later ≡ pending start contents (before at byte later)
+unfolding before
+join start [] at byte later eq low = sym (begins at byte later low ∙ ap (λ at. pending at [ byte ] later) (sym (omega only eq)))
+join start (x ∷ xs) at byte [] eq _ =
+    let gap : at - (start + length (x ∷ xs)) ≡ 0 = omega in
+    rw (gap, replicate-zero {A = ℕ} 0) refl
+join start (x ∷ xs) at byte (first ∷ rest) eq _ =
+    let gap : first.start - (start + length ((x ∷ xs) ++ [ byte ])) ≡ first.start - suc at =
+        omega (length-append (x ∷ xs) [ byte ]) in
+    let zero : at - (start + length (x ∷ xs)) ≡ 0 = omega in
+    grind_qf only (gap, zero, replicate-zero {A = ℕ} 0, append_assoc (x ∷ xs) [ byte ] (replicate (first.start - suc at) 0 ++ first.contents))
+
+-- The first segment starting at `at` is the one that contains the new byte.
+merge : (start x : ℕ) (xs : List ℕ) (at zeros byte : ℕ) (later : List Segment)
+    → at - (start + length (x ∷ xs)) ≡ zeros
+    → pending start (x ∷ xs) (before at byte later) ≡
+        cond (ltb zeros shortest_gap)
+          (pending start ((x ∷ xs) ++ replicate zeros 0) (before at byte later))
+          (record { start = start; contents = x ∷ xs } ∷ before at byte later)
+unfolding before
+merge start x xs at zeros byte [] gap =
+    let end : at - (start + length ((x ∷ xs) ++ replicate zeros 0)) ≡ 0 =
+        omega (length-append (x ∷ xs) (replicate zeros 0), length-replicate {A = ℕ} zeros 0) in
+    rw (gap, end, replicate-zero {A = ℕ} 0) (grind_qf only (append_assoc (x ∷ xs) (replicate zeros 0) [ byte ], append-nil [ byte ]))
+merge start x xs at zeros byte (first ∷ rest) gap =
+    let end : at - (start + length ((x ∷ xs) ++ replicate zeros 0)) ≡ 0 =
+        omega (length-append (x ∷ xs) (replicate zeros 0), length-replicate {A = ℕ} zeros 0) in
+    let cs = byte ∷ replicate (first.start - suc at) 0 ++ first.contents in
+    grind_qf only (gap, end, replicate-zero {A = ℕ} 0, append_assoc (x ∷ xs) (replicate zeros 0) cs,
+      append_assoc (x ∷ xs) (replicate zeros 0) [ byte ], append-nil cs, append-nil [ byte ])
+
+pub add_byte : (start : ℕ) (contents : List ℕ) (at zeros byte : ℕ) (rest : List ℕ)
+    → 0 < length contents → start + length contents + zeros ≡ at → 0 < byte
+    → pending start contents (pieces_of at (byte ∷ rest)) ≡
+        cond (ltb zeros shortest_gap)
+          (pending start (contents ++ replicate zeros 0 ++ [ byte ]) (pieces_of (suc at) rest))
+          (record { start = start; contents = contents } ∷ pending at [ byte ] (pieces_of (suc at) rest))
+add_byte start [] _ _ _ _ positive _ _ = absurd (omega only positive)
+add_byte start (x ∷ xs) at zeros byte rest _ eq positive =
+    let contents = x ∷ xs in
+    let later = pieces_of (suc at) rest in
+    let gap : at - (start + length contents) ≡ zeros = omega in
+    let join_at : start + length (contents ++ replicate zeros 0) ≡ at =
+      omega (length-append contents (replicate zeros 0), length-replicate {A = ℕ} zeros 0) in
+    let next = join start (contents ++ replicate zeros 0) at byte later join_at (first_at (suc at) rest) in
+    let split = begins at byte later (first_at (suc at) rest) in
+    rw (next_piece at byte rest positive, next, ← split)
+      (merge start x xs at zeros byte later gap)
+
+
+pub absent_id : (statics : StaticMap) (ids : List ℕ) (key : ℕ)
+    → ((id : ℕ) → is_some (lookup statics (eqb id)) ≡ is_among ids id)
+    → lookup statics (eqb key) ≡ none → is_among ids key ≡ false
+absent_id statics ids key members empty = sym (members key) ∙ ap is_some empty
+
+pub added_static : (ds : Declarations) (statics more : StaticMap) (ids : List ℕ)
+    (key : ℕ) (it : RefValue Declaration) (item : Static)
+    → ReadyStatics ds statics ids → static_in it.now ≡ some item
+    → lookup statics (eqb key) ≡ none
+    → ((id : ℕ) → lookup more (eqb id) ≡ cond (eqb key id) (some it) (lookup statics (eqb id)))
+    → ReadyStatics (ds ++ [ (key, it) ]) more (ids ++ [ key ])
+added_static ds statics more ids key it item (order, once, members, found) entry fresh lookups =
+    let absent = absent_id statics ids key members fresh in
+    let last : entries (ds ++ [ (key, it) ]) ≡ entries ds ++ [ (key, item) ] =
+        entries_after ds [ (key, it) ] ∙ rw entry refl in
+    let ordered : ids ++ [ key ] ≡ ids_of (entries (ds ++ [ (key, it) ])) =
+        rw (last, order) (sym (map-append (λ x. x.0) (entries ds) [ (key, item) ])) in
+    (ordered, distinct_after ids key once absent,
+      λ id. rw (lookups id, among_after ids key id) (grind_qf only (members id)),
+      λ id. rw (last, find_after (entries ds) key id item (rw (← order) absent), lookups id)
+        (grind_qf only (entry, found id)))
+
+pub skipped : (ds : Declarations) (statics : StaticMap) (ids : List ℕ)
+    (key : ℕ) (it : RefValue Declaration) → ReadyStatics ds statics ids → static_in it.now ≡ none
+    → ReadyStatics (ds ++ [ (key, it) ]) statics ids
+skipped ds statics ids key it ready empty =
+    let last : entries (ds ++ [ (key, it) ]) ≡ entries ds =
+        entries_after ds [ (key, it) ] ∙ rw empty (append-nil (entries ds)) in
+    rw last ready
+
+pub among_both : (xs ys : List ℕ) (id : ℕ) → is_among (xs ++ ys) id ≡ is_among xs id || is_among ys id
+among_both [] ys id = refl
+among_both (first ∷ rest) ys id =
+    grind_qf only (has_with id first (tree_of (rest ++ ys)), has_with id first (tree_of rest), among_both rest ys id)
+
+pub loaded_more : (inputs : List (ℕ × Declaration)) (statics more : StaticMap) (ids earlier : List ℕ)
+    (key : ℕ) (it : Declaration)
+    → Loaded inputs statics ids earlier
+    → lookup statics (eqb key) ≡ none
+    → ((id : ℕ) → lookup more (eqb id) ≡ cond (eqb key id) (some (record { now = it })) (lookup statics (eqb id)))
+    → Loaded (inputs ++ [ (key, it) ]) more (ids ++ [ key ]) earlier
+loaded_more inputs statics more ids earlier key it (order, once, members, separate, values) fresh lookups =
+    let absent = absent_id statics ids key members fresh in
+    let ids_in = map (λ entry. entry.0) inputs in
+    let all = map-append (λ entry. entry.0) inputs [ (key, it) ] in
+    let disjoint : (n : ℕ) → is_among earlier n ≡ true → eqb n key ≡ false =
+      λ n. λ was. grind_qf only (absent, order, was, among_both earlier ids_in key) in
+    (rw (all, order) (append_assoc earlier ids_in [ key ]),
+      distinct_after ids key once absent,
+      λ id. rw (lookups id, among_after ids key id) (grind_qf only (members id)),
+      λ n was. rw (all, among_after ids_in key n, disjoint n was, separate n was) refl,
+      λ i id value found.
+        let cases : (i < length inputs) ⊎ (i ≡ length inputs) = omega (at_bound (inputs ++ [ (key, it) ]) i found,
+          length-append inputs [ (key, it) ]) in
+        elim cases [
+          | inl prev ↦
+              let before = rw (at_front inputs [ (key, it) ] i prev) at found in
+              let old = values i id value before in
+              rw (lookups id) (grind_qf only (old, fresh))
+          | inr last ↦ grind_qf only (lookups id, found, last, at_end inputs (key, it))
+        ])
+
+abbrev supplied : List (ℕ × Static)
+supplied = map (λ it. (it.id, it)) (input_statics no_inputs)
+
+pub supplied_ids : ids_of supplied ≡ input_ids
+supplied_ids = refl
+
+pub supplied_values : map (λ it. it.1) supplied ≡ input_statics no_inputs
+supplied_values = refl
+
+pub lookup_entries : (xs : List (ℕ × Static)) (id : ℕ)
+    → find (index_of xs) id ≡ find_static xs id
+lookup_entries xs id = ap (λ f. f id) (finds xs refl) ∙ same xs
+  where
+    same : (xs : List (ℕ × Static)) → with_id xs id ≡ find_static xs id
+    same [] = refl
+    same ((key, item) ∷ rest) = rw (same rest) refl
+
+pub has_key : (xs : List (ℕ × Static)) (id : ℕ)
+    → is_some (find_static xs id) ≡ is_among (ids_of xs) id
+has_key [] _ = refl
+has_key ((key, item) ∷ rest) id =
+    grind_qf only (has_with id key (tree_of (ids_of rest)), has_key rest id)
+
+pub first_value : (xs ys : List (ℕ × Static)) (id : ℕ)
+    → find_static (xs ++ ys) id ≡ elim (find_static xs id) [ none ↦ find_static ys id | some it ↦ some it ]
+first_value [] _ _ = refl
+first_value ((key, item) ∷ rest) ys id =
+    by_test (eqb key id) (λ yes. rw yes refl) λ no. rw no (first_value rest ys id)
+
+pub listed_values : (s : Source) (xs : List (ℕ × Static))
+    → are_distinct (ids_of xs) ≡ true
+    → ((id : ℕ) → is_among (ids_of xs) id ≡ true → (original s).statics id ≡ find_static xs id)
+    → statics_with (original s) (ids_of xs) ≡ map (λ it. it.1) xs
+listed_values _ [] _ _ = refl
+listed_values s ((key, value) ∷ rest) once each =
+    let (no_repeats, absent) = first_is_new key (ids_of rest) once in
+    let here : (original s).statics key ≡ some value =
+        each key (grind_qf only (has_with key key (tree_of (ids_of rest)))) ∙ grind_qf in
+    let later = listed_values s rest no_repeats λ id listed.
+        let present = has_with id key (tree_of (ids_of rest)) in
+        each id (grind_qf only (present, listed)) ∙ grind_qf only (listed, absent) in
+    rw (here, later) refl
+
+pub all_values : (s : Source) (statics : StaticMap) (ids : List ℕ)
+    → CompleteStatics s.declarations statics ids
+    → statics_with (original s) ids ≡ map (λ it. it.1) (entries s.declarations) ++ input_statics no_inputs
+all_values s statics ids (inputs, loader, ready, _) =
+    let xs = entries s.declarations in
+    let order : ids ≡ ids_of (xs ++ supplied) =
+      ready.0 ∙ ap (λ tail. ids_of xs ++ tail) (loader.0 ∙ sym supplied_ids)
+      ∙ sym (map-append (λ it. it.0) xs supplied) in
+    let values = listed_values s (xs ++ supplied) (rw (← order) ready.1)
+        λ id _. lookup_entries (xs ++ supplied) id in
+    rw (order, values, map-append (λ it. it.1) xs supplied, supplied_values) refl
+
+pub listed_at : (xs : List ℕ) (id : ℕ) → is_among xs id ≡ true → (i : ℕ) × (get_elem? xs i ≡ some id)
+listed_at [] _ impossible = absurd cc
+listed_at (x ∷ xs) id present =
+    by_test (eqb id x) (λ yes. (0, grind_qf only yes)) λ no.
+      let (i, found) = listed_at xs id (grind_qf only (present, no, has_with id x (tree_of xs))) in
+      (suc i, found)
+
+pub map_found : {A B : Type 0} (f : A → B) (xs : List A) (i : ℕ) (y : B)
+    → get_elem? (map f xs) i ≡ some y → (x : A) × (get_elem? xs i ≡ some x) × (f x ≡ y)
+map_found f [] _ _ impossible = absurd cc
+map_found f (x ∷ _) zero _ found = (x, refl, cc)
+map_found f (_ ∷ xs) (suc i) y found = map_found f xs i y found
+
+pub loader_value : (inputs : List (ℕ × Declaration)) (statics : StaticMap) (ids earlier : List ℕ)
+    → Loader inputs → Loaded inputs statics ids earlier
+    → (id : ℕ) → is_among input_ids id ≡ true
+    → (source : Mini) (places : I.Places)
+    → bind (lookup_static statics id) (D.static_datum source.declarations (is_among ids) places)
+        ≡ bind (find_static supplied id) (D.static_datum source.declarations (is_among ids) places)
+loader_value inputs statics ids earlier loader ready id listed source places =
+    let datum = D.static_datum source.declarations (is_among ids) places in
+    let (i, found) = listed_at input_ids id listed in
+    let (entry, packed, key) = map_found (λ it. it.0) inputs i id (ap (λ xs. get_elem? xs i) loader.0 ∙ found) in
+    let (item, given, same) =
+        map_found (λ it. it.id) (input_statics no_inputs) i id (ap (λ xs. get_elem? xs i) supplied_ids ∙ found) in
+    let here = ready.4 i entry.0 entry.1 packed in
+    let bytes = ap (λ xs. get_elem? xs i) (loader.1 source.declarations (is_among ids) places) in
+    let same_data = rw (get_elem?-map (λ it. bind (static_in it.1) datum) inputs i,
+        get_elem?-map datum (input_statics no_inputs) i, packed, given) at bytes in
+    let there : find_static supplied id ≡ some item =
+      by_test (eqb 2000 id) (λ yes. grind_qf only (given, found, same, yes)) λ no.
+        by_test (eqb 2002 id) (λ yes. grind_qf only (given, found, same, yes)) λ no2.
+          grind_qf only (given, found, same, no, no2, listed, has_with id 2000 (tree_of [ 2002, 2001 ]),
+            has_with id 2002 (tree_of [ 2001 ])) in
+    let packed_here : lookup statics (eqb id) ≡ some (record { now = entry.1 }) = rw (← key) here in
+    rw (there, packed_here) (grind_qf only same_data)
+
+pub complete_data : (s : Source) (r : Rewrites) (statics : StaticMap) (ids : List ℕ) (listed : Set ℕ)
+    → CompleteStatics s.declarations statics ids
+    → ((id : ℕ) → has listed (eqb id) ≡ is_among ids id)
+    → HasStatics statics listed (rewritten_source s r) ids
+unfolding datum_of
+complete_data s r statics ids listed (inputs, loader, ready, found) lists = record {
+  lists = lists;
+  found = λ id places.
+    let source = rewritten_source s r in
+    let xs = entries s.declarations in
+    let same : source.statics id ≡ find_static (xs ++ supplied) id =
+        elim r as (λ r. (rewritten_source s r).statics id ≡ find_static (xs ++ supplied) id) [ Rewrites.None ↦ lookup_entries (xs ++ supplied) id
+          | Rewrites.Sinking ↦ lookup_entries (xs ++ supplied) id
+          | Rewrites.SinkingAndChecks ↦ lookup_entries (xs ++ supplied) id ] in
+    let call = D.static_datum source.declarations (is_among ids) places in
+    let given = has_key xs id in
+    rw (same, first_value xs supplied id)
+      (by_test (is_among (ids_of xs) id)
+        (λ present. rw (found id present)
+          (grind_qf only (given, present)))
+        λ absent.
+          let empty : find_static xs id ≡ none = grind_qf only (given, absent) in
+          rw empty
+            (by_test (is_among input_ids id)
+              (λ present. sym (loader_value inputs statics ids (ids_of xs) loader ready id present source places))
+              λ missing.
+                let not_found : find_static supplied id ≡ none =
+                  grind_qf only (has_key supplied id, supplied_ids, missing) in
+                let not_listed : lookup statics (eqb id) ≡ none =
+                  grind_qf only (ready.2 id, ready.0, loader.0, absent, missing,
+                    among_both (ids_of xs) input_ids id) in
+                rw (not_found, not_listed) refl));
+}
+
+pub word : (n : ℕ) → word_bytes 8 n ≡ to_digits 256 8 n
+unfolding word_bytes
+word n = refl
+
+pub written_size : (places : List ℕ) (image : ℕ) (it : Part)
+    → length (part_bytes places image it) ≡ part_size it
+written_size _ _ (Part.Literal _) = refl
+written_size _ _ (Part.Zeros n) = length-replicate n 0
+written_size places image (Part.Pointer target addend) =
+    let n = min (image + position places target + addend) (2 ^ 64 - 1) in
+    ap length (word n) ∙ length-to_digits 256 8 n
+written_size places _ (Part.Index target) =
+    let n = position places target in
+    ap length (word n) ∙ length-to_digits 256 8 n
+
+pub written_length : (places : List ℕ) (image : ℕ) (parts : List Part)
+    → length (write_parts places image parts) ≡ size parts
+written_length _ _ [] = refl
+written_length places image (it ∷ rest) =
+    length-append (part_bytes places image it) (write_parts places image rest)
+    ∙ rw (written_size places image it, written_length places image rest) refl
+
+pub layout_grows : (things : Things) (offset : ℕ) (items places after : List ℕ) (end : ℕ)
+    → layout_from things offset items places ≡ some (after, end) → offset ≤ end
+layout_grows _ _ [] _ _ _ found = grind_qf only found
+layout_grows things offset (first ∷ rest) places after end found =
+    let (it, _, more) = bind_found (datum_at things first) _ found in
+    let at = round_up offset (max 1 it.1) in
+    omega only (rounds_up offset (max 1 it.1) (omega only),
+      layout_grows things (at + size it.0) rest (set places first at) after end more)
+
+pub starts_before : (at : ℕ) (bytes : List ℕ)
+    → All (λ it. it.start < at + length bytes) (pieces_of at bytes)
+unfolding pieces_of before
+starts_before _ [] = All-nil _
+starts_before at (byte ∷ rest) =
+    let later = pieces_of (suc at) rest in
+    let all = starts_before (suc at) rest in
+    let end = at + length (byte ∷ rest) in
+    let same : suc at + length rest ≡ end = omega only in
+    by_test (eqb byte 0) (λ zero. rw (zero, ← same) all) λ positive.
+      rw positive (new_piece at byte end later (omega only) (rw same at all))
+  where
+    new_piece : (at byte end : ℕ) (later : List Segment) → at < end
+        → All (λ it. it.start < end) later → All (λ it. it.start < end) (before at byte later)
+    new_piece at byte end [] bound _ =
+      All-cons (λ it. it.start < end) _ [] bound (All-nil _)
+    new_piece at byte end (next ∷ more) bound all =
+      let test = λ (it : Segment). it.start < end in
+      by_test (ltb (next.start - suc at) shortest_gap)
+        (λ join. rw join (All-cons test _ more bound (λ n i eq. all (suc n) i (omega only eq))))
+        λ split. rw split (All-cons test _ (next ∷ more) bound all)
+
+pub data_fits : (output : Output) (bytes : List ℕ)
+    → map segment_of output.data_segments ≡ pieces_of P.image bytes
+    → P.image + length bytes < 2 ^ 31 → DataFit output
+data_fits output bytes pieces short n it found =
+    let xs = output.data_segments in
+    let part = get_or xs n it in
+    let at = get_elem?-map segment_of xs n in
+    let here : get_elem? (pieces_of P.image bytes) n ≡ some (segment_of part) =
+      rw (← pieces, at, get_elem?-eq-get_or xs it found) refl in
+    let inside = at_bound (pieces_of P.image bytes) n here in
+    let same : get_or (pieces_of P.image bytes) n (segment_of part) ≡ segment_of part =
+      cc only (here, get_elem?-eq-get_or (pieces_of P.image bytes) (segment_of part) inside) in
+    omega only (short, rw same at (starts_before P.image bytes n (segment_of part) inside))
+
+-- The last step of assembly uses the surveyed order, including the
+-- choices for stubs, as the layout witness.
+pub assembled : (s : Source) (r : Rewrites) (statics : StaticMap) (layout : P.Layout)
+    (tree : P.Tree) (end : ℕ) (bytes : List ℕ) (output : Output) (file : List ℕ)
+    → CompleteStatics s.declarations statics layout.statics
+    → P.laid (rewritten_source s r) layout.statics 0 layout.datums
+        (P.numbered 0 layout.callees P.leaf) ≡ some (tree, end)
+    → P.image + end + length layout.callees + 8 < 2 ^ 31
+    → P.main_is_first (rewritten_source s r) layout.callees ≡ true
+    → all (P.has_static (rewritten_source s r) (P.places_in tree)) layout.statics ≡ true
+    → P.data_bytes (rewritten_source s r) layout.statics (P.places_in tree) 0 layout.datums ≡ some bytes
+    → length bytes ≡ end
+    → types_of output.imports ≡ host_types
+    → AllZip (IsFunction output) output.functions
+        (helpers ++ P.functions_of (rewritten_source s r) (P.frame_for (rewritten_source s r) tree)
+          layout.choices layout.callees)
+    → map some output.table ≡ P.table_of 0 (length layout.callees)
+    → output.pages ≡ (P.image + length bytes) / P.page + 2
+    → output.max_pages ≡ P.page
+    → map segment_of output.data_segments ≡ P.pieces_of P.image bytes
+    → ((it : Module) → IsModule output it → length file < 2 ^ 32 → file ≡ encoded_as true it)
+    → length file < 2 ^ 32
+    → SameFile s r file
+unfolding P.module_of
+assembled s r statics layout tree end bytes output file ready laid small main listed written count
+    imports code table pages maximum segments encoded short =
+    let source = rewritten_source s r in
+    let made : Module = record {
+      imports = host_types;
+      functions = helpers ++ P.functions_of source (P.frame_for source tree) layout.choices layout.callees;
+      table = P.table_of 0 (length layout.callees);
+      globals = [];
+      pages = (P.image + length bytes) / P.page + 2;
+      max_pages = P.page;
+      data_segments = P.pieces_of P.image bytes;
+    } in
+    let fits : ltb (P.image + end + length layout.callees + 8) (2 ^ 31) ≡ true = grind_qf only small in
+    let data_fit : ltb (P.image + length bytes + 8) (2 ^ 31) ≡ true = grind_qf only (small, count) in
+    let once = ready.2.1 in
+    let module_ok : P.module_of source layout ≡ some made =
+      rw (laid, fits, main, listed, once, written, data_fit) refl in
+    (layout, made, module_ok, all_values s statics layout.statics ready,
+        encoded made record {
+          imports = imports;
+          functions = code;
+          table = table;
+          globals = refl;
+          pages = pages;
+          max_pages = maximum;
+          segments = segments;
+          starts = data_fits output bytes segments (omega only (small, count));
+        } short)
+
+pub with_first : {A : Type 0} (xs : List (ℕ × A)) (id key : ℕ) (value : A)
+    → with_id ((key, value) ∷ xs) id ≡ cond (eqb key id) (some value) (with_id xs id)
+with_first xs id key value = by_test (eqb key id) (λ yes. rw yes refl) λ no. rw no refl
+
+pub after_sinking : (idx : Index Mir.Function) (id : ℕ)
+    → find (sunk_index idx) id ≡ option_map sink_function (find idx id)
+unfolding find
+after_sinking no_index _ = refl
+after_sinking (node left key f right) id =
+    by_test (eqb key id) (λ yes. rw yes refl) λ no.
+      rw (no, after_sinking left id, after_sinking right id)
+        (by_test (ltb id key) (λ yes. rw yes refl) λ no. rw no refl)
+
+pub after_checks : (idx : Index Mir.Function) (id : ℕ)
+    → find (checked_index idx) id ≡ option_map check_function (find idx id)
+unfolding find
+after_checks no_index _ = refl
+after_checks (node left key f right) id =
+    by_test (eqb key id) (λ yes. rw yes refl) λ no.
+      rw (no, after_checks left id, after_checks right id)
+        (by_test (ltb id key) (λ yes. rw yes refl) λ no. rw no refl)
+
+pub after_rewrite : (s : Source) (r : Rewrites) (id : ℕ)
+    → (rewritten_source s r).functions id ≡ option_map (rewrite r) ((original s).functions id)
+after_rewrite s Rewrites.None id =
+    elim ((original s).functions id) as (λ it. it ≡ option_map (rewrite Rewrites.None) it) [ some _ ↦ refl | none ↦ refl ]
+after_rewrite s Rewrites.Sinking id = after_sinking (indices_of s).functions id
+after_rewrite s Rewrites.SinkingAndChecks id =
+    after_checks (sunk_index (indices_of s).functions) id ∙ rw (after_sinking (indices_of s).functions id)
+      (elim ((original s).functions id) as (λ it. option_map check_function (option_map sink_function it) ≡ option_map (rewrite Rewrites.SinkingAndChecks) it) [ some _ ↦ refl | none ↦ refl ])
+
+pub function_found : (s : Source) (id : ℕ)
+    → (original s).functions id ≡ option_map (λ it. function_of it.now) (with_id s.functions id)
+function_found s id =
+    let xs = map (λ entry. (entry.0, function_of entry.1.now)) s.functions in
+    ap (λ f. f id) (finds xs refl) ∙ matching s.functions
+  where
+    matching : (xs : List (ℕ × RefValue Function))
+        → with_id (map (λ entry. (entry.0, function_of entry.1.now)) xs) id
+          ≡ option_map (λ it. function_of it.now) (with_id xs id)
+    matching [] = refl
+    matching (first ∷ rest) = by_test (eqb first.0 id)
+        (λ yes. rw yes refl) λ no. rw no (matching rest)
+
+pub entered_main : (e : Entry) (f : Mir.Function) → is_like_main (enter e f) ≡ is_like_main f
+entered_main EntryKind.Start _ = refl
+entered_main (EntryKind.Resume _ _ _) _ = refl
+
+pub sunk_main : (f : Mir.Function) (body : Option Mir.Body) → is_like_main (sunk_with f body) ≡ is_like_main f
+sunk_main _ none = refl
+sunk_main _ (some _) = refl
+
+pub checked_main : (f : Mir.Function) (plain : Bool) → is_like_main (checked_with f plain) ≡ is_like_main f
+checked_main _ true = refl
+checked_main _ false = refl
+
+pub main_signature : (f : Function) (r : Rewrites)
+    → f.generics.parameter_count ≡ 0 → length f.parameters ≡ 0 → f.result ≡ Ty.Int IntTy.U8
+    → is_like_main (rewrite r (function_of f)) ≡ true
+main_signature f r count params result =
+    let own = function_of f in
+    let rewritten : is_like_main (rewrite r own) ≡ is_like_main own =
+      elim r as (λ mode. is_like_main (rewrite mode own) ≡ is_like_main own) [
+        | Rewrites.None ↦ refl
+        | Rewrites.Sinking ↦ sunk_main own (S.sink_body (S.dead_in own) own.body)
+        | Rewrites.SinkingAndChecks ↦ checked_main (sink_function own) (Checks.plain (sink_function own).body) ∙ sunk_main own (S.sink_body (S.dead_in own) own.body)
+      ] in
+    rewritten ∙ entered_main f.entry (written_function_of f)
+      ∙ rw (count, length-map, params, result) refl
+
+pub item_kept : (old new : Table) → Extends old new → (it : Thing)
+    → Refers old it → (item new it ≡ item old it) × Refers new it
+item_kept old new grows (Thing.Function id args) inside =
+    let count = shape_length [] old.shapes in
+    let stay = same_values _ _ (values_prefix old new grows) args (λ n p eq. omega only (inside n p eq, count)) in
+    (rw stay refl, λ n p eq. omega only (inside n p eq, longer old.shapes new.shapes grows.0))
+item_kept old new grows (Thing.Descriptor id args) inside =
+    let count = shape_length [] old.shapes in
+    let stay = same_values _ _ (values_prefix old new grows) args (λ n p eq. omega only (inside n p eq, count)) in
+    (rw stay refl, λ n p eq. omega only (inside n p eq, longer old.shapes new.shapes grows.0))
+item_kept old new grows (Thing.Table n) inside =
+    let count = shape_length [] old.shapes in
+    let stay = same_value _ _ (values_prefix old new grows) n (omega only (inside, count)) in
+    (rw stay refl, omega only (inside, longer old.shapes new.shapes grows.0))
+item_kept _ _ _ (Thing.Static _) _ = (refl, tt)
+item_kept _ _ _ (Thing.Local _) _ = (refl, tt)
+
+pub number_kept : (old new : Table) → Extends old new → (n : ℕ) (it : I.Item)
+    → IsNumber old n it → IsNumber new n it
+number_kept old new grows n it (thing, found, value, inside) =
+    let (same, valid) = item_kept old new grows thing inside in
+    (thing, keeps _ _ grows.1 n thing found, same ∙ value, valid)
+
+pub part_kept : (old new : Table) → Extends old new → (part : Part) (chunk : Chunk)
+    → PartOf old part chunk → PartOf new part chunk
+part_kept old new grows (Part.Pointer n _) (C.pointer it _) (at, valid) =
+    (at, number_kept old new grows n it valid)
+part_kept _ _ _ _ _ same = same
+
+pub parts_more : (old new : Table) → Extends old new → (parts : List Part) (chunks : List Chunk)
+    → AllZip (PartOf old) parts chunks → (last : Part) (chunk : Chunk)
+    → PartOf new last chunk
+    → AllZip (PartOf new) (parts ++ [ last ]) (chunks ++ [ chunk ])
+parts_more _ _ _ [] [] _ _ _ same = (same, tt)
+parts_more _ _ _ [] (_ ∷ _) never _ _ _ = absurd never
+parts_more _ _ _ (_ ∷ _) [] never _ _ _ = absurd never
+parts_more old new grows (part ∷ parts) (chunk ∷ chunks) (first, rest) last own same =
+    (part_kept old new grows part chunk first, parts_more old new grows parts chunks rest last own same)
+
+pub points_after : (parts : List Part) (last : Part)
+    → points (parts ++ [ last ]) ≡ points parts ++ points [ last ]
+points_after [] _ = refl
+points_after (Part.Pointer _ _ ∷ rest) last = rw (points_after rest last) refl
+points_after (Part.Zeros _ ∷ rest) last = points_after rest last
+points_after (Part.Index _ ∷ rest) last = points_after rest last
+points_after (Part.Literal _ ∷ rest) last = points_after rest last
+
+
+pub more_names : (m : Meaning) (old new : Table) → Extends old new
+    → (items : List Item) (names : List ℕ) → NumberedItems old m items names
+    → (it : Item) (n : ℕ) → IsNumber new n (item_of m it)
+    → NumberedItems new m (items ++ [ it ]) (names ++ [ n ])
+more_names _ _ _ _ [] [] _ _ _ here = (here, tt)
+more_names _ _ _ _ [] (_ ∷ _) never _ _ _ = absurd never
+more_names _ _ _ _ (_ ∷ _) [] never _ _ _ = absurd never
+more_names m old new grows (it ∷ items) (n ∷ names) (first, rest) next number here =
+    (number_kept old new grows n (item_of m it) first, more_names m old new grows items names rest next number here)
+
+pub name_at : (table : Table) (m : Meaning) (items : List Item) (names : List ℕ)
+    → NumberedItems table m items names → (it : Item) (n : ℕ) → get_elem? items n ≡ some it
+    → (key : ℕ) × (get_elem? names n ≡ some key) × IsNumber table key (item_of m it)
+name_at _ _ [] _ _ _ _ never = absurd (cc only never)
+name_at _ _ (_ ∷ _) [] never _ _ _ = absurd never
+name_at _ _ (x ∷ xs) (k ∷ ks) (first, _) it zero found = let eq : x ≡ it = cc only found in (k, refl, rw (← eq) first)
+name_at t m (_ ∷ xs) (_ ∷ ks) (_, rest) it (suc n) found = name_at t m xs ks rest it n found
+
+pub resolves : (table : Table) (m : Meaning) (places : Places) (items : List Item) (names : List ℕ)
+    → IndexedItems places.numbers items → NumberedItems table m items names → NamesItems table m places names
+resolves t m places items names indexed numbered it n found =
+    name_at t m items names numbered it n (indexed it n found)
+
+-- All the places used by a function are for items it named before encoding.
+pub written_piece : (output : Output) (piece : Piece) (code : Code) (it : WS.Function)
+    → WrittenCode piece.code.now code → IsSame (names_in output piece) code it
+    → All Fits code.body → TypesFit piece.code.now → IsFunction output piece it
+written_piece output piece code it (ty, types, writes) same fits size =
+    let (holes, bytes) = writes fits size in
+    is_function_from output piece code it same ty types holes bytes
+
+pub has_number : (places : Places) (it : Item) → IsNoted places it
+    → (n : ℕ) × (number_in places it ≡ some n)
+has_number places it noted =
+    elim (number_in places it) as (λ x. number_in places it ≡ x → IsNoted places it
+        → (n : ℕ) × (number_in places it ≡ some n)) [
+      | none ↦ λ missing absent. absurd (rw missing at absent)
+      | some n ↦ λ found _. (n, found)
+    ] refl noted
+
+pub named_for : (table : Table) (m : Meaning) (output : Output) (piece : Piece)
+    (source : Mini) (tree : P.Tree) (places : Places)
+    → NamesItems table m places piece.names.now
+    → ((n : ℕ) (it : I.Item) → IsNumber table n it
+        → (pos : ℕ) × (get_elem? output.places.now n ≡ some pos)
+          × (P.places_in tree it ≡ some pos) × (pos < 2 ^ 31))
+    → output.first_own ≡ B.first_own → output.image ≡ P.image
+    → ((n : ℕ) → n < 9 → (names_in output piece).own n ≡ n)
+    → Named m (names_in output piece) places (P.frame_for source tree) 0 false
+named_for table m output piece source tree places named assigned first image own =
+    let slot : (it : Item) (n : ℕ) → number_in places it ≡ some n
+        → (pos : ℕ) × (place_in output piece n ≡ pos)
+          × (P.places_in tree (item_of m it) ≡ some pos) × (pos < 2 ^ 31) =
+      λ it n found.
+      let (key, at, known) = named it n found in
+      let (pos, here, there, bound) = assigned key (item_of m it) known in
+      (pos, rw (at, here) refl, there, bound) in
+    record {
+      places = λ it noted.
+        let (n, found) = has_number places it noted in
+        let (_, _, there, _) = slot it n found in
+        rw there refl;
+      addresses = λ it n found.
+        let (pos, at, there, bound) = slot it n found in
+        let small : P.image + pos < 2 ^ 64 = omega only bound in
+        let reduced : (P.image + pos) % 2 ^ 64 ≡ P.image + pos = grind_qf only small in
+        rw (image, at, there, reduced) (omega only bound);
+      functions = λ it n pos found there.
+        let (_, at, matched, bound) = slot it n found in
+        grind_qf only (first, at, matched, bound, there);
+      hosts = own;
+      thread = refl;
+      promoted = refl;
+      memory = own 0 (omega only);
+      calls = refl;
+    }
+
+pub made_piece : (table : Table) (m : Meaning) (source : Mini) (callee : Callee)
+    (made : Made) (output : Output) (piece : Piece) (tree : P.Tree)
+    → MadeFunction table m source callee made
+    → ((n : ℕ) (it : I.Item) → IsNumber table n it
+        → (pos : ℕ) × (get_elem? output.places.now n ≡ some pos)
+          × (P.places_in tree it ≡ some pos) × (pos < 2 ^ 31))
+    → output.first_own ≡ B.first_own → output.image ≡ P.image
+    → ((n : ℕ) → n < 9 → (names_in output piece).own n ≡ n)
+    → piece.names.now ≡ made.names
+    → (choice : B.Choice) → (encoded : Encoded)
+    → (elim made.contents [
+        | Contents.Function bytes own _ _ _ ↦ (bytes ≡ encoded) × (selected_choice own ≡ choice)
+        | _ ↦ ⊥ ])
+    → piece.code.now ≡ encoded → TypesFit encoded
+    → ((code : Code) → WrittenCode encoded code → All Fits code.body)
+    → IsFunction output piece (B.function_code (P.frame_for source tree) P.stack_bottom
+        source.declarations source.functions choice callee)
+made_piece table m source callee made output piece tree
+    (code, selection, bytes, places, contents, written, named, same) assigned first image own names choice encoded
+    found code_is fits small =
+    let compared = named_for table m output piece source tree places (rw names named) assigned first image own in
+    let matches = same (names_in output piece) (P.frame_for source tree) (own 0 (omega only)) compared in
+    let equal : (bytes ≡ encoded) × (selected_choice selection ≡ choice) =
+      same_choice made.contents selection bytes choice encoded contents found in
+    written_piece output piece code _ (rw (code_is, ← equal.0) written)
+        (rw (← equal.1) matches) (small code (rw (← equal.0) written)) (rw code_is fits)
+  where
+    same_choice : (contents : Contents) (selection : Option Choice) (bytes : Encoded)
+        (choice : B.Choice) (encoded : Encoded)
+        → (elim contents [ Contents.Function code own _ _ _ ↦ (code ≡ bytes) × (own ≡ selection) | _ ↦ ⊥ ])
+        → (elim contents [ Contents.Function code own _ _ _ ↦ (code ≡ encoded) × (selected_choice own ≡ choice) | _ ↦ ⊥ ])
+        → (bytes ≡ encoded) × (selected_choice selection ≡ choice)
+    same_choice (Contents.Function _ _ _ _ _) _ _ _ _ (left, own) (right, chosen) =
+      (sym left ∙ right, rw (← own) chosen)
+    same_choice _ _ _ _ _ never _ = absurd never

@@ -9,7 +9,7 @@ from Rattle.layout.types use concrete-Concrete as Concrete, concrete-Node as Nod
 from RattleLanguage.Types use
     a_const, array_of, instance_of, maybe_uninit_of, simd_of, to_args, witness_of
 from native.List use get_elem?
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Option use Option, none as None, some as Some
 from std.Path use ◌≡◌
 
@@ -39,3 +39,8 @@ pub record Keeps (old new : List Node) : Type 0 where
 pub record Grows (old new : List Node) (P : Meaning → Type 0) : Type 0 where
   pub keeps : Keeps old new
   pub at : (m : Meaning) → Explains m new → Explains m old × P m
+
+abbrev pub Listed : Meaning → Node → List Concrete → Type 0
+Listed m (Node.Instance list _) args = m.lists list ≡ map (value_of m) args
+Listed m (Node.Witness list _) args = m.lists list ≡ map (value_of m) args
+Listed _ _ _ = Unit

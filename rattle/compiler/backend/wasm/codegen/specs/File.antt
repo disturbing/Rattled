@@ -1,0 +1,332 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use max, min, ◌%◌, ◌+◌, ◌-◌, ◌≤◌, ◌<◌, ◌^◌
+from Rattle.wasm32.types use survey-Part as Part, survey-Contents as Contents, survey-Made as Made
+from Rattle.wasm32.specs.Interning use renumbered, OwnedItem, IsNumber
+from Rattle.wasm32.types use mini-data-Chunk as Chunk, mini-data-Datum as Datum, table-Table as Table
+from Rattle.wasm32.specs.Data use chunk_of
+from Rattle.wasm32.specs.Held use item_of
+from Rattle.wasm32.specs.Ready use Named
+from Rattle.wasm32.specs.Same use IsSame, promoted_of
+from Rattle.wasm32.specs.Emitted use Names, value_ty_of
+from Rattle.wasm32.specs.Encoded use HasHoles, filled, bytes_of, TypesFit, Fits
+from Rattle.wasm32.specs.Whole use types_of, types_named
+from Rattle.wasm32.types use
+    syntax-Function as Code, encoder-Encoded as Encoded, bodies-functions-Choice as Choice
+from RattleLanguage.Value use Callee
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+use Rattle.wasm_theory.specs.Backend.Words as W
+use Wasm.Syntax as S
+use Wasm.Encoder as E
+from RattleLemmas.Options use IfSome
+from Rattle.wasm32.types use mini-words-Item as Item, mini-program-Places as Places
+from Rattle.wasm32.specs.Placed use number_in
+from Rattle.layout.specs.Handles use Meaning
+from Rattle.layout.specs.Interpreting use Known, Owns
+from RattleLemmas.Quantifiers use All, AllZip
+from RattleUsable.Conditions use Each
+use Rattle.wasm_theory.specs.Mini.Chunks as C
+from Rattle.wasm_theory.specs.Backend.Program use shortest_gap, word_bytes
+from Wasm.Syntax use Segment
+from native.Bool use ltb
+from native.List use length, replicate, get_elem?, set, take
+from std.Bool use cond
+from Rattle.mir.specs.Items use function_of, type_definition_of, impl_of, thread_local_of
+from Rattle.mir.types use item-Declaration as Kind, item-Entry as Entry
+from Rattle.mir.specs.Types.Items.ItemFunction use Function
+from RattleLemmas.Options use MatchOption
+from Rattle.wasm_theory.specs.Backend.Sinking use sink_function
+from Rattle.wasm_theory.specs.Backend.Checks use check_function
+use RattleLanguage.Syntax as Mir
+from RattleGuarantees.Crates use with_id
+from Rattle.wasm32.types use survey-Shared as Shared
+from Rattle.wasm32.types use Source, Rewrites, survey-Things as Things
+from Rattle.wasm_theory.specs.Mini.Control use round_up
+from RattleLanguage.Options use only_if
+from native.Bool use leb
+from Rattle.wasm_theory.specs.Backend.Loading use index_of, input_ids, no_inputs
+from Rattle.wasm_theory.specs.Backend.Checks use checked_indices
+from Rattle.wasm_theory.specs.Backend.Sinking use sunk_indices
+from Rattle.wasm_theory.specs.Backend.Program use Layout, module_of
+use Rattle.wasm_theory.specs.Backend.Program as P
+use Rattle.wasm_theory.specs.Mini.Source as Mini
+from Rattle.wasm_theory.specs.Mini.Index use Indices, source_of
+from Rattle.wasm_theory.specs.Mini.Program use statics_with
+use Rattle.wasm_theory.specs.Mini.Data as D
+use Rattle.wasm_theory.specs.Mini.Item as I
+from RattleLanguage.Types use Declarations as Types
+from std.Bool use Bool
+from RattleLinuxInputs.Inputs use input_statics
+from Wasm.Encoder use encoded_as
+from Wasm.Syntax use Module
+from Prim.Native.Nat use ℕ
+from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
+from Rattle.std.specs.Collections.Hashed use Map, lookup
+from Rattle.wasm32.specs.Data use static_in
+from Rattle.wasm_theory.specs.Mini.Program use are_distinct, is_among
+from RattleLanguage.Options use bind, is_some
+from RattleLanguage.Syntax use Static
+from RattleOwnership.References use RefValue
+from native.Bool use eqb
+from std.Bool use true, false
+from std.List use List, [], map, ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub Declarations : Type 0
+Declarations = List (ℕ × RefValue Declaration)
+
+abbrev pub StaticMap : Type 0
+StaticMap = Map ℕ (RefValue Declaration)
+
+abbrev pub select : {A : Type 0} → (Declaration → Option A) → Declarations → List (ℕ × A)
+select _ [] = []
+select pick ((id, it) ∷ rest) = elim (pick it.now) [
+  | some value ↦ (id, value) ∷ select pick rest
+  | none ↦ select pick rest
+]
+
+abbrev pub entries : Declarations → List (ℕ × Static)
+entries = select static_in
+
+abbrev pub ids_of : List (ℕ × Static) → List ℕ
+ids_of = map λ it. it.0
+
+abbrev pub lookup_static : StaticMap → ℕ → Option Static
+lookup_static statics id = bind (lookup statics (eqb id)) λ it. static_in it.now
+
+abbrev pub find_static : List (ℕ × Static) → ℕ → Option Static
+find_static [] _ = none
+find_static ((key, item) ∷ rest) id = elim (eqb key id) [
+  | true ↦ some item
+  | false ↦ find_static rest id
+]
+
+abbrev pub ReadyStatics : Declarations → StaticMap → List ℕ → Type 0
+ReadyStatics ds statics ids =
+    (ids ≡ ids_of (entries ds)) × (are_distinct ids ≡ true)
+    × ((id : ℕ) → is_some (lookup statics (eqb id)) ≡ is_among ids id)
+    × ((id : ℕ) → lookup_static statics id ≡ find_static (entries ds) id)
+
+
+abbrev pub part_size : Part → ℕ
+part_size (Part.Literal bytes) = length bytes
+part_size (Part.Zeros n) = n
+part_size _ = 8
+
+abbrev pub size : List Part → ℕ
+size [] = 0
+size (first ∷ rest) = part_size first + size rest
+
+-- The pending piece may still join the first piece of the suffix.
+abbrev pub pending : (start : ℕ) → List ℕ → List Segment → List Segment
+pending _ [] later = later
+pending start (x ∷ xs) [] = [ record { start = start; contents = x ∷ xs } ]
+pending start (x ∷ xs) (first ∷ rest) =
+    let contents = x ∷ xs in
+    let gap = first.start - (start + length contents) in
+    cond (ltb gap shortest_gap)
+      (record { start = start; contents = contents ++ (replicate gap 0 ++ first.contents) } ∷ rest)
+      (record { start = start; contents = contents } ∷ first ∷ rest)
+
+abbrev pub Below : ℕ → List Segment → Type 0
+Below _ [] = Unit
+Below at (first ∷ _) = at ≤ first.start
+
+
+abbrev pub indices_of : Source → Indices
+indices_of source = record {
+  types = index_of (select (elim [ Kind.«Type» ty ↦ some (type_definition_of ty) | _ ↦ none ]) source.declarations);
+  impls = index_of (select (elim [ Kind.Impl it ↦ some (impl_of it) | _ ↦ none ]) source.declarations);
+  functions = index_of (map (λ entry. (entry.0, function_of entry.1.now)) source.functions);
+  thread_locals = index_of (select (elim [ Kind.ThreadLocal it ↦ some (thread_local_of it) | _ ↦ none ]) source.declarations);
+  statics = index_of (entries source.declarations ++ map (λ it. (it.id, it)) (input_statics no_inputs));
+}
+
+abbrev pub rewritten_indices : Rewrites → Indices → Indices
+rewritten_indices Rewrites.None it = it
+rewritten_indices Rewrites.Sinking it = sunk_indices it
+rewritten_indices Rewrites.SinkingAndChecks it = checked_indices (sunk_indices it)
+
+abbrev pub original : Source → Mini.Source
+original s = source_of s.limits (indices_of s) s.main
+
+abbrev pub rewritten_source : Source → Rewrites → Mini.Source
+rewritten_source s r = source_of s.limits (rewritten_indices r (indices_of s)) s.main
+
+abbrev pub SameFile : Source → Rewrites → List ℕ → Type 0
+SameFile s r bytes =
+    (layout : Layout) × (made : Module)
+    × (module_of (rewritten_source s r) layout ≡ some made)
+    × (statics_with (original s) layout.statics ≡ map (λ it. it.1) (entries s.declarations) ++ input_statics no_inputs)
+    × (bytes ≡ encoded_as true made)
+
+abbrev pub rewrite : Rewrites → Mir.Function → Mir.Function
+rewrite Rewrites.None it = it
+rewrite Rewrites.Sinking it = sink_function it
+rewrite Rewrites.SinkingAndChecks it = check_function (sink_function it)
+
+abbrev pub Rewritten : Function → Rewrites → Option Function → Type 0
+Rewritten f rewrites result =
+    MatchOption result
+        ((f.entry ≡ Entry.Start) × (function_of f ≡ rewrite rewrites (function_of f)))
+        (λ it. (it.entry ≡ Entry.Start) × (function_of it ≡ rewrite rewrites (function_of f)))
+
+abbrev pub at_number : List (Option Made) → ℕ → Option Made
+at_number all n = bind (get_elem? all n) λ it. it
+
+abbrev pub move_part : List ℕ → Part → Part
+move_part ns (Part.Pointer target addend) = Part.Pointer (renumbered ns target) addend
+move_part _ it = it
+
+abbrev pub moved_parts : List ℕ → Contents → Contents → Type 0
+moved_parts ns (Contents.Datum parts align) new = new ≡ Contents.Datum (map (move_part ns) parts) align
+moved_parts _ old new = new ≡ old
+
+abbrev pub moved_names : List ℕ → Made → Made → Type 0
+moved_names ns old new =
+    let names = map (renumbered ns) old.names in
+    elim old.contents [
+      | Contents.Datum _ _ ↦ (n : ℕ) → is_among new.names n ≡ is_among names n
+      | _ ↦ new.names ≡ names
+    ]
+
+abbrev pub Loader : List (ℕ × Declaration) → Type 0
+Loader inputs =
+    (map (λ it. it.0) inputs ≡ input_ids)
+    × ((decls : Types) (test : ℕ → Bool) (p : I.Places)
+        → map (λ it. bind (static_in it.1) (D.static_datum decls test p)) inputs
+          ≡ map (D.static_datum decls test p) (input_statics no_inputs))
+
+abbrev pub Loaded : List (ℕ × Declaration) → StaticMap → List ℕ → List ℕ → Type 0
+Loaded inputs statics ids earlier =
+    (ids ≡ earlier ++ map (λ it. it.0) inputs)
+    × (are_distinct ids ≡ true)
+    × ((n : ℕ) → is_some (lookup statics (eqb n)) ≡ is_among ids n)
+    × ((n : ℕ) → is_among earlier n ≡ true → is_among (map (λ it. it.0) inputs) n ≡ false)
+    × ((i : ℕ) (id : ℕ) (it : Declaration) → get_elem? inputs i ≡ some (id, it)
+        → lookup statics (eqb id) ≡ some (record { now = it }))
+
+abbrev pub CompleteStatics : Declarations → StaticMap → List ℕ → Type 0
+CompleteStatics ds statics ids =
+    (inputs : List (ℕ × Declaration)) × Loader inputs × Loaded inputs statics ids (ids_of (entries ds))
+    × ((n : ℕ) → is_among (ids_of (entries ds)) n ≡ true
+        → lookup_static statics n ≡ find_static (entries ds) n)
+
+abbrev pub datum_at : Things → ℕ → Option (List Part × ℕ)
+datum_at things n = bind (at_number things.made n) λ made.
+    elim made.contents [ Contents.Datum parts align ↦ some (parts, align) | _ ↦ none ]
+
+abbrev pub FitsAlignments : Things → List ℕ → Type 0
+FitsAlignments things items =
+    (n : ℕ) (it : List Part × ℕ) → is_among items n ≡ true → datum_at things n ≡ some it → it.1 < 2 ^ 32
+
+abbrev pub layout_from : Things → (offset : ℕ) → List ℕ → List ℕ → Option (List ℕ × ℕ)
+layout_from _ offset [] places = some (places, offset)
+layout_from things offset (first ∷ rest) places = bind (datum_at things first) λ it.
+    let at = round_up offset (max 1 it.1) in
+    layout_from things (at + size it.0) rest (set places first at)
+
+abbrev pub numbered_from : (start : ℕ) → List ℕ → List ℕ → List ℕ
+numbered_from _ [] places = places
+numbered_from start (first ∷ rest) places =
+    numbered_from (start + 1) rest (set places first start)
+
+abbrev pub position : List ℕ → ℕ → ℕ
+position places n = elim (get_elem? places n) [ some at ↦ at | none ↦ 0 ]
+
+abbrev pub part_bytes : List ℕ → ℕ → Part → List ℕ
+part_bytes _ _ (Part.Literal bytes) = bytes
+part_bytes _ _ (Part.Zeros count) = replicate count 0
+part_bytes places image (Part.Pointer target addend) =
+    word_bytes 8 (min (image + position places target + addend) (2 ^ 64 - 1))
+part_bytes places _ (Part.Index target) = word_bytes 8 (position places target)
+
+abbrev pub write_parts : List ℕ → ℕ → List Part → List ℕ
+write_parts _ _ [] = []
+write_parts places image (first ∷ rest) =
+    part_bytes places image first ++ write_parts places image rest
+
+-- Starting at a given offset, each datum is placed after the last.
+abbrev pub write_data : Things → List ℕ → ℕ → ℕ → List ℕ → Option (List ℕ)
+write_data _ _ _ _ [] = some []
+write_data things places image from (n ∷ rest) = bind (datum_at things n) λ it.
+    let at = position places n in
+    bind (only_if (leb from at) tt) λ _.
+      bind (write_data things places image (at + size it.0) rest) λ later.
+        some (replicate (at - from) 0 ++ (write_parts places image it.0 ++ later))
+
+abbrev pub Ordered : Things → List ℕ → (from end : ℕ) → List ℕ → Type 0
+Ordered _ _ from end [] = from ≡ end
+Ordered things places from end (n ∷ rest) =
+    (it : List Part × ℕ) × (datum_at things n ≡ some it)
+    × (from ≤ position places n) × (position places n + size it.0 ≤ end)
+    × Ordered things places (position places n + size it.0) end rest
+
+abbrev pub Functions : Type 0
+Functions = Map ℕ (RefValue Function)
+
+abbrev pub FunctionsOf : Source → Functions → Type 0
+FunctionsOf s f = (id : ℕ) → lookup f (eqb id) ≡ with_id s.functions id
+
+abbrev pub FreshFunctions : Shared → Type 0
+FreshFunctions shared = (functions : Functions) × (shared.functions ≡ some functions)
+    × FunctionsOf shared.source.now functions
+
+abbrev pub OwnedChunk : Known → Chunk → Type 0
+OwnedChunk types (Chunk.Pointer it _) = OwnedItem types it
+OwnedChunk _ _ = Unit
+
+abbrev pub points : List Part → List ℕ
+points [] = []
+points (Part.Pointer n _ ∷ rest) = n ∷ points rest
+points (_ ∷ rest) = points rest
+
+abbrev pub PartOf : Table → Part → C.Chunk → Type 0
+PartOf _ (Part.Literal bs) (C.literal bytes) = bs ≡ bytes
+PartOf _ (Part.Zeros n) (C.zeros count) = n ≡ count
+PartOf table (Part.Pointer n at) (C.pointer it addend) = (at ≡ addend) × IsNumber table n it
+PartOf _ _ _ = ⊥
+
+abbrev pub MadeDatum : Table → Meaning → Datum → Made → Type 0
+MadeDatum table m d made =
+    (parts : List Part) × (made.contents ≡ Contents.Datum parts d.align)
+    × (made.names ≡ points parts)
+    × AllZip (PartOf table) parts (map (chunk_of m) d.chunks)
+
+abbrev pub NumberedItems : Table → Meaning → List Item → List ℕ → Type 0
+NumberedItems table m items ns =
+    AllZip (λ it n. IsNumber table n (item_of m it)) items ns
+
+abbrev pub NamesItems : Table → Meaning → Places → List ℕ → Type 0
+NamesItems table m places ns =
+    (it : Item) (n : ℕ) → number_in places it ≡ some n
+    → (key : ℕ) × (get_elem? ns n ≡ some key) × IsNumber table key (item_of m it)
+
+abbrev pub selected_choice : Option Choice → B.Choice
+selected_choice none = B.as_stub
+selected_choice (some c) = B.with_homes (map promoted_of c.own) c.kept
+
+abbrev pub WrittenCode : Encoded → Code → Type 0
+WrittenCode encoded code =
+    (encoded.ty ≡ code.ty)
+    × (types_of encoded.types ≡ E.distinct [] (types_named code.body))
+    × (All Fits code.body → TypesFit encoded → HasHoles encoded
+      × ((names : Names) (index : S.FunctionType → ℕ) → filled names index encoded
+        ≡ E.vector (length (E.runs_of (map value_ty_of code.locals)))
+            (E.local_groups (E.runs_of (map value_ty_of code.locals)))
+          ++ (bytes_of names index code.body ++ [ 0x0b ])))
+
+abbrev pub MadeFunction : Table → Meaning → Mini.Source → Callee → Made → Type 0
+MadeFunction table m source callee made =
+    (code : Code) × (choice : Option Choice) × (encoded : Encoded) × (places : Places)
+    × (elim made.contents [ Contents.Function bytes own _ _ _ ↦ (bytes ≡ encoded) × (own ≡ choice)
+        | _ ↦ ⊥ ])
+    × WrittenCode encoded code
+    × NamesItems table m places made.names
+    × ((names : Names) (frame : W.Frame) → names.own 0 ≡ 0
+        → Named m names places frame 0 false
+        → IsSame names code (B.function_code frame P.stack_bottom source.declarations source.functions
+          (selected_choice choice) callee))
+

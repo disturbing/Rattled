@@ -4,6 +4,20 @@
 //! The whole program, as one module. The counterpart of `WasmBackend.Program`, which says what is where in
 //! memory.
 
+ghost { use Rattle.wasm_theory.specs.Backend.Program as P };
+ghost { from Rattle.wasm32.specs.File use FreshFunctions, rewritten_source };
+ghost { from Rattle.wasm32.specs.Interning use item };
+ghost { from Rattle.wasm_theory.specs.Mini.Item use function_item };
+ghost { from std.Bool use true };
+ghost { from Rattle.wasm32.specs.Whole use segment_of };
+ghost { from Rattle.wasm32.specs.Same use IsSame };
+ghost { from Rattle.wasm32.specs.Emitted use Names };
+ghost { from Rattle.wasm32.specs.File use numbered_from, size, datum_at, position, layout_from, FitsAlignments, Ordered, write_parts, write_data };
+ghost { from std.List use map, [], ◌∷◌ };
+ghost { from native.List use get_elem?, set, replicate };
+ghost { from std.Option use some, none };
+ghost { from RattleLemmas.Results use IfOk };
+
 use crate::bodies::{CALLS_SYSTEM, FIRST_OWN, IN_A_PROGRAM, OVERFLOWS, host_types};
 use crate::calls::EXIT_NUMBER;
 use crate::encoder::{Encoded, Module, Piece, encoded_as_importing};
@@ -90,7 +104,16 @@ impl fmt::Display for Error {
 }
 
 /// No generic arguments, no parameters, and a `u8` for the exit status.
-fn main_is_first(shared: &Shared<'_>, things: &Things, main: ItemId, layout: &Layout) -> bool {
+fn main_is_first(shared: &Shared<'_>, things: &Things, main: ItemId, layout: &Layout) -> bool
+    ensures {
+        FreshFunctions shared.now → main ≡ shared.now.source.now.main → result ≡ true
+        → (callee : _) → (rest : _) → (n : _) → (thing : _)
+        → layout.now.callees ≡ n ∷ rest
+        → get_elem? things.now.table.things n ≡ some thing
+        → item things.now.table thing ≡ function_item callee
+        → P.main_is_first (rewritten_source shared.now.source.now shared.now.mode.rewrites) (callee ∷ []) ≡ true
+    }
+{
     let first = layout.callees.first().and_then(|it| things.table.thing(*it));
     let (Some(Thing::Function(id, generic_args)), Some(found)) = (first, shared.function_at(&things.sources, main)) else {
         return false;
@@ -104,14 +127,18 @@ fn main_is_first(shared: &Shared<'_>, things: &Things, main: ItemId, layout: &La
 }
 
 /// A datum's parts, and their alignment.
-pub fn datum_of<'t>(things: &'t Things, thing: u32) -> Result<(&'t [Part], u64), Error> {
+pub fn datum_of<'t>(things: &'t Things, thing: u32) -> Result<(&'t [Part], u64), Error>
+    ensures { IfOk result λ it. datum_at things.now thing ≡ some (it.0.now, it.1) }
+{
     match things.made(thing) {
         Some(Made { contents: Contents::Datum { parts, align }, .. }) => Ok((parts.as_slice(), *align)),
         _ => Err(Error::Datum(describe(things.table.thing(thing)))),
     }
 }
 
-fn size_of(parts: &[Part]) -> u64 {
+fn size_of(parts: &[Part]) -> u64
+    ensures { result ≡ min (size parts.now) (2 ^ 64 - 1) }
+{
     let mut size: u64 = 0;
     for it in parts {
         size = size.saturating_add(match it {
@@ -124,7 +151,12 @@ fn size_of(parts: &[Part]) -> u64 {
 }
 
 /// Every datum after the last. It gives where the last ends.
-pub fn laid(things: &Things, layout: &Layout, places: &mut Vec<u64>) -> Result<u64, Error> {
+pub fn laid(things: &Things, layout: &Layout, places: &mut Vec<u64>) -> Result<u64, Error>
+    ensures {
+        IfOk result λ end. FitsAlignments things.now layout.now.datums → end < 2 ^ 31
+        → layout_from things.now 0 layout.now.datums places.old ≡ some (places.new, end)
+    }
+{
     let mut offset = 0;
     for thing in &layout.datums {
         let (parts, align) = datum_of(things, *thing)?;
@@ -135,18 +167,27 @@ pub fn laid(things: &Things, layout: &Layout, places: &mut Vec<u64>) -> Result<u
     Ok(offset)
 }
 
-pub fn set_place(places: &mut Vec<u64>, thing: u32, place: u64) {
+pub fn set_place(places: &mut Vec<u64>, thing: u32, place: u64)
+    ensures { places.new ≡ set places.old thing place }
+{
     if let Some(slot) = places.get_mut(thing as usize) {
         *slot = place;
     }
 }
 
 /// Every thing that something names has a place.
-fn place_of(places: &[u64], thing: u32) -> u64 {
+fn place_of(places: &[u64], thing: u32) -> u64
+    ensures { result ≡ position places.now thing }
+{
     places.get(thing as usize).copied().unwrap_or(0)
 }
 
-pub fn data_bytes(things: &Things, layout: &Layout, places: &[u64], image: u64) -> Result<Vec<u8>, Error> {
+pub fn data_bytes(things: &Things, layout: &Layout, places: &[u64], image: u64) -> Result<Vec<u8>, Error>
+    ensures {
+        (end : ℕ) → end < 2 ^ 31 → Ordered things.now places.now 0 end layout.now.datums
+        → IfOk result λ bytes. (length bytes ≡ end) × (write_data things.now places.now image 0 layout.now.datums ≡ some bytes)
+    }
+{
     let mut found = Vec::new();
     for thing in &layout.datums {
         let (parts, align) = datum_of(things, *thing)?;
@@ -155,21 +196,54 @@ pub fn data_bytes(things: &Things, layout: &Layout, places: &[u64], image: u64) 
             return Err(Error::Alignment);
         }
         found.resize(at as usize, 0);
-        for part in parts {
-            match part {
-                Part::Literal(bytes) => found.extend_from_slice(bytes),
-                Part::Zeros(size) => found.resize(found.len().saturating_add(*size as usize), 0),
-                Part::Pointer(target, addend) => {
-                    let address = image.saturating_add(place_of(places, *target)).saturating_add(*addend);
-                    found.extend_from_slice(&address.to_le_bytes());
-                }
-                Part::Index(function) => {
-                    found.extend_from_slice(&place_of(places, *function).to_le_bytes());
-                }
+        write_parts(&mut found, places, image, parts);
+    }
+    Ok(found)
+}
+
+fn write_parts(found: &mut Vec<u8>, places: &[u64], image: u64, parts: &[Part])
+    ensures {
+        length found.old + size parts.now < 2 ^ 64
+        → found.new ≡ found.old ++ write_parts places.now image parts.now
+    }
+{
+    for part in parts {
+        match part {
+            Part::Literal(bytes) => found.extend_from_slice(bytes),
+            Part::Zeros(size) => found.resize(found.len().saturating_add(*size as usize), 0),
+            Part::Pointer(target, addend) => {
+                let address = image.saturating_add(place_of(places, *target)).saturating_add(*addend);
+                found.extend_from_slice(&address.to_le_bytes());
+            }
+            Part::Index(function) => {
+                found.extend_from_slice(&place_of(places, *function).to_le_bytes());
             }
         }
     }
-    Ok(found)
+}
+
+/// The entries in the function table and the places for function references
+/// use the same order. The latter count from zero, before the imports and helpers.
+fn function_places(callees: &[u32], count: usize) -> Vec<u64>
+    ensures { result ≡ numbered_from 0 callees.now (replicate count 0) }
+{
+    let mut places = vec![0u64; count];
+    let mut index: u64 = 0;
+    for callee in callees {
+        set_place(&mut places, *callee, index);
+        index = index.saturating_add(1);
+    }
+    places
+}
+
+fn function_table(count: usize) -> Vec<u64>
+    ensures { count < 2 ^ 31 → map some result ≡ P.table_of 0 count }
+{
+    let mut table = Vec::new();
+    for i in 0..count {
+        table.push(FIRST_OWN.saturating_add(i as u64));
+    }
+    table
 }
 
 /// The module's bytes.
@@ -186,12 +260,8 @@ pub fn module_of(
             return Err(Error::Static(*id));
         }
     }
-    let mut places = vec![0u64; things.table.things().len()];
-    let mut index: u64 = 0;
-    for callee in &layout.callees {
-        set_place(&mut places, *callee, index);
-        index = index.saturating_add(1);
-    }
+    let mut places = function_places(&layout.callees, things.table.things().len());
+    let index = layout.callees.len() as u64;
     let end = laid(things, layout, &mut places)?;
     if IMAGE.saturating_add(end).saturating_add(index).saturating_add(8) >= 1 << 31 {
         return Err(Error::TooLarge);
@@ -201,7 +271,7 @@ pub fn module_of(
     }
     let bytes = data_bytes(things, layout, &places, IMAGE)?;
 
-    let (mut before, mut table) = (Vec::new(), Vec::new());
+    let mut before = Vec::new();
     for it in &helpers() {
         before.push(Encoded::of(it));
     }
@@ -215,7 +285,6 @@ pub fn module_of(
             return Err(Error::Main);
         };
         functions.push(Piece { code, names });
-        table.push(FIRST_OWN.saturating_add(table.len() as u64));
     }
     functions.push(Piece { code: &last, names: &[] });
 
@@ -226,7 +295,7 @@ pub fn module_of(
         image: IMAGE,
         first_own: FIRST_OWN,
         own: &IN_A_PROGRAM,
-        table,
+        table: function_table(layout.callees.len()),
         pages: (IMAGE + bytes.len() as u64) / PAGE + 2,
         max_pages: PAGE,
         data_segments: pieces_of(IMAGE, &bytes),
@@ -235,7 +304,9 @@ pub fn module_of(
 
 /// The data in pieces between long runs of zeros. A piece starts and ends with a byte that isn't 0. The AnTT function
 /// goes from the last byte to the first, and gives the same pieces.
-pub fn pieces_of(start: u64, bytes: &[u8]) -> Vec<Segment> {
+pub fn pieces_of(start: u64, bytes: &[u8]) -> Vec<Segment>
+    ensures { start + length bytes.now < 2 ^ 64 → map segment_of result ≡ P.pieces_of start bytes.now }
+{
     let mut found = Vec::new();
     let (mut from, mut contents) = (start, Vec::new());
     let (mut at, mut zeros) = (start, 0usize);
@@ -263,19 +334,27 @@ pub fn pieces_of(start: u64, bytes: &[u8]) -> Vec<Segment> {
 }
 
 /// Calls `main`, and exits with what it returns.
-fn entry() -> Function {
+fn entry() -> Function
+    ensures {
+        (names : Names) → names.own types.bodies-FIRST_OWN ≡ types.bodies-FIRST_OWN
+        → names.own types.bodies-CALLS_SYSTEM ≡ types.bodies-CALLS_SYSTEM → IsSame names result P.entry
+    }
+{
     let mut body = Vec::new();
     number_code(&mut body, EXIT_NUMBER);
     number_code(&mut body, FIRST_FRAME);
     number_code(&mut body, IMAGE);
-    for _ in 0..4 {
-        number_code(&mut body, 0);
-    }
+    number_code(&mut body, 0);
+    number_code(&mut body, 0);
+    number_code(&mut body, 0);
+    number_code(&mut body, 0);
     body.push(Instr::Call(FIRST_OWN));
     body.push(Instr::Drop);
-    for _ in 0..5 {
-        number_code(&mut body, 0);
-    }
+    number_code(&mut body, 0);
+    number_code(&mut body, 0);
+    number_code(&mut body, 0);
+    number_code(&mut body, 0);
+    number_code(&mut body, 0);
     body.push(Instr::Call(CALLS_SYSTEM));
     body.push(Instr::Drop);
     Function { ty: plain(), locals: Vec::new(), body }

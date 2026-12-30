@@ -23,6 +23,7 @@ ghost { from Rattle.std.specs.Collections.Hashed use referent as option_copied }
 ghost { from RattleLanguage.Layout use extent_of, layout_of, shape_of };
 ghost { from RattleLanguage.Options use is_some };
 ghost { from RattleLanguage.Types use array_of, instantiate, part_of, simd_of };
+ghost { from Rattle.layout.specs.Interpreting use ListsArguments };
 ghost { from RattleLemmas.Options use IfSome, MatchOption };
 ghost { from RattleLemmas.Results use IfErr, IfOk, MatchResult, OnOk };
 ghost { from RattleUsable.Conditions use Each };
@@ -213,6 +214,9 @@ impl<'a> Types<'a> {
         ensures owned { Each (Owns self.now) result }
         ensures element {
             (view : View) → Shows self.now handle view → least_arguments view ≤ length result
+        }
+        ensures values {
+            (m : Meaning) → IsMeaningOf m self.now → ListsArguments m (value_of m handle) result
         }
     {
         self.table.nodes.arguments_of(handle)
