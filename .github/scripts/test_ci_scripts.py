@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests what decides which compiler, tests and shared results CI takes: toolchain.py, affected.py, bazel-cache.sh,
-workflow_rules.py, known_failures.py, issues.py, train.py, release_check.py, public-cache.py
+workflow_rules.py, known_failures.py, issues.py, release_check.py, public-cache.py
 and the last jobs of ci.yml and release-check.yml."""
 
 import base64
@@ -14,6 +14,7 @@ import io
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -33,8 +34,8 @@ def load(name):
     return module
 
 
-toolchain, affected, rules, known, issues, train, release, public = (
-    load(it) for it in ["toolchain", "affected", "workflow_rules", "known_failures", "issues", "train", "release_check", "public-cache"])
+toolchain, affected, rules, known, issues, release, public = (
+    load(it) for it in ["toolchain", "affected", "workflow_rules", "known_failures", "issues", "release_check", "public-cache"])
 
 
 class Tree(unittest.TestCase):
@@ -659,21 +660,13 @@ class Cache(unittest.TestCase):
 class Rules(unittest.TestCase):
     WORKFLOWS = HERE.parent / "workflows"
 
-    def test_a_train_that_waited_starts_from_the_newest_main(self):
-        jobs = rules.load(self.WORKFLOWS / "train.yml")["jobs"]
-        found = {name: [it["with"]["ref"] for it in job["steps"] if it.get("uses", "").startswith("actions/checkout@")]
-                 for name, job in jobs.items()}
-        tested = ["${{ needs.board.outputs.main }}"]
-        self.assertEqual(found, {"board": ["main"], "tell": tested, "ride": tested, "next": [], "land": tested})
-        self.assertEqual(jobs["board"]["outputs"]["main"], "${{ steps.board.outputs.main }}")
-
     def test_the_workflows_keep_them(self):
         self.assertEqual(rules.check(self.WORKFLOWS), [])
 
     def broken(self, name, change):
         workflow = copy.deepcopy(rules.load(self.WORKFLOWS / name))
         change(workflow, workflow["jobs"])
-        return " ".join({rules.FULL: rules.full, rules.TRAIN: rules.train, rules.PUBLIC: rules.public}.get(name, rules.others)(name, workflow))
+        return " ".join({rules.FULL: rules.full, rules.PUBLIC: rules.public}.get(name, rules.others)(name, workflow))
 
     def test_a_pull_request_cannot_take_what_main_has(self):
         secret = {"env": {"X": "${{ secrets.BATTLESHIP_BAZEL_CACHE_WRITER }}"}}
@@ -688,31 +681,6 @@ class Rules(unittest.TestCase):
         ]:
             with self.subTest(message):
                 self.assertIn(message, self.broken("ci.yml", change))
-
-    def test_only_the_trains_jobs_that_run_nothing_of_it_may_write(self):
-        for message, change in [
-            ("job ride must not have a right", lambda _, jobs: jobs["ride"].update(permissions={"contents": "write"})),
-            ("job ride must not take a secret", lambda _, jobs: jobs["ride"].update(environment="main-cache")),
-            ("job land must need vars.TRAIN_LANDS", lambda _, jobs: jobs["land"].update({"if": rules.ON_MAIN})),
-            ("job land must need vars.TRAIN_LANDS", lambda _, jobs: jobs["land"].update({"runs-on": "battleship-16core"})),
-            ("must run nothing of the pull requests", lambda _, jobs: jobs["land"]["steps"].append({"run": "train.py ride"})),
-            *(("job tell must not have a right", lambda _, jobs, name=name: jobs["tell"]["permissions"].update({name: "write"}))
-              for name in ("contents", "issues", "actions", "id-token")),
-            ("job tell must not have a right", lambda _, jobs: jobs["tell"].update(permissions="write-all")),
-            ("job board must not have a right", lambda _, jobs: jobs["board"]["permissions"].update({"pull-requests": "write"})),
-            ("job ride must not have a right", lambda _, jobs: jobs["ride"].update(permissions={"pull-requests": "write"})),
-            ("job land must not have a right", lambda _, jobs: jobs["land"]["permissions"].update({"issues": "write"})),
-            ("job tell must need vars.TRAIN_LANDS", lambda _, jobs: jobs["tell"].update({"if": rules.ON_MAIN})),
-            ("job tell must need vars.TRAIN_LANDS", lambda _, jobs: jobs["tell"].update({"runs-on": "battleship-16core"})),
-            ("job tell must run nothing", lambda _, jobs: jobs["tell"]["steps"].append({"run": "train.py ride"})),
-            ("job tell must run nothing", lambda _, jobs: jobs["tell"]["steps"].append({"run": ".github/scripts/build-from-published.sh"})),
-            ("only by its schedule", lambda it, _: it["on"].update(pull_request=None)),
-            ("after no workflow but ci", lambda it, _: it["on"]["workflow_run"].update(workflows=["ci", "antt"])),
-            ("must not read its event", lambda _, jobs: jobs["ride"]["steps"].append({"run": "echo ${{ github.event.workflow_run.head_branch }}"})),
-            ("job board must need", lambda _, jobs: jobs["board"].pop("if")),
-        ]:
-            with self.subTest(message):
-                self.assertIn(message, self.broken("train.yml", change))
 
     def test_the_public_cache_is_written_only_by_a_job_that_builds_nothing(self):
         for message, change in [
@@ -980,6 +948,26 @@ class Judging(unittest.TestCase):
         self.assertEqual(known.notes(once, report, "c0ffee", "https://run/1"), once)
 
 
+class Reviews(unittest.TestCase):
+    # A group is tested with its own copies of these, and each could make its own test weaker: CI and what it calls, what
+    # Bazel reads for each target or would run in its own place, and what a Python program in ci.yml would import.
+    JUDGES = [".github/**", ".battleship/**", "rattle/*.bazel*", "rattle/**/*.bzl", "rattle/compiler/test-harness/**",
+              "rattle/tools/bazel*", "rattle/tools/contract-guard/**", "rattle/compiler/backend/wasm/tests/*.py",
+              "rattle/compiler/backend/wasm/tests/native/*.py", "antt/tools/par-tests/**", "antt/rust-toolchain.toml", "*.py"]
+
+    def test_the_train_leaves_the_trusted_base_to_a_reviewer(self):
+        """The merge train reads .battleship/train.json, and a reviewer the list in AI_REVIEWER_RULES.md."""
+        rules_text = (HERE.parent / "AI_REVIEWER_RULES.md").read_text(encoding="utf-8")
+        listed = re.search(r"^### Trusted base .*?^```\n(.*?)^```$", rules_text, re.MULTILINE | re.DOTALL)[1].split()
+        setting = json.loads((HERE.parents[1] / ".battleship/train.json").read_text(encoding="utf-8"))
+        self.assertGreater(len(listed), 0)
+        # A verdict against it holds whatever label it has.
+        self.assertEqual(setting["rejected"], ["REJECT_"])
+        self.assertEqual(setting["review"], {
+            "label": "reviewed", "titles": ["NEEDS_TRUSTED_BASE_REVIEW"], "commits": ["Contract-Change:"],
+            "paths": [*self.JUDGES, *listed]})
+
+
 class Issues(unittest.TestCase):
     """A few full runs after each other, with the issues that GitHub would have."""
 
@@ -1061,529 +1049,6 @@ class Issues(unittest.TestCase):
         self.assertEqual({name: it["number"] for name, it in found.items()}, {"x": 1})
 
 
-class Riding(unittest.TestCase):
-    """Who has to leave, with a made-up world in place of Bazel."""
-
-    def ride(self, count, breaks, alone=None, flaky=(), stop_at=None):
-        """breaks(numbers) gives the failures of main with these on it."""
-        self.trials = []
-
-        def trial(riders, names):
-            numbers = [it["number"] for it in riders]
-            self.trials.append((numbers, names))
-            if len(self.trials) == stop_at:
-                raise train.Stop("no time")
-            found = dict(alone or {}) | breaks(numbers)
-            if len(self.trials) <= len(flaky):
-                found |= flaky[len(self.trials) - 1]
-            return {name: errors for name, errors in found.items() if names is None or name in names}
-
-        result = train.ride([{"number": it, "title": "", "head": f"h{it}"} for it in range(1, count + 1)], trial)
-        return [it["number"] for it in result["landing"]], [it["number"] for it in result["left"]], result
-
-    def test_a_good_group_lands_after_one_trial(self):
-        self.assertEqual(self.ride(5, lambda _: {})[:2], ([1, 2, 3, 4, 5], []))
-        self.assertEqual(len(self.trials), 1)
-        self.assertEqual(self.ride(0, lambda _: {})[:2], ([], []))
-
-    def test_each_culprit_leaves_and_the_others_land(self):
-        for count in (1, 2, 5, 8):
-            for culprit in range(1, count + 1):
-                with self.subTest(count=count, culprit=culprit):
-                    landing, left, result = self.ride(count, lambda them: {"t": {"e"}} if culprit in them else {})
-                    self.assertEqual((left, culprit in landing, len(landing)), ([culprit], False, count - 1))
-                    self.assertEqual(result["left"][0]["failures"], {"t": ["e"]})
-        landing, left, _ = self.ride(6, lambda them: {f"t{it}": {"e"} for it in (2, 5) if it in them})
-        self.assertEqual((landing, sorted(left)), ([1, 3, 4, 6], [2, 5]))
-
-    def test_of_two_that_do_not_go_together_the_later_leaves(self):
-        landing, left, result = self.ride(4, lambda them: {"t": {"e"}} if {2, 4} <= set(them) else {})
-        self.assertEqual((landing, left), ([1, 2, 3], [4]))
-        self.assertEqual(result["left"][0]["after"], [1, 2, 3])
-
-    def test_only_the_same_test_failing_again_counts(self):
-        landing, left, result = self.ride(3, lambda _: {}, flaky=[{"a": {"e"}}, {"b": {"e"}}])
-        self.assertEqual((landing, left), ([1, 2, 3], []))
-        self.assertIn("a failed once", result["notes"][0])
-
-    def test_nobody_is_blamed_for_what_main_fails(self):
-        landing, left, result = self.ride(3, lambda _: {}, alone={"t": {"e"}})
-        self.assertEqual((landing, left), ([1, 2, 3], []))
-        self.assertIn("on main too", result["notes"][0])
-        worse = self.ride(3, lambda them: {"t": {"e", "f"}} if 2 in them else {}, alone={"t": {"e"}})
-        self.assertEqual((worse[:2], worse[2]["left"][0]["failures"]), (([1, 3], [2]), {"t": ["f"]}))
-
-    def test_without_an_answer_nothing_lands(self):
-        landing, left, result = self.ride(4, lambda them: {"t": {"e"}} if 3 in them else {}, stop_at=4)
-        self.assertEqual((landing, left, result["stopped"]), ([], [], "no time"))
-
-    def test_the_window_grows_by_two_and_halves(self):
-        self.assertEqual([train.next_window(it, True) for it in (1, 4, 15, 16)], [3, 6, 16, 16])
-        self.assertEqual([train.next_window(it, False) for it in (16, 3, 1)], [8, 1, 1])
-        self.assertEqual(train.window_of(["board", "next: up to ", "next: up to 6", "next: up to 8"]), 6)
-        self.assertEqual(train.window_of(["next: up to 99"]), train.MOST)
-        self.assertEqual(train.window_of([]), train.FIRST)
-
-    def test_a_run_that_just_ended_can_be_read(self):
-        """GitHub doesn't find `runs/ID/jobs` for some minutes after a run ended, but finds those of its attempt."""
-        jobs = {}
-
-        def run(*words, body=None):
-            address = next(it for it in words if it.startswith("repos/"))
-            if "/workflows/" in address:
-                return "[7, 2]\n[6, 1]\n"
-            if "/attempts/" not in address:
-                raise train.Stop("Not Found (HTTP 404)")
-            return jobs[address.removeprefix("repos/o/r/actions/runs/")]
-
-        jobs |= {"7/attempts/2/jobs": "", "6/attempts/1/jobs": '"board"\n"next: up to 6"\n'}
-        self.assertEqual(train.last_window("o/r", run), 6)
-        full, light = "full-good", "What landed, and the small suite"
-        for newest, older, good in [
-            ([], [[full, "failure"]], False), ([[full, "success"]], [[full, "failure"]], True), ([[full, "skipped"]], [], True),
-            ([[light, "failure"]], [[full, "success"]], False), ([[light, "success"]], [[full, "failure"]], True),
-            ([[full, "skipped"], [light, "success"]], [[light, "failure"]], True),
-            # The job itself also fails if it never got to its tests.
-            ([["light-check", "failure"], [light, "skipped"]], [[light, "success"]], True), ([["full-good", None]], [[light, "failure"]], False),
-        ]:
-            jobs |= {"7/attempts/2/jobs": "\n".join(map(json.dumps, newest)), "6/attempts/1/jobs": "\n".join(map(json.dumps, older))}
-            self.assertEqual(train.is_main_good("o/r", run), good, (newest, older))
-
-    def test_it_reads_names_that_full_yml_has(self):
-        jobs = rules.load(HERE.parent / "workflows/full.yml")["jobs"]
-        self.assertEqual(train.VERDICTS, (jobs["good"]["name"], next(it["name"] for it in jobs["light"]["steps"] if "run-light.sh" in it.get("run", ""))))
-
-    def pull(self, number, **other):
-        return {"number": number, "title": "", "head": "c0ffee", "draft": False, "base": "main", "from": "o/r", "labels": [],
-                "files": ["rattle/a.rt"], "check": "success", "reviewed": False, "has_left": False, "acknowledges": False,
-                "is_cut": False, "may_write": True} | other
-
-    TRUSTED = train.trusted_base("### Trusted base → `X`\n\n```\nrattle/logic/**\nlib/**/specs/**\none.sh\n```\n")
-
-    def test_who_may_ride(self):
-        pulls = [self.pull(9), self.pull(1), self.pull(2, draft=True), self.pull(3, **{"from": "else/r"}), self.pull(4, **{"from": None}),
-                 self.pull(5, check="failure"), self.pull(6, files=[".github/workflows/ci.yml"]), self.pull(7, files=[train.LIST]),
-                 self.pull(8, base="other"), self.pull(10, labels=[train.FIXES])]
-        riders, waiting = train.board(pulls, "o/r", 3, True, self.TRUSTED)
-        self.assertEqual([it["number"] for it in riders], [1, 7, 9])
-        self.assertEqual([it["number"] for it in waiting], [2, 3, 4, 5, 6, 8, 10])
-        self.assertEqual([it["number"] for it in train.board(pulls, "o/r", 3, False, self.TRUSTED)[0]], [10])
-
-    CHANGES = (["rattle/a.rt"], [".github/scripts/train.py"], [".github/AI_REVIEWER_RULES.md"], [train.LIST])
-
-    def test_a_change_of_ci_rides(self):
-        for files in self.CHANGES:
-            self.assertIsNone(train.why_not(self.pull(1, files=files), "o/r", self.TRUSTED), files)
-        for files in [[".github/workflows/ci.yml"], ["a", ".github/workflows/new.yml"]]:
-            self.assertIn("changes a workflow", train.why_not(self.pull(1, files=files), "o/r", self.TRUSTED), files)
-
-    def test_a_change_of_ci_that_acknowledges_itself_waits_for_a_review(self):
-        # The contract guard wants that line for each file in .github.
-        pull = self.pull(1, files=[".github/scripts/train.py"], acknowledges=True)
-        self.assertIn("has to put the label", train.why_not(pull, "o/r", self.TRUSTED))
-        self.assertIsNone(train.why_not(pull | {"labels": [train.REVIEWED], "reviewed": True}, "o/r", self.TRUSTED))
-
-    def test_a_fork_waits_for_a_person_whatever_else_holds(self):
-        for files in self.CHANGES:
-            for whence in ["else/r", None]:
-                pull = self.pull(1, files=files, labels=[train.REVIEWED, train.FIXES], reviewed=True, **{"from": whence})
-                self.assertIn("comes from a fork", train.why_not(pull, "o/r", self.TRUSTED))
-
-    def test_an_author_who_may_not_write_waits_for_a_person_whatever_else_holds(self):
-        for files in self.CHANGES:
-            pull = self.pull(1, files=files, labels=[train.REVIEWED, train.FIXES], reviewed=True, may_write=False)
-            self.assertIn("may write to this repository", train.why_not(pull, "o/r", self.TRUSTED))
-
-    def test_the_trusted_base_is_what_the_rules_list(self):
-        for path, is_trusted in {"rattle/logic/a/b.rt": True, "lib/specs/a": True, "lib/x/y/specs/a": True, "one.sh": True,
-                                 "rattle/logical/a": False, "lib/x/specsheet": False, "a/one.sh": False, "onexsh": False}.items():
-            self.assertEqual(bool(self.TRUSTED.fullmatch(path)), is_trusted, path)
-        real = train.trusted_base(train.RULES.read_text(encoding="utf-8"))
-        self.assertTrue(real.fullmatch("rattle/compiler/driver/specs/Allows.antt"))
-        self.assertFalse(real.fullmatch("README.md"))
-        with self.assertRaisesRegex(train.Stop, "no trusted base"):
-            train.trusted_base("# Rules")
-
-    def test_only_what_asks_for_a_person_waits_for_one(self):
-        asks, touches, ok = {"title": "NEEDS_TRUSTED_BASE_REVIEW: t"}, {"files": ["a", "one.sh"]}, {"labels": [train.REVIEWED], "reviewed": True}
-        for pull, reason in [({}, None), (asks, "its title asks"), (touches, "it touches the trusted base"), (asks | ok, None), (touches | ok, None),
-                             (touches | ok | {"reviewed": False}, "pushed to after"), (touches | {"reviewed": True}, "has to put the label"),
-                             (ok | {"title": "REJECT_POLICY: t"}, "against it"), ({"has_left": True}, "after a push"),
-                             ({"acknowledges": True}, "acknowledges a changed contract"), ({"acknowledges": True} | ok, None),
-                             ({"is_cut": True} | ok, "doesn't list all")]:
-            found = train.why_not(self.pull(1, **pull), "o/r", self.TRUSTED)
-            self.assertIn(reason, found) if reason else self.assertIsNone(found)
-        riders, _ = train.board([self.pull(1), self.pull(2, **touches, **ok), self.pull(3, acknowledges=True, **ok)], "o/r", 3, True, self.TRUSTED)
-        self.assertEqual([it["asks"] for it in riders], [False, True, True])
-
-    def ready(self, events=(), told="other", messages=("a", "b"), files=(("a", None), ("b", "c")), started=("t1", "t3"), may="none", app="", **pull):
-        """What `ready` makes of GitHub's answers for one pull request."""
-        answers = {
-            "/check-runs": [{"at": "2", "is": "failure"}, {"at": "1", "is": "success"}],
-            "/events": [{"event": event, "at": at, "label": label} for event, at, label in events],
-            "/comments": ["\n\n".join(train.letter({"after": [], "failures": {}}, told, "main", "run"))],
-            "/files": files, "/commits?": messages, "/pulls?": [7], "/ci.yml/runs": started,
-        }
-        one = {"head": {"sha": "h", "ref": "a/b", "repo": None}, "number": 7, "user": {"login": "me[bot]"}, "title": "t", "draft": False, "base": {"ref": "main"}, "labels": [],
-               "changed_files": 2, "commits": 2} | pull
-        self.asked = []
-
-        def gh(*words):
-            address = words[1] if words[0] == "--paginate" else words[0]
-            self.asked.append(address)
-            if address.endswith("/permission"):
-                if may is None:
-                    raise train.Stop("Not Found (HTTP 404)")
-                return json.dumps({"permission": may, "role_name": "other"})
-            return next(("\n".join(json.dumps(it) for it in listed) for part, listed in answers.items() if part in address), json.dumps(one))
-
-        return next(iter(train.ready("o/r", gh, app)))
-
-    def test_what_ci_said_last_counts(self):
-        found = self.ready()
-        self.assertEqual((found["check"], found["files"], found["from"]), ("failure", ["a", "b", "c"], None))
-        self.assertEqual((found["reviewed"], found["has_left"], found["acknowledges"], found["is_cut"]), (False, False, False, False))
-        self.assertTrue(self.ready(told="h")["has_left"])
-
-    def test_a_review_holds_until_the_next_push(self):
-        ok, forced = ("labeled", "t2", train.REVIEWED), ("head_ref_force_pushed", "t3", None)
-        # The first run began with the push. A second one doesn't undo a review.
-        self.assertTrue(self.ready([ok])["reviewed"])
-        self.assertTrue(any("branch=a%2Fb&head_sha=h&" in it for it in self.asked), "only runs of this branch")
-        self.assertFalse(self.ready([("labeled", "t0", train.REVIEWED)])["reviewed"])
-        self.assertFalse(self.ready([("labeled", "t2", "other")])["reviewed"])
-        self.assertFalse(self.ready([ok], started=[])["reviewed"], "nobody knows when it was pushed")
-        self.assertFalse(self.ready([ok, forced])["reviewed"], "back to a commit from before the review")
-        self.assertTrue(self.ready([ok, forced, ("labeled", "t4", train.REVIEWED)])["reviewed"])
-
-    def test_github_says_who_may_write(self):
-        here = {"sha": "h", "ref": "a/b", "repo": {"full_name": "o/r"}}
-        for may, wanted in [("admin", True), ("write", True), ("read", False), ("none", False)]:
-            self.assertEqual(self.ready(may=may, head=here)["may_write"], wanted, may)
-        self.assertIn("repos/o/r/collaborators/me%5Bbot%5D/permission", self.asked)
-        log = io.StringIO()
-        with contextlib.redirect_stderr(log):
-            self.assertFalse(self.ready(may=None, head=here)["may_write"], "GitHub knows nobody of this name")
-        self.assertIn("::warning::Nobody knows", log.getvalue())
-        self.assertFalse(self.ready(may="admin", head=here, user=None)["may_write"], "an account that is gone")
-        # A maintainer's fork is a fork.
-        for repo in [None, {"full_name": "me/r"}]:
-            self.assertFalse(self.ready(may="admin", head=here | {"repo": repo})["may_write"])
-
-    def test_one_named_app_may_ride(self):
-        here = {"sha": "h", "ref": "a/b", "repo": {"full_name": "o/r"}}
-        bot, name = {"login": "helper[bot]", "type": "Bot"}, "helper[bot]"
-        found = self.ready(app=name, head=here, user=bot)
-        self.assertTrue(found["may_write"])
-        # Everything else holds for it as for a person.
-        found |= {"check": "success", "files": ["rattle/a.rt"]}
-        self.assertIsNone(train.why_not(found, "o/r", self.TRUSTED))
-        for other, reason in [({"draft": True}, "a draft"), ({"files": ["one.sh"]}, "has to put the label"), ({"acknowledges": True}, "has to put the label"),
-                              ({"files": [".github/workflows/ci.yml"]}, "changes a workflow"), ({"check": "failure"}, "its check"),
-                              ({"from": "helper/r"}, "comes from a fork")]:
-            self.assertIn(reason, train.why_not(found | other, "o/r", self.TRUSTED))
-
-    def test_no_other_app_and_no_person_rides_by_that_name(self):
-        here = {"sha": "h", "ref": "a/b", "repo": {"full_name": "o/r"}}
-        bot = {"login": "helper[bot]", "type": "Bot"}
-        for app, user in [("", bot), ("other[bot]", bot), ("helper", bot), ("Helper[bot]", bot), ("helper[bot]", bot | {"type": "User"}),
-                          ("helper[bot]", {"login": "helper", "type": "User"}), ("someone", {"login": "someone", "type": "User"}),
-                          ("helper", {"login": "helper", "type": "Bot"}), ("", {"login": "", "type": "Bot"}), ("helper[bot]", None)]:
-            self.assertFalse(self.ready(app=app, head=here, user=user)["may_write"], (app, user))
-        for repo in [None, {"full_name": "helper/r"}]:
-            self.assertFalse(self.ready(app="helper[bot]", head=here | {"repo": repo}, user=bot)["may_write"], repo)
-
-    def test_the_workflow_hands_on_which_app_may_ride(self):
-        steps = rules.load(HERE.parent / "workflows/train.yml")["jobs"]["board"]["steps"]
-        board = next(it for it in steps if "train.py board" in it.get("run", ""))
-        self.assertEqual(board["env"]["TRAIN_APP"], "${{ vars.TRAIN_APP }}")
-
-    def test_who_acknowledges_a_contract_needs_a_person(self):
-        self.assertTrue(self.ready(messages=["a", "b\n\nContract-Change: 0123456789abcdef because"])["acknowledges"])
-
-    def test_a_list_that_is_cut_is_noticed(self):
-        self.assertTrue(self.ready(changed_files=3)["is_cut"])
-        self.assertTrue(self.ready(commits=251)["is_cut"])
-
-
-class Landing(Tree):
-    LIGHT = {"ref": "main", "inputs": {"everything": "false"}}
-
-    def setUp(self):
-        super().setUp()
-        self.git("branch", "-M", "main")
-        self.main = self.commit({"a": "1\n", "b": "1\n", "c": "1\n"})
-        self.riders = [self.rider(1, {"a": "2\n"}), self.rider(2, {"b": "2\n"}), self.rider(3, {"a": "3\n"})]
-        self.git("checkout", "--quiet", "main")
-        self.calls, self.at = [], self.main
-
-    def rider(self, number, files):
-        self.git("checkout", "--quiet", "-B", f"p{number}", self.main)
-        return {"number": number, "title": f"t{number}", "head": self.commit(files), "asks": False}
-
-    def gh(self, *words, body=None):
-        self.calls.append((words, body))
-        address = words[-1]
-        if address.endswith("/git/ref/heads/main"):
-            return json.dumps({"object": {"sha": self.at}})
-        if address.endswith("/merge"):
-            rider = next(it for it in self.riders if it["head"] == body["sha"])
-            self.at, conflicts = train.combine(self.at, [rider], self.root)
-            self.assertEqual(conflicts, [])
-            return json.dumps({"sha": self.at})
-        if "/git/commits/" in address:
-            return json.dumps({"tree": {"sha": self.tree(address.rpartition("/")[2])}})
-        if "/pulls/" in address:
-            rider = next(it for it in self.riders if address.endswith(f"/{it['number']}"))
-            return json.dumps({"head": {"sha": rider.get("now", rider["head"])}, "state": "open", "title": rider["title"], "draft": False,
-                               "base": {"ref": "main"}, "labels": rider.get("labels", [])} | rider.get("since", {}))
-        return ""
-
-    def tree(self, commit):
-        return self.git("rev-parse", f"{commit}^{{tree}}")
-
-    def land(self, numbers, left=(), tree=None):
-        riders = [it for it in self.riders if it["number"] in numbers]
-        tree = tree or self.tree(train.combine(self.main, riders, self.root)[0])
-        plan = {"main": self.main, "riders": self.riders}
-        return train.land("o/r", plan, {"landing": riders, "left": list(left), "tree": tree}, "https://run", self.gh, self.root)
-
-    def full_runs(self):
-        return [body for words, body in self.calls if words[-1].endswith("/full.yml/dispatches")]
-
-    def merges(self):
-        return [body["commit_title"] for words, body in self.calls if words[-1].endswith("/merge")]
-
-    def test_a_conflict_is_left_out(self):
-        commit, conflicts = train.combine(self.main, self.riders, self.root)
-        self.assertEqual([it["number"] for it in conflicts], [3])
-        self.assertEqual(self.git("show", f"{commit}:a") + self.git("show", f"{commit}:b") + self.git("show", f"{commit}:c"), "221")
-
-    def test_it_merges_in_turn_and_tells_who_left(self):
-        left = {"number": 3, "failures": {"//t:t (test)": ["bad @someone"]}, "after": [1, 2]}
-        self.assertEqual(self.land([1, 2], [left]), [1, 2])
-        self.assertEqual(self.merges(), ["t1 (#1)", "t2 (#2)"])
-        self.assertEqual(self.full_runs(), [self.LIGHT])
-        text = next(body["body"] for words, body in self.calls if words[-1].endswith("/issues/3/comments"))
-        self.assertIn("together with #1, #2", text)
-        self.assertIn("```\nbad @someone\n```", text)
-        self.assertIn(train.mark(self.riders[2]["head"]), text)
-
-    def test_it_lands_nothing_else_than_what_passed(self):
-        with self.assertRaisesRegex(train.Stop, "not what this would land"):
-            self.land([1, 2], tree="0" * 40)
-        self.at = self.riders[0]["head"]
-        with self.assertRaisesRegex(train.Stop, "main moved"):
-            self.land([1, 2])
-        self.at, self.riders[1]["now"] = self.main, "pushed since"
-        with self.assertRaisesRegex(train.Stop, "#2 changed"):
-            self.land([2])
-        del self.riders[1]["now"]
-        for since in [{"draft": True}, {"base": {"ref": "other"}}, {"state": "closed"}, {"title": "NEEDS_TRUSTED_BASE_REVIEW: t"}, {"title": "REJECT_POLICY: t"}]:
-            self.riders[1]["since"] = since
-            with self.assertRaisesRegex(train.Stop, "#2 changed"):
-                self.land([2])
-        self.riders[1] |= {"since": {}, "asks": True}
-        with self.assertRaisesRegex(train.Stop, "#2 changed"):
-            self.land([2])
-        self.assertEqual((self.merges(), self.full_runs()), ([], []))
-        self.riders[1]["now"] = "pushed since"
-        with self.assertRaisesRegex(train.Stop, r"#2 changed.*Landed before that: \[1\]"):
-            self.land([1, 2])
-        self.assertEqual((self.merges(), self.full_runs()), (["t1 (#1)"], [self.LIGHT]), "what did land is tested")
-        del self.riders[1]["now"]
-        self.at = self.main
-        self.riders[1]["labels"] = [{"name": train.REVIEWED}]
-        self.assertEqual(self.land([2]), [2])
-
-
-class Telling(Tree):
-    """What a pull request is told that conflicts with main."""
-
-    PLAN = {"main": "a" * 40, "conflicts": [{"number": 1, "head": "h1", "files": ["x", "y\n```\n@z"]}, {"number": 2, "head": "h2"}]}
-
-    def setUp(self):
-        super().setUp()
-        self.pulls = {1: {"state": "open", "draft": False, "base": {"ref": "main"}, "head": {"sha": "h1"}}}
-        self.said, self.posted = [], []
-
-    def gh(self, *words, body=None):
-        if body is not None:
-            self.posted.append((words[-1], body["body"]))
-            return ""
-        if words[0] == "--paginate":
-            self.assertIn('select(.user.login == "github-actions[bot]")', words[-1])
-            return "\n".join(map(json.dumps, self.said))
-        return json.dumps(self.pulls[int(words[-1].rpartition("/")[2])])
-
-    def test_the_files_in_conflict_are_named_as_they_are(self):
-        self.git("branch", "-M", "main")
-        name = "f\u00fcr x"
-        first = self.commit({name: "1\n", "b": "1\n"})
-        main = self.commit({name: "2\n"})
-        self.git("checkout", "--quiet", "-b", "p", first)
-        self.assertEqual(train.files_in_conflict(main, self.commit({name: "3\n"}), self.root), [name])
-        self.git("checkout", "--quiet", "-B", "p", first)
-        self.assertIsNone(train.files_in_conflict(main, self.commit({"b": "2\n"}), self.root))
-
-    def test_only_who_conflicts_with_main_is_told_once_for_each_commit(self):
-        self.assertEqual(train.tell("o/r", self.PLAN, self.gh), [1])
-        [(address, text)] = self.posted
-        self.assertEqual(address, "repos/o/r/issues/1/comments")
-        self.assertIn(f"main {'a' * 9} ", text)
-        self.assertIn("````\nx\ny\\n```\\n@z\n````", text)
-        self.assertNotIn(train.mark("h1"), text, "it has to ride again once it doesn't conflict")
-        self.said = [text]
-        self.assertEqual(train.tell("o/r", self.PLAN, self.gh), [])
-        self.said = [text.replace("h1", "h0")]
-        self.assertEqual(train.tell("o/r", self.PLAN, self.gh), [1])
-
-    def test_what_changed_since_the_plan_is_not_told(self):
-        for since in [{"state": "closed"}, {"draft": True}, {"base": {"ref": "other"}}, {"head": {"sha": "new"}}]:
-            before = dict(self.pulls[1])
-            self.pulls[1] |= since
-            self.assertEqual(train.tell("o/r", self.PLAN, self.gh), [], since)
-            self.pulls[1] = before
-        self.assertEqual(self.posted, [])
-
-    def test_one_that_cannot_be_told_does_not_stop_the_others(self):
-        self.pulls[2] = self.pulls[1] | {"head": {"sha": "h2"}}
-        plan = self.PLAN | {"conflicts": [{"number": it, "head": f"h{it}", "files": ["x"]} for it in (1, 2)]}
-
-        def gh(*words, body=None):
-            if body is not None and words[-1].endswith("/1/comments"):
-                raise train.Stop("locked")
-            return self.gh(*words, body=body)
-
-        with self.assertRaisesRegex(train.Stop, "#1: locked"):
-            train.tell("o/r", plan, gh)
-        self.assertEqual([address for address, _ in self.posted], ["repos/o/r/issues/2/comments"])
-
-    def test_a_long_list_is_cut_and_says_so(self):
-        for files, more in [([f"f{it}" for it in range(500)], 400), (["x" * 30_000] * 3, 2), (["`" * 4000] * 100, 91)]:
-            text = "\n\n".join(train.notice(files, "h", "m"))
-            self.assertIn(f"And {more} more.", text)
-            self.assertLess(len(text), 65536)
-
-
-class Trial(Tree):
-    """A trial with stand-ins for the compiler and for Bazel."""
-
-    def test_a_rider_is_judged_by_the_scripts_of_main(self):
-        run = "#!/bin/bash\nset -e\necho {} >> rattle/build/ran\ncat " + train.LIST + " >> rattle/build/ran\n"
-        run += "echo '{{\"complete\": true, \"failures\": []}}' > \"$(dirname \"$2\")/report.json\"\n"
-        scripts = ("toolchain.py", "affected.py", "list-tests.sh", "run-bazel.sh")
-        self.write({
-            ".gitignore": "rattle/build\n",
-            train.LIST: "listed by main\n",
-            ".github/scripts/toolchain.py": "print('old')",
-            ".github/scripts/affected.py": "import sys; [open(it, 'w').write('q') for it in sys.argv[1:3]]",
-            ".github/scripts/list-tests.sh": "#!/bin/bash\necho //picked:test\n",
-            ".github/scripts/run-bazel.sh": run.format("main"),
-        })
-        for path in (self.root / ".github/scripts").glob("*.sh"):
-            path.chmod(0o755)
-        main = self.commit({"text": "old"})
-        bad = "#!/bin/bash\necho rider >> rattle/build/ran\nexit 1\n"
-        changes = [{f".github/scripts/{it}": bad for it in scripts} | {".github/scripts/json.py": "raise SystemExit('rider')", train.LIST: "listed by one\n"},
-                   {"text": "new"}]
-        heads = []
-        for files in changes:
-            self.git("checkout", "--quiet", "-B", "p", main)
-            heads.append(self.commit(files))
-        # One that takes away all of it, and puts a link in its place.
-        self.git("checkout", "--quiet", "-B", "p", main)
-        self.git("rm", "--quiet", "-r", ".github")
-        (self.root / ".github").symlink_to("rattle")
-        heads.append(self.commit({}))
-        self.write({"rattle/build/seed/manifest.json": '{"compiler_key": "old"}', "rattle/build/seed/rattle": "published"})
-        outside = tempfile.TemporaryDirectory()
-        self.addCleanup(outside.cleanup)
-        here = os.getcwd()
-        os.chdir(self.root)
-        self.addCleanup(os.chdir, here)
-        ran = self.root / "rattle/build/ran"
-        machine = train.Machine(main, Path(outside.name), deadline=1e9, clock=lambda: 0)
-        with contextlib.redirect_stdout(io.StringIO()), unittest.mock.patch.dict(os.environ):
-            os.environ.pop("GITHUB_STEP_SUMMARY", None)
-            for numbers, listed in [([0], "one"), ([1], "main"), ([2], "main"), ([0, 1], "one")]:
-                riders = [{"number": it, "head": heads[it]} for it in numbers]
-                self.assertEqual(machine(riders, None), {}, numbers)
-                self.assertEqual(set(ran.read_text().splitlines()), {"main", f"listed by {listed}"}, numbers)
-                ran.unlink()
-                self.assertFalse((self.root / ".github/scripts/json.py").exists(), "what a rider added is gone")
-                self.assertEqual(self.git("diff", "--name-only", main, "--", ".github"), train.LIST if listed == "one" else "")
-                self.assertEqual((self.root / "text").read_text(), "new" if 1 in numbers else "old", "the rest is the group's")
-
-    def test_it_picks_the_compiler_and_the_tests(self):
-        script = "#!/bin/bash\nset -e\n"
-        self.write({
-            ".gitignore": "rattle/build\n",
-            "source": "old",
-            ".github/scripts/toolchain.py": "print(open('source').read())",
-            ".github/scripts/affected.py": "import sys; print('why it chose these')\n"
-            "[open(it, 'w').write('everything' if open('text').read() == 'rules' and 'own' in it else 'the query') for it in sys.argv[1:3]]",
-            ".github/scripts/build-from-published.sh": script + "[ \"$(cat source)\" != bad ]; echo built >> built; cp source rattle/build/rattle\n",
-            ".github/scripts/list-tests.sh": script + "grep -q 'the query\\|everything' \"$1\"; echo //picked:test\n",
-            ".github/scripts/run-bazel.sh": script + "echo \"$(cat rattle/build/rattle): $*\" >> rattle/build/ran\n"
-            "cp rattle/build/report.json \"$(dirname \"$2\")/report.json\"\n",
-        })
-        for path in (self.root / ".github/scripts").glob("*.sh"):
-            path.chmod(0o755)
-        main = self.commit({"text": "old"})
-        riders = [{"number": it, "head": None} for it in (1, 2, 3, 4)]
-        for rider, files in zip(riders, [{"text": "new"}, {"source": "new"}, {"source": "bad"}, {"text": "rules"}]):
-            self.git("checkout", "--quiet", "-B", "p", main)
-            rider["head"] = self.commit(files)
-        self.write({"rattle/build/seed/manifest.json": '{"compiler_key": "old"}', "rattle/build/seed/rattle": "published"})
-        outside = tempfile.TemporaryDirectory()
-        self.addCleanup(outside.cleanup)
-        ran, report = self.root / "rattle/build/ran", self.root / "rattle/build/report.json"
-        bad = {"target": "//a:a", "step": "RattleTheorem", "new": True, "errors": ["x"], "new_errors": [], "seen_by": "//a:a_test"}
-        report.write_text(json.dumps({"complete": True, "failures": [bad, bad | {"target": "//old:old", "new": False}]}))
-
-        here = os.getcwd()
-        os.chdir(self.root)
-        self.addCleanup(os.chdir, here)
-        log, summary = io.StringIO(), self.root / "rattle/build/summary"
-        quiet = contextlib.redirect_stdout(log)
-        quiet.__enter__()
-        self.addCleanup(quiet.__exit__, None, None, None)
-        known = unittest.mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)})
-        known.start()
-        self.addCleanup(known.stop)
-        machine = train.Machine(main, Path(outside.name), deadline=1e9, clock=lambda: 0)
-        found = {"//a:a (RattleTheorem)": {"x"}}
-        self.assertEqual(machine(riders[:1], None), found)
-        both = found | {"//a:a (RattleTheorem) with its own compiler": {"x"}}
-        self.assertEqual(machine(riders[:2], None), both)
-        self.assertEqual(machine(riders[:2], sorted(both)), both)
-        self.assertEqual(machine(riders[2:3], None), {"the compiler (build)": {"it can't be built"}})
-        self.assertEqual(machine([], ["the compiler (build)"]), {})
-        self.assertEqual(machine(riders[3:], None), found)
-        lines = ran.read_text().splitlines()
-        # The first group keeps the compiler, so both parts run with the published one.
-        for line, wanted in zip(lines, [
-            "^published: Trial 1, published compiler .*--target_pattern_file=.*published.targets",
-            "^published: Trial 1, published compiler .*--target_pattern_file=.*own.targets",
-            "^published: Trial 2, published compiler .*--target_pattern_file=",
-            "^new: Trial 2, own compiler .*--target_pattern_file=",
-            "^published: Trial 3, .*checked=off //a:a_test$",
-            "^new: Trial 3, .*checked=off //a:a_test$",
-            "^published: Trial 6, .*published.targets",
-            "^published: Trial 6, .*own.targets",
-        ], strict=True):
-            self.assertRegex(line, wanted)
-        said = summary.read_text()
-        for line in ["Trial 1: why it chose these", "Trial 1: 1 tests with the published compiler", "Trial 2: 1 tests with its own compiler",
-                     "Trial 6: every test and proof with the published compiler"]:
-            self.assertIn(line + "\n", said)
-            self.assertIn(line + "\n", log.getvalue())
-        self.assertEqual((self.root / "built").read_text(), "built\n", "one build for one compiler")
-        with self.assertRaisesRegex(train.Stop, "time"):
-            train.Machine(main, Path(outside.name), deadline=60, clock=lambda: 0)(riders[:1], None)
-
-
 class Releasing(unittest.TestCase):
     COMMIT = "c" * 40
 
@@ -1648,6 +1113,56 @@ class Releasing(unittest.TestCase):
                    "GITHUB_STEP_SUMMARY": os.devnull}
             done = subprocess.run(["bash", "-c", script], env=own, capture_output=True, check=False)
             self.assertEqual(done.returncode, wanted, (found, passed, check))
+
+
+class OnlyShorter(Tree):
+    """The part of ci.yml that compares the list of known failures with the one before, as ci.yml has it."""
+
+    LIST = ".github/known-failures.json"
+
+    def list_of(self, *targets):
+        return json.dumps({"failures": [{"target": it, "step": "test", "errors": "unlisted", "why": "a test"} for it in targets]})
+
+    def commit(self, *targets):
+        self.write({self.LIST: self.list_of(*targets)})
+        self.git("add", "--all")
+        self.git("commit", "--quiet", "--allow-empty", "--message", "a list")
+        return self.git("rev-parse", "HEAD")
+
+    def fails(self, event, ref):
+        steps = rules.load(HERE.parent / "workflows/ci.yml")["jobs"]["hygiene"]["steps"]
+        script = next(it["run"] for it in steps if it.get("name", "").startswith("Check caretaker files"))
+        _, part = script.split("# The list of known failures may only get shorter.")
+        part, _ = part.split('if [ "$fail" -ne 0 ]; then')
+        (self.root / ".github/scripts").mkdir(exist_ok=True)
+        shutil.copy(HERE / "known_failures.py", self.root / ".github/scripts")
+        with tempfile.TemporaryDirectory() as folder:
+            own = {"PATH": os.environ["PATH"], "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref, "RUNNER_TEMP": folder,
+                   "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+            done = subprocess.run(["bash", "-c", f"set -euo pipefail\nfail=0\n#{part}\necho fail=$fail"], cwd=self.root, env=own,
+                                  capture_output=True, text=True, check=True)
+        return done.stdout.splitlines()[-1] == "fail=1"
+
+    def test_a_group_is_compared_with_the_main_that_it_started_from(self):
+        start = self.commit("//a:a", "//b:b")
+        for targets, longer in [(["//a:a", "//b:b"], False), (["//a:a"], False), (["//a:a", "//c:c"], True)]:
+            self.git("checkout", "--quiet", "--detach", start)
+            # Two pull requests, and only the first one changes the list.
+            self.commit(*targets)
+            group = self.commit(*targets)
+            # Main goes on meanwhile, and its list gets shorter. That isn't the group's doing.
+            self.git("checkout", "--quiet", "--detach", start)
+            self.git("update-ref", "refs/remotes/origin/main", self.commit())
+            self.git("checkout", "--quiet", "--detach", group)
+            self.assertEqual(self.fails("push", "refs/heads/train/7"), longer, targets)
+            self.assertFalse(self.fails("push", "refs/heads/main"), targets)
+
+    def test_a_pull_request_is_compared_with_main(self):
+        self.commit("//a:a")
+        self.commit("//a:a", "//b:b")
+        self.assertTrue(self.fails("pull_request", "refs/pull/7/merge"))
+        self.commit("//b:b")
+        self.assertFalse(self.fails("pull_request", "refs/pull/7/merge"))
 
 
 class Whole(unittest.TestCase):

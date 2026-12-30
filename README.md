@@ -45,7 +45,7 @@ The compiler command is `rattle`. Use `.rt` for Rattle source files. The [releas
 | Language | [Rust dialect](rattle/tests/dialect/README.md), traits, generics, ownership, threads and [contracts](rattle/docs/GUIDE.md#contracts) | Preserve which methods run when a type has separate `derive` attributes. |
 | Edit cycle | [Incremental builds](rattle/docs/REFERENCE.md) across crates, [including Windows](https://github.com/disturbing/Rattled/pull/166) | [Recheck affected implementations](https://github.com/disturbing/Rattled/pull/180) when a trait changes and [measure warm edits](https://github.com/disturbing/Rattled/pull/175) against the 100 ms target. |
 | Verification | [AnTT](antt/README.md) checks proofs. The [x86-64 Linux backend](rattle/compiler/backend/refinement/README.md) can carry them through optimized code generation. | Prove what UTF-8 conversion preserves and where it reports bad input. Check direct ARM64 jumps against the [processor model](arm64-model/README.md). |
-| Distributed work | [Goal crates](rattle/goals/README.md), [claim branches](skills/goals/SKILL.md), shared compiler builds and a [merge train](.github/workflows/train.yml) | Keep independent changes compatible and run the [full test and proof suite](.github/workflows/full.yml) on their combined result. |
+| Distributed work | [Goal crates](rattle/goals/README.md), [claim branches](skills/goals/SKILL.md), shared compiler builds and a [merge train](AGENTS.md#how-changes-land) | Keep independent changes compatible and run the [full test and proof suite](.github/workflows/full.yml) on their combined result. |
 
 ## Targets and guarantees
 
@@ -208,7 +208,7 @@ Found a fix in another fork? Link the original commit, credit its author and exp
 
 - For a small fix, check [open pull requests](https://github.com/disturbing/Rattled/pulls) first and use the [PR template](.github/PULL_REQUEST_TEMPLATE.md).
 - For larger work, follow the [goal and claim process](skills/goals/SKILL.md). A proposed goal needs approval and must land on `main` before anyone claims a part.
-- [AGENTS.md](AGENTS.md) explains the [merge train](.github/workflows/train.yml) and [full test and proof run](.github/workflows/full.yml). The [Rattle](skills/rattle/SKILL.md) and [AnTT](skills/antt/SKILL.md) skills cover proof development.
+- [AGENTS.md](AGENTS.md) explains the [merge train](AGENTS.md#how-changes-land) and [full test and proof run](.github/workflows/full.yml). The [Rattle](skills/rattle/SKILL.md) and [AnTT](skills/antt/SKILL.md) skills cover proof development.
 
 We keep application frameworks, package registries and hosted products outside this fork. For now, discuss changes on pull requests. At 100 GitHub stars we plan to open a dedicated community space.
 

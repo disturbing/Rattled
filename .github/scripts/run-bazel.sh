@@ -11,7 +11,7 @@ all=()
 if [ "$1" = --all ]; then all=(--all); shift; fi
 title=$1 events=$2
 shift 2
-command -v bazel > /dev/null || { echo "bazel (bazelisk) is required on battleship-16core" >&2; exit 1; }
+command -v bazel > /dev/null || { echo "bazel (bazelisk) is required on a self-hosted runner" >&2; exit 1; }
 [ -f user.bazelrc ] || { echo "run bazel-cache.sh first" >&2; exit 1; }
 df -h . "$RUNNER_TEMP" # A full disk kills the runner without a log.
 
