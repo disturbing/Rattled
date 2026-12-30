@@ -1,0 +1,148 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Source work items. The compiler validates these, but they contribute no facts to a proof.
+//! Only the roadmap command retains the data. Both readers use this decoder.
+
+use syntax::escapes::{Escapes, unescape};
+use syntax::{Attribute, Expr, ExprKind, Literal};
+
+#[derive(Drop)]
+pub struct Goal {
+    pub id: String,
+    pub title: String,
+    pub priority: Option<u8>,
+    pub gate: String,
+    pub size: String,
+    pub needs: Vec<String>,
+    pub scope: Vec<String>,
+    pub kind: String,
+    pub evidence: String,
+}
+
+fn name(text: &str) -> bool {
+    let mut bytes = text.bytes();
+    bytes.next().is_some_and(|c| c.is_ascii_alphabetic() || c == b'_')
+        && bytes.all(|c| c.is_ascii_alphanumeric() || c == b'_')
+}
+
+fn identity(text: &str) -> bool {
+    let Some((goal, part)) = text.split_once(".") else { return false };
+    if goal == "small" {
+        return part.strip_prefix("G-").is_some_and(|digits| {
+            !digits.is_empty() && digits.bytes().all(|c| c.is_ascii_digit())
+        });
+    }
+    name(goal) && name(part)
+}
+
+fn path(text: &str) -> bool {
+    !text.contains("\\") && !text.contains(":")
+        && text.split("/").all(|part| !matches!(part, "" | "." | ".."))
+}
+
+fn literal(value: Expr<'_>) -> Option<String> {
+    let ExprKind::Literal(token) = value.kind() else { return None };
+    let text = match token.value().ok()? {
+        Literal::String(raw) => String::from_utf8(unescape(raw.as_bytes(), Escapes::Characters)?).ok()?,
+        Literal::RawString(raw) => String::from(raw),
+        _ => return None,
+    };
+    if text.trim().is_empty() || text.bytes().any(|c| c < 32 || c == 127) {
+        return None;
+    }
+    Some(text)
+}
+
+fn list(value: &str, dependencies: bool) -> Option<Vec<String>> {
+    let mut items = Vec::new();
+    for field in value.split(",") {
+        let word = field.trim();
+        let valid = if dependencies { identity(word) } else { path(word) };
+        if !valid || items.iter().any(|item: &String| item.as_str() == word) {
+            return None;
+        }
+        items.push(String::from(word));
+    }
+    Some(items)
+}
+
+impl Goal {
+    /// A goal has one way to establish completion. Its evidence is display data, never a command to run.
+    pub fn read(attribute: Attribute<'_>) -> Result<Self, &'static str> {
+        if attribute.is_inner() || attribute.value().is_some() {
+            return Err("expected #[goal(...)] on a function or method");
+        }
+        let mut id = None;
+        let mut title = None;
+        let mut priority = None;
+        let mut gate = None;
+        let mut size = None;
+        let mut needs = None;
+        let mut scope = None;
+        let mut evidence = None;
+        let arguments = attribute.arguments();
+        for index in 0..arguments.len() {
+            let ExprKind::Assign { op: None, place, value } = arguments.element(index).kind() else {
+                return Err("expected field = literal");
+            };
+            let ExprKind::Path(key) = place.kind() else { return Err("expected a field name") };
+            let key = key.as_ident().ok_or("expected a field name")?.as_str();
+            if key == "priority" {
+                let invalid = "expected one integer priority from 0 to 99";
+                let ExprKind::Literal(token) = value.kind() else { return Err(invalid) };
+                let Literal::Integer { value, suffix: "" } = token.value().map_err(|_| invalid)? else {
+                    return Err(invalid);
+                };
+                if priority.is_some() || value > 99 {
+                    return Err(invalid);
+                }
+                priority = Some(u8::try_from(value).map_err(|_| invalid)?);
+                continue;
+            }
+            let text = literal(value).ok_or("expected a nonempty single-line string literal")?;
+            match key {
+                "id" if id.is_none() => {
+                    if !identity(&text) {
+                        return Err("expected id like goal.part or small.G-012");
+                    }
+                    id = Some(text);
+                }
+                "title" if title.is_none() => title = Some(text),
+                "gate" if gate.is_none() => {
+                    if !matches!(text.as_str(), "open" | "paused" | "person") {
+                        return Err("gate must be open, paused or person");
+                    }
+                    gate = Some(text);
+                }
+                "size" if size.is_none() => {
+                    if !matches!(text.as_str(), "small" | "medium" | "large") {
+                        return Err("size must be small, medium or large");
+                    }
+                    size = Some(text);
+                }
+                "needs" if needs.is_none() => {
+                    needs = Some(list(&text, true).ok_or("needs requires distinct goal IDs")?);
+                }
+                "scope" if scope.is_none() => {
+                    scope = Some(list(&text, false).ok_or("scope requires distinct relative paths")?);
+                }
+                "test" | "contract" if evidence.is_none() => evidence = Some((String::from(key), text)),
+                "test" | "contract" => return Err("expected exactly one test or contract"),
+                _ => return Err("unknown or repeated goal field"),
+            }
+        }
+        let (kind, evidence) = evidence.ok_or("expected a test or contract")?;
+        Ok(Self {
+            id: id.ok_or("missing goal id")?,
+            title: title.ok_or("missing goal title")?,
+            priority,
+            gate: gate.unwrap_or(String::from("open")),
+            size: size.unwrap_or(String::new()),
+            needs: needs.unwrap_or(Vec::new()),
+            scope: scope.unwrap_or(Vec::new()),
+            kind,
+            evidence,
+        })
+    }
+}

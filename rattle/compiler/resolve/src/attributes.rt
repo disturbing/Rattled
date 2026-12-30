@@ -20,6 +20,9 @@ pub(crate) type Attributes<'s> = List<'s, Attribute<'s>>;
 
 fn check_known(attribute: Attribute<'_>) -> Outcome<()> {
     match attribute.name().as_str() {
+        "goal" => crate::Goal::read(attribute)
+            .map(|_| ())
+            .map_err(|_| (attribute.name().span(), Error::MalformedAttribute)),
         "derive"
         | "derive_where"
         | "keyed_by"
@@ -132,7 +135,7 @@ pub(crate) fn check_on_item(attribute: Attribute<'_>, kind: Kind, derives: bool)
             kind == Kind::Function
         }
         "non_exhaustive" => kind == Kind::Type,
-        "ignore" | "should_panic" | "test" => kind == Kind::Function,
+        "goal" | "ignore" | "should_panic" | "test" => kind == Kind::Function,
         "must_use" => matches!(kind, Kind::Function | Kind::Type | Kind::Trait),
         "default_in_dyn" => kind == Kind::Trait,
         "derived" | "long_tuples" => return check_mark(attribute, kind == Kind::Impl),

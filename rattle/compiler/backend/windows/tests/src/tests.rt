@@ -537,6 +537,16 @@ fn the_link_for_older_processors_checks_the_stack_before_rewriting() {
     }
 }
 
+// The linker test below cannot replace the outstanding guest run.
+#[goal(
+    id = "windows.older",
+    title = "Run the Windows compiler and hello.exe on emulated Nehalem",
+    priority = 2,
+    gate = "person",
+    size = "large",
+    test = "hello.exe and rattle.exe in a Windows machine whose processor is emulated as Nehalem",
+    scope = "rattle/compiler/backend/x64_v1/**, rattle/compiler/backend/windows/**, rattle/bootstrap/windows.sh, rattle/bootstrap/x64_v1.sh, rattle/tests/windows/older/**",
+)]
 #[test]
 fn only_the_link_for_older_processors_replaces_lzcnt_and_leaves_out_the_processor_check() {
     let mut code = bytes(&OPEN);

@@ -10,8 +10,10 @@ use runtime::RuntimeConfig;
 
 pub const USAGE: &str = "\
 usage: rattle STEP --crate-name NAME --output FILE [OPTION]... INPUT...
+       rattle goals [ROOT] [--package PATH] [--json | --markdown | --check]
 
 steps:
+  goals                   index package goals in source, without compiling or running tests
   build NAME=ROOT[,DEPENDENCY]...
                           compile these crates and link them, with no proofs; for a crate that is
                           already built, ROOT is the .rti beside its other files

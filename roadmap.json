@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "parts": [
+    {
+      "id": "wasm32.verdict",
+      "title": "Emit WebAssembly only with a whole-program verdict under the host and fuel assumptions",
+      "priority": 1,
+      "gate": "person",
+      "size": "",
+      "needs": [],
+      "scope": [
+        "rattle/compiler/cli/rattle/**",
+        "rattle/compiler/proving/prover/**",
+        "rattle/tests/unproved/wasm32_verdict.sh"
+      ],
+      "kind": "test",
+      "evidence": "//tests/unproved:wasm32_verdict_test",
+      "package": "rattle/compiler/driver/tests",
+      "file": "rattle/compiler/driver/tests/src/target_files.rt",
+      "item": "wasm32_has_no_executable_verdict_yet",
+      "claim": "claim.wasm32.verdict",
+      "line": 48
+    },
+    {
+      "id": "windows.older",
+      "title": "Run the Windows compiler and hello.exe on emulated Nehalem",
+      "priority": 2,
+      "gate": "person",
+      "size": "large",
+      "needs": [],
+      "scope": [
+        "rattle/compiler/backend/x64_v1/**",
+        "rattle/compiler/backend/windows/**",
+        "rattle/bootstrap/windows.sh",
+        "rattle/bootstrap/x64_v1.sh",
+        "rattle/tests/windows/older/**"
+      ],
+      "kind": "test",
+      "evidence": "hello.exe and rattle.exe in a Windows machine whose processor is emulated as Nehalem",
+      "package": "rattle/compiler/backend/windows/tests",
+      "file": "rattle/compiler/backend/windows/tests/src/tests.rt",
+      "item": "only_the_link_for_older_processors_replaces_lzcnt_and_leaves_out_the_processor_check",
+      "claim": "claim.windows.older",
+      "line": 541
+    }
+  ]
+}

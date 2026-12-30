@@ -44,6 +44,25 @@ fn each_target_has_its_own_file() {
     assert_eq!(chosen(&["--target", "x86_64-macos"]), "src/a.x86_64-macos.rt");
 }
 
+// Keep the refusal until the verdict checks the whole program under the reviewed host contract.
+#[goal(
+    id = "wasm32.verdict",
+    title = "Emit WebAssembly only with a whole-program verdict under the host and fuel assumptions",
+    priority = 1,
+    gate = "person",
+    test = "//tests/unproved:wasm32_verdict_test",
+    scope = "rattle/compiler/cli/rattle/**, rattle/compiler/proving/prover/**, rattle/tests/unproved/wasm32_verdict.sh",
+)]
+#[test]
+fn wasm32_has_no_executable_verdict_yet() {
+    let mut words = Vec::new();
+    for word in ["verdict", "--target", "wasm32", "--crate-name", "app", "--output", "o", "input"] {
+        words.push(String::from(word));
+    }
+    let message = Arguments::parse(&words).err().expect("it took a WebAssembly verdict");
+    assert!(message.contains("no theorem covers that yet"), "{message}");
+}
+
 /// Whether this step takes the target of Intel Macs, for which only `link_macos` and a `rattle` that runs there link.
 fn takes_intel_mac(step: &str, options: &[&str]) -> bool {
     let mut words = vec![String::from(step)];

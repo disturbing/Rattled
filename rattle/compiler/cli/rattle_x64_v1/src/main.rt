@@ -76,6 +76,9 @@ fn run() -> Result<(), String>
     if asks_for_help(&words) {
         return print_usage();
     }
+    if words.first().is_some_and(|word| word.as_str() == "goals") {
+        return cli::goals::run(&words);
+    }
 
     let (words, cpu) = without_cpu(words);
     if words.iter().any(|it| it.as_str() == "--serve") {
