@@ -12,7 +12,8 @@
 #   - same-repository PRs
 #     (github.event_name != 'pull_request' ||
 #      github.event.pull_request.head.repo.full_name == github.repository)
-# Untrusted public fork PRs MUST NOT be scheduled on battleship-rt.
+# The long jobs of the other workflows run on battleship-16core, so that no pull request waits for them.
+# Untrusted public fork PRs MUST NOT be scheduled on either.
 #
 # The check is light (affected.py). The compiler that full.yml published last runs the tests
 # and proofs of the changed crates, and the tests of the crates that name them. Then a small
@@ -419,11 +420,11 @@ jobs:
                   if runs_on != "ubuntu-latest":
                       print(f"hygiene must run on ubuntu-latest, got {runs_on!r}")
                       fail = 1
-              if runs_on == "battleship-rt":
+              if runs_on in ("battleship-rt", "battleship-16core"):
                   if_expr = " ".join(str(job.get("if") or "").split())
                   if trusted not in if_expr or event_gate not in if_expr:
                       print(
-                          f"job {job_id} on battleship-rt must gate on "
+                          f"job {job_id} on {runs_on} must gate on "
                           f"{event_gate!r} || {trusted!r}"
                       )
                       fail = 1

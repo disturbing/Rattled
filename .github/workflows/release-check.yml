@@ -92,7 +92,7 @@ jobs:
           # All branches, for the next step.
           fetch-depth: 0
 
-      # GitHub also hands out a fork's commits under this repository's name, and those must not reach battleship-rt.
+      # GitHub also hands out a fork's commits under this repository's name, and those must not reach battleship-16core.
       - name: Is it on a branch of this repository?
         env:
           COMMIT: ${{ inputs.commit }}
@@ -125,7 +125,7 @@ jobs:
     name: check
     needs: find
     if: github.event_name != 'pull_request' && needs.find.outputs.passed != 'true'
-    runs-on: battleship-rt
+    runs-on: battleship-16core
     # The compiler takes 45 minutes, and everything else 130 with nothing in the cache.
     timeout-minutes: 350
     steps:

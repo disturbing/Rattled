@@ -712,7 +712,7 @@ class Rules(unittest.TestCase):
             ("job report must not have a right", lambda _, jobs: jobs["report"]["permissions"].update({"contents": "write"})),
             ("job build must not take a secret", lambda _, jobs: jobs["build"].update(environment="main-cache")),
             ("job publish must not take a secret", lambda _, jobs: jobs["publish"].update(environment="main-cache")),
-            ("must run on ubuntu-latest", lambda _, jobs: jobs["publish"].update({"runs-on": "battleship-rt"})),
+            ("must run on ubuntu-latest", lambda _, jobs: jobs["publish"].update({"runs-on": "battleship-16core"})),
             ("job light must need", lambda _, jobs: jobs["light"].update({"if": "always()"})),
             ("job light must not have a right", lambda _, jobs: jobs["light"].update(permissions={"contents": "write"})),
             ("job light must not take a secret", lambda _, jobs: jobs["light"].update(environment="other")),
