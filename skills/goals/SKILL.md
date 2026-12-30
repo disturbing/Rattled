@@ -97,7 +97,9 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 1. Put the code, its contract and its proof into the crate where they belong.
 2. In the goal, replace `todo!()` by a call of the finished function, and take the module off `unproved`. **Leave the contract as it is.** Rattle now proves that the code keeps what the goal promised. For a `tested` part, run its test and remove the module instead.
-3. Open a normal pull request. Say what was proved, what was only tested and what wasn't run.
-4. The last part removes `rattle/goals/NAME/`. Don't use the name again.
+3. Commit everything, and run `python3 -I rattle/tools/contract-guard/guard.py check` at the top of the repository. CI runs it too, and is red without the line that it asks for. It lists each contract, signature and proof switch that you changed. Undo what you didn't mean. If you meant the rest, put the line that it prints, `Contract-Change: DIGITS REASON`, into **the message of a commit**, since CI doesn't read the text of the pull request. `git commit --allow-empty` can add it. The digits are of this exact list, so do this last, and again if the list has changed since.
+   Say truthfully in the reason what changed and what the proof needs it for. A reviewer reads each such change before it lands. The line only makes it visible, and is no way to get a weaker contract in.
+4. Open a normal pull request. Say what was proved, what was only tested and what wasn't run.
+5. The last part removes `rattle/goals/NAME/`. Don't use the name again.
 
 If a contract is wrong or can't be kept, don't weaken it on the way. Propose the change of the goal by itself, with the reason, as a draft.
