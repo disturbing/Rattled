@@ -24,12 +24,6 @@ PUBLIC = "public-cache.yml"
 CHECK = "release-check.yml"
 # The jobs of full.yml that fill the shared cache: after a landing, and once a person asked for everything.
 FILL = ("light", "check")
-TRAIN, LANDS = "train.yml", "vars.TRAIN_LANDS == 'on'"
-TRAIN_MAY_WRITE = {
-    "land": {"contents": "write", "pull-requests": "write", "actions": "write"},
-    # It comments on the pull requests that conflict with main.
-    "tell": {"pull-requests": "write"},
-}
 ON_MAIN = "github.ref == 'refs/heads/main'"
 # `publish` makes the prerelease and attests it. `record` only writes into its notes what passed with it.
 MAY_WRITE = {
@@ -96,7 +90,7 @@ def others(name, workflow):
             yield f"job {job_id} must not use the environment {ENVIRONMENT}, which has the cache's secret"
         if name == "ci.yml" and writes(job.get("permissions")):
             yield f"job {job_id} must not have a right to write"
-        if name != TRAIN and {"contents", "everything"} & set(writes(job.get("permissions"))):
+        if {"contents", "everything"} & set(writes(job.get("permissions"))):
             yield f"job {job_id} must not have the right to publish a release, which a person does"
     if "release" in name and name != CHECK:
         yield from tested(workflow["jobs"])
@@ -161,30 +155,6 @@ def full(name, workflow):
             yield f"job {job_id} must run on ubuntu-latest, since `find` takes no attestation from another runner"
 
 
-def train(name, workflow):
-    """The train runs pull requests' code in one job, may write to main in another, and to pull requests in a third."""
-    yield from others(name, workflow)
-    if events(workflow) != {"schedule", "workflow_dispatch", "workflow_run"}:
-        yield "must start only by its schedule, by hand or after ci"
-    elif workflow["on"]["workflow_run"] != {"workflows": ["ci"], "types": ["completed"]}:
-        yield "must start after no workflow but ci"
-    if "github.event." in json.dumps(workflow):
-        yield "must not read its event, which a pull request has a say in"
-    for job_id, job in workflow["jobs"].items():
-        yield from steps_of_full(job_id, job)
-        if ON_MAIN not in str(job.get("if")) or "||" in str(job.get("if")):
-            yield f"job {job_id} must need {ON_MAIN}"
-        if "secrets." in json.dumps(job) or environment(job) is not None:
-            yield f"job {job_id} must not take a secret"
-        granted = writes(job.get("permissions"))
-        if not granted.items() <= TRAIN_MAY_WRITE.get(job_id, {}).items():
-            yield f"job {job_id} must not have a right to write"
-        if granted and (LANDS not in str(job.get("if")) or job.get("runs-on") != "ubuntu-latest"):
-            yield f"job {job_id} must need {LANDS}, and run on ubuntu-latest"
-        if granted and re.search(r"run-bazel|build-from|build-rattle|train\.py ride", json.dumps(job.get("steps"))):
-            yield f"job {job_id} must run nothing of the pull requests"
-
-
 def public(name, workflow):
     """It writes to the public cache, which takes GitHub's token for this workflow on main in place of a password."""
     yield from others(name, workflow)
@@ -216,7 +186,7 @@ def check(folder):
     found = []
     paths = sorted([*folder.glob("*.yml"), *folder.glob("*.yaml")])
     for path in paths:
-        rules = {FULL: full, TRAIN: train, PUBLIC: public}.get(path.name, others)
+        rules = {FULL: full, PUBLIC: public}.get(path.name, others)
         found += [f"{path.name}: {it}" for it in rules(path.name, load(path))]
     if FULL not in [it.name for it in paths]:
         found.append(f"{FULL} is missing, so nothing would run all tests and proofs")
