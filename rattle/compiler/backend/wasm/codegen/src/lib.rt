@@ -45,8 +45,8 @@ pub use resume::resumed;
 pub use sinking::sink_function;
 pub use syntax::{FloatTy, Function, Ty, ValueTy};
 
-ghost { from std.Bool use cond };
-ghost { from Rattle.wasm32.specs.File use Rewritten };
+ghost { from std.Bool use cond, true };
+ghost { from Rattle.wasm32.specs.File use Rewritten, SameFile, ForProgram, SoundTable };
 ghost { from Rattle.mir.types use item-Entry as Entry };
 ghost { from native.Bool use ltb };
 ghost { from RattleLemmas.Results use IfOk };
@@ -211,7 +211,9 @@ impl Kept {
     }
 }
 
-pub fn compile(source: &Source<'_>, rewrites: Rewrites, pool: &Pool) -> Result<Compiled, Error> {
+pub fn compile(source: &Source<'_>, rewrites: Rewrites, pool: &Pool) -> Result<Compiled, Error>
+    ensures { IfOk result λ it. SameFile source.now rewrites it.module }
+{
     let mut things = Things::new();
     let (_, compiled) = laid_out(source, program::mode_of(rewrites), None, &mut things, pool, true)?;
     Ok(compiled)
@@ -331,7 +333,10 @@ fn laid_out(
     things: &mut Things,
     pool: &Pool,
     fresh: bool,
-) -> Result<(program::Layout, Compiled), Error> {
+) -> Result<(program::Layout, Compiled), Error>
+    requires { fresh ≡ true → SoundTable things.old.table }
+    ensures { fresh ≡ true → library ≡ None → ForProgram mode → IfOk result λ it. SameFile source.now mode.rewrites it.1.module }
+{
     let inputs = loading::input_statics();
     let (statics, listed) = all_statics(source, &inputs)?;
     let functions = if fresh {
@@ -340,7 +345,11 @@ fn laid_out(
         things.sources.take(source, &inputs, &things.table);
         None
     };
-    let shared = Shared { source, mode, statics, functions, listed: listed.iter().copied().collect() };
+    let mut ids = HashSet::new();
+    for id in &listed {
+        ids.insert(*id);
+    }
+    let shared = Shared { source, mode, statics, functions, listed: ids };
     if let Some(library) = library {
         let firsts = library.functions();
         let mut layout = things.survey(&shared, &firsts, &[], pool)?;
@@ -389,7 +398,9 @@ fn answer(
     firsts: Vec<u32>,
     first_own: u64,
     module: Vec<u8>,
-) -> Result<Compiled, Error> {
+) -> Result<Compiled, Error>
+    ensures { IfOk result λ it. it.module ≡ «module» }
+{
     let mut compiled = Compiled {
         module,
         reachable_stubs: Vec::new(),

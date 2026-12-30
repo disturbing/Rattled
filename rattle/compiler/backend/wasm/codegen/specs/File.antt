@@ -1,6 +1,17 @@
 -- Copyright 2026 d-rattle contributors
 -- SPDX-License-Identifier: Apache-2.0
 
+from Rattle.wasm32.specs.Interning use item, Refers, Indexed, OrderedShapes, full, Reindexed
+from Rattle.wasm32.types use table-Thing as Thing, survey-Batch as Batch
+from Rattle.wasm32.specs.Data use GivesDatum, HasStatics
+from Rattle.layout.specs.Internal.Memos use Includes, FixedItems
+from Rattle.std.specs.Collections.Hashed use Set, has
+from RattleUsable.Conditions use In
+from Rattle.wasm32.types use survey-Marks as Marks
+from Rattle.wasm32.types use Mode, program-Layout as Order, encoder-Piece as Piece, encoder-Module as Output
+from Rattle.wasm32.specs.Whole use IsFunction
+from Rattle.wasm32.specs.Encoded use names_in
+from Rattle.wasm_theory.specs.Backend.Helpers use helpers
 from Prim.Native.Nat use max, min, ◌%◌, ◌+◌, ◌-◌, ◌≤◌, ◌<◌, ◌^◌
 from Rattle.wasm32.types use survey-Part as Part, survey-Contents as Contents, survey-Made as Made
 from Rattle.wasm32.specs.Interning use renumbered, OwnedItem, IsNumber
@@ -66,9 +77,10 @@ from Rattle.std.specs.Collections.Hashed use Map, lookup
 from Rattle.wasm32.specs.Data use static_in
 from Rattle.wasm_theory.specs.Mini.Program use are_distinct, is_among
 from RattleLanguage.Options use bind, is_some
-from RattleLanguage.Syntax use Static
+from RattleLanguage.Syntax use Static, TypeDefinition, Impl, ThreadLocal
 from RattleOwnership.References use RefValue
 from native.Bool use eqb
+from std.Logic use ◌⊎◌
 from std.Bool use true, false
 from std.List use List, [], map, ◌∷◌, ◌++◌
 from std.Option use Option, none, some
@@ -218,10 +230,6 @@ abbrev pub datum_at : Things → ℕ → Option (List Part × ℕ)
 datum_at things n = bind (at_number things.made n) λ made.
     elim made.contents [ Contents.Datum parts align ↦ some (parts, align) | _ ↦ none ]
 
-abbrev pub FitsAlignments : Things → List ℕ → Type 0
-FitsAlignments things items =
-    (n : ℕ) (it : List Part × ℕ) → is_among items n ≡ true → datum_at things n ≡ some it → it.1 < 2 ^ 32
-
 abbrev pub layout_from : Things → (offset : ℕ) → List ℕ → List ℕ → Option (List ℕ × ℕ)
 layout_from _ offset [] places = some (places, offset)
 layout_from things offset (first ∷ rest) places = bind (datum_at things first) λ it.
@@ -240,7 +248,7 @@ abbrev pub part_bytes : List ℕ → ℕ → Part → List ℕ
 part_bytes _ _ (Part.Literal bytes) = bytes
 part_bytes _ _ (Part.Zeros count) = replicate count 0
 part_bytes places image (Part.Pointer target addend) =
-    word_bytes 8 (min (image + position places target + addend) (2 ^ 64 - 1))
+    word_bytes 8 (image + position places target + addend)
 part_bytes places _ (Part.Index target) = word_bytes 8 (position places target)
 
 abbrev pub write_parts : List ℕ → ℕ → List Part → List ℕ
@@ -256,6 +264,13 @@ write_data things places image from (n ∷ rest) = bind (datum_at things n) λ i
     bind (only_if (leb from at) tt) λ _.
       bind (write_data things places image (at + size it.0) rest) λ later.
         some (replicate (at - from) 0 ++ (write_parts places image it.0 ++ later))
+
+abbrev pub Aligned : Things → List ℕ → ℕ → List ℕ → Type 0
+Aligned _ _ _ [] = Unit
+Aligned things places image (n ∷ rest) =
+    (it : List Part × ℕ) × (datum_at things n ≡ some it)
+    × ((image + position places n) % it.1 ≡ 0)
+    × Aligned things places image rest
 
 abbrev pub Ordered : Things → List ℕ → (from end : ℕ) → List ℕ → Type 0
 Ordered _ _ from end [] = from ≡ end
@@ -284,7 +299,7 @@ points (Part.Pointer n _ ∷ rest) = n ∷ points rest
 points (_ ∷ rest) = points rest
 
 abbrev pub PartOf : Table → Part → C.Chunk → Type 0
-PartOf _ (Part.Literal bs) (C.literal bytes) = bs ≡ bytes
+PartOf _ (Part.Literal bs) (C.literal bytes) = (bs ≡ bytes) × (P.are_bytes bs ≡ true)
 PartOf _ (Part.Zeros n) (C.zeros count) = n ≡ count
 PartOf table (Part.Pointer n at) (C.pointer it addend) = (at ≡ addend) × IsNumber table n it
 PartOf _ _ _ = ⊥
@@ -318,15 +333,190 @@ WrittenCode encoded code =
             (E.local_groups (E.runs_of (map value_ty_of code.locals)))
           ++ (bytes_of names index code.body ++ [ 0x0b ])))
 
+abbrev pub Valid : Table → ℕ → Type 0
+Valid table n = (it : Thing) × (get_elem? table.things n ≡ some it) × Refers table it
+
 abbrev pub MadeFunction : Table → Meaning → Mini.Source → Callee → Made → Type 0
 MadeFunction table m source callee made =
     (code : Code) × (choice : Option Choice) × (encoded : Encoded) × (places : Places)
     × (elim made.contents [ Contents.Function bytes own _ _ _ ↦ (bytes ≡ encoded) × (own ≡ choice)
         | _ ↦ ⊥ ])
     × WrittenCode encoded code
+    × (All Fits code.body × TypesFit encoded)
     × NamesItems table m places made.names
+    × Each (Valid table) made.names
     × ((names : Names) (frame : W.Frame) → names.own 0 ≡ 0
         → Named m names places frame 0 false
         → IsSame names code (B.function_code frame P.stack_bottom source.declarations source.functions
           (selected_choice choice) callee))
 
+
+abbrev pub ForProgram : Mode → Type 0
+ForProgram mode = (mode.stack_bottom ≡ P.stack_bottom) × (mode.lacks_memory ≡ 0) × (mode.has_canonical_nans ≡ false)
+
+abbrev pub ready_source : Shared → Mini.Source
+ready_source shared = rewritten_source shared.source.now shared.mode.rewrites
+
+abbrev pub Fresh : Shared → List ℕ → Type 0
+Fresh shared ids =
+    FreshFunctions shared × ForProgram shared.mode
+    × HasStatics shared.statics shared.listed (ready_source shared) ids
+
+abbrev pub SoundTable : Table → Type 0
+SoundTable table = Indexed table × OrderedShapes table × (full table ≡ false)
+
+
+-- A descriptor's single word is a table index, not an address in the image.
+abbrev pub Described : Table → Callee → Made → Type 0
+Described table callee made =
+    (n : ℕ) × (made.contents ≡ Contents.Datum [ Part.Index n ] 8)
+    × (made.names ≡ [ n ]) × IsNumber table n (I.function_item callee)
+
+abbrev pub BuiltFunction : Table → Mini.Source → Callee → Made → Type 0
+BuiltFunction table source callee made =
+    ((made.contents ≡ Contents.Nothing) × (made.names ≡ [])) ⊎ ((m : Meaning) × MadeFunction table m source callee made)
+
+abbrev pub BuiltDatum : Table → Mini.Source → List ℕ → I.Item → Made → Type 0
+BuiltDatum table source ids it made =
+    ((made.contents ≡ Contents.Nothing) × (made.names ≡ [])) ⊎
+    ((m : Meaning) × (d : Datum) × (source.declarations ≡ m.program) × GivesDatum m source ids it d
+      × (parts : List Part) × (made.contents ≡ Contents.Datum parts d.align)
+      × ((n : ℕ) → is_among made.names n ≡ is_among (points parts) n)
+      × AllZip (PartOf table) parts (map (chunk_of m) d.chunks))
+
+abbrev pub Built : Table → Mini.Source → List ℕ → I.Item → Made → Type 0
+Built table source ids (I.function_item callee) made =
+    BuiltFunction table source callee made
+Built table source ids (I.descriptor_item callee) made = Described table callee made
+Built table source ids it made = BuiltDatum table source ids it made
+
+abbrev pub BuiltAt : Table → Mini.Source → List ℕ → ℕ → Made → Type 0
+BuiltAt table source ids n made =
+    (it : Thing) × (get_elem? table.things n ≡ some it) × Refers table it
+    × Built table source ids (item table it) made
+
+abbrev pub ReadyAt : Things → Mini.Source → List ℕ → ℕ → Type 0
+ReadyAt things source ids n =
+    (made : Made) × (at_number things.made n ≡ some made)
+    × BuiltAt things.table source ids n made
+
+abbrev pub Covered : Things → Mini.Source → List ℕ → List ℕ → Type 0
+Covered things source ids found =
+    Each (ReadyAt things source ids) found
+    × ((n : ℕ) (made : Made) → In n found → at_number things.made n ≡ some made
+        → Each (λ target. In target found) made.names)
+
+abbrev pub Roots : Table → List ℕ → List ℕ → Type 0
+Roots table ids numbers =
+    (id : ℕ) → In id ids → (n : ℕ) × In n numbers × IsNumber table n (I.static_item id)
+
+abbrev pub Unique : List ℕ → Type 0
+Unique numbers =
+    (i j : ℕ) (n : ℕ) → get_elem? numbers i ≡ some n → get_elem? numbers j ≡ some n → i ≡ j
+
+abbrev pub Surveyed : Shared → Things → Order → Type 0
+Surveyed shared things order =
+    let all = order.callees ++ order.datums in
+    (order.callees ≡ [] → ⊥)
+    × Covered things (ready_source shared) order.statics all
+    × Roots things.table order.statics all × Unique all × SoundTable things.table
+
+abbrev pub GoodBatch : Table → Mini.Source → List ℕ → Table → List (ℕ × Made) → Type 0
+GoodBatch table source ids local made =
+    Each (λ pair. (it : Thing) × (get_elem? table.things pair.0 ≡ some it)
+      × Refers table it × Built local source ids (item table it) pair.1) made
+
+abbrev pub Wanted : Table → ℕ → Type 0
+Wanted table n = Valid table n × ((id : ℕ) (args : List ℕ) → get_elem? table.things n ≡ some (Thing.Descriptor id args) → ⊥)
+
+abbrev pub BatchOK : Table → Mini.Source → List ℕ → List ℕ → Batch → Type 0
+BatchOK table source ids requested batch =
+    full batch.table ≡ false → SoundTable batch.table
+    × GoodBatch table source ids batch.table batch.made
+    × ((n : ℕ) → In n requested → Wanted table n → (made : Made) × In (n, made) batch.made)
+    × Each (λ p. In p.0 requested) batch.made
+
+abbrev pub marked : Marks → ℕ → Bool
+marked marks n = elim (get_elem? marks.all n) [ some value ↦ value | none ↦ false ]
+
+-- The two representations of the image agree on each number that a
+-- function or datum can use, including the function behind a descriptor.
+abbrev pub Assigned : Table → List ℕ → P.Tree → List ℕ → Type 0
+Assigned table places tree numbers =
+    (n : ℕ) (it : I.Item) → In n numbers → IsNumber table n it
+    → (pos : ℕ) × (get_elem? places n ≡ some pos)
+      × (P.places_in tree it ≡ some pos) × (pos < 2 ^ 31)
+
+abbrev pub OwnNumbers : Output → Type 0
+OwnNumbers output =
+    (piece : Piece) (n : ℕ) → n < 9 → (names_in output piece).own n ≡ n
+
+abbrev pub Helper : Encoded → S.Function → Type 0
+Helper encoded it =
+    (code : Code) × WrittenCode encoded code × All Fits code.body × TypesFit encoded
+    × ((names : Names) → IsSame names code it)
+
+abbrev pub FunctionPiece : Made → Piece → Type 0
+FunctionPiece made piece =
+    (piece.names.now ≡ made.names)
+    × elim made.contents [
+        | Contents.Function code _ _ _ _ ↦ piece.code.now ≡ code
+        | _ ↦ ⊥
+      ]
+
+abbrev pub Pieces : Things → List ℕ → List Piece → Type 0
+Pieces things numbers pieces = AllZip (λ n piece.
+    (made : Made) × (at_number things.made n ≡ some made) × FunctionPiece made piece) numbers pieces
+
+abbrev pub Before : List Encoded → Type 0
+Before codes = AllZip Helper codes helpers
+
+-- For an unseen id the suffix still gives the first declaration of
+-- each kind. A static is handled separately, by the loader.
+abbrev pub Still : {X : Type 0} → (Declaration → Option X) → Declarations → Declarations → ℕ → Type 0
+Still pick all rest id = with_id (select pick all) id ≡ with_id (select pick rest) id
+
+abbrev pub Remaining : Declarations → Declarations → Set ℕ → Type 0
+Remaining all rest seen =
+    (id : ℕ) → has seen (eqb id) ≡ false
+    → Still {X = TypeDefinition} (elim [ Kind.«Type» it ↦ some (type_definition_of it) | _ ↦ none ]) all rest id
+      × Still {X = Impl} (elim [ Kind.Impl it ↦ some (impl_of it) | _ ↦ none ]) all rest id
+      × Still {X = ThreadLocal} (elim [ Kind.ThreadLocal it ↦ some (thread_local_of it) | _ ↦ none ]) all rest id
+
+abbrev pub UnchangedOutside : Things → Things → List ℕ → Type 0
+UnchangedOutside old now wanted =
+    (n : ℕ) → (In n wanted → ⊥) → at_number now.made n ≡ at_number old.made n
+
+abbrev pub PendingBatch : Table → Mini.Source → List ℕ → Batch → ℕ → Type 0
+PendingBatch table source ids batch n =
+    full batch.table ≡ false → (made : Made) × In (n, made) batch.made
+
+abbrev pub PendingWork : Table → Mini.Source → List ℕ → List Batch → ℕ → Type 0
+PendingWork table source ids batches n = (batch : Batch) × In batch batches × PendingBatch table source ids batch n
+
+abbrev pub Groups : List (List ℕ) → List ℕ
+Groups [] = []
+Groups (first ∷ rest) = first ++ Groups rest
+
+abbrev pub ContainsAll : List ℕ → List ℕ → Type 0
+ContainsAll xs ys = (n : ℕ) → In n xs → In n ys
+
+abbrev pub Base : Table → List ℕ → List ℕ → Type 0
+Base table roots numbers =
+    ((n : ℕ) × (roots ≡ [ n ]) × ((id : ℕ) × IsNumber table n (I.function_item (record { id = id; generic_args = [] })))) × ContainsAll roots numbers × Each (Valid table) numbers
+
+abbrev pub Links : Things → List ℕ → List ℕ → Type 0
+Links things found waiting =
+    (n : ℕ) (made : Made) → In n found → at_number things.made n ≡ some made
+      → Each (λ target. In target (found ++ waiting)) made.names
+
+abbrev pub Waves : Shared → Things → List ℕ → List ℕ → List ℕ → List ℕ → Type 0
+Waves shared things ids roots found waiting =
+    Base things.table roots (found ++ waiting)
+    × Roots things.table ids (found ++ waiting)
+    × Unique found
+    × Each (ReadyAt things (ready_source shared) ids) found
+    × Links things found waiting
+
+abbrev pub Seen : Marks → List ℕ → Type 0
+Seen marks found = (n : ℕ) → marked marks n ≡ is_among found n

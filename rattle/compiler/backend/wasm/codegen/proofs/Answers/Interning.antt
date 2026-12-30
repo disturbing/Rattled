@@ -54,6 +54,9 @@ from Rattle.wasm32.specs.Interning use full, Extends, item, Indexed, value_at, r
 from Rattle.wasm32.specs.Held use item_of
 from Rattle.wasm32.specs.Interning use IsNumber, Refers
 from Rattle.wasm32.specs.Interning use OrderedShapes
+from Rattle.wasm32.crate.proofs.Interning use single, same_thing_of
+from Rattle.wasm32.crate.proofs.File use DistinctItems
+from Rattle.wasm32.specs.File use SoundTable
 from Rattle.layout.specs.Interpreting use IsViewOf, OwnsParts, ListsArguments
 from Rattle.layout.types use types-View as View
 from RattleLanguage.Types use Concrete, instance_of, witness_of, to_args
@@ -103,14 +106,14 @@ table-impl-Table-add_shape-returns-clause-keeps k = (([ k.args.shape ], grind us
 
 pub table-impl-Table-add_shape-returns-in-Some-clause-found : goal.table-impl-Table-add_shape-returns-in-Some-clause-found-goal
 table-impl-Table-add_shape-returns-in-Some-clause-found k = λ valid _. rw k.end-self
-    (pointed shape.eq same_shape k.args.self.old.shapes k.args.self.old.shape_numbers valid.0
+    (pointed shape.eq same_shape k.args.self.old.shapes k.args.self.old.shape_numbers valid.0.0
       k.args.shape k.in-Some.field-0.now (grind (usual, k.get.ensures.value default_hasher)))
 
 pub table-impl-Table-add_shape-returns-clause-indexed : goal.table-impl-Table-add_shape-returns-clause-indexed-goal
 table-impl-Table-add_shape-returns-clause-indexed k = λ valid.
     let index : k.in-Some-next_number.field-0 ≡ length k.args.self.old.shapes = grind usual in
     let added = inserted shape.eq own_shape same_shape k.args.self.old.shapes k.args.self.old.shape_numbers
-      k.borrow-insert.new k.args.shape valid.0 (rw index at (k.insert.ensures.value default_hasher).1) in
+      k.borrow-insert.new k.args.shape valid.0 (grind (usual, k.get.ensures.value default_hasher)) (rw index at (k.insert.ensures.value default_hasher).1) in
     rw k.end-self (grind (usual, added), valid.1)
 
 pub table-impl-Table-add_shape-returns-clause-found : goal.table-impl-Table-add_shape-returns-clause-found-goal
@@ -127,14 +130,14 @@ table-impl-Table-add_thing-returns-clause-keeps k = (([], grind (usual, append-n
 
 pub table-impl-Table-add_thing-returns-in-Some-clause-found : goal.table-impl-Table-add_thing-returns-in-Some-clause-found-goal
 table-impl-Table-add_thing-returns-in-Some-clause-found k = λ valid _. rw k.end-self
-    (pointed thing.eq same_thing k.args.self.old.things k.args.self.old.thing_numbers valid.1
+    (pointed thing.eq same_thing k.args.self.old.things k.args.self.old.thing_numbers valid.1.0
       k.args.thing k.in-Some.field-0.now (grind (usual, k.get.ensures.value default_hasher)))
 
 pub table-impl-Table-add_thing-returns-clause-indexed : goal.table-impl-Table-add_thing-returns-clause-indexed-goal
 table-impl-Table-add_thing-returns-clause-indexed k = λ valid.
     let index : k.in-Some-next_number.field-0 ≡ length k.args.self.old.things = grind usual in
     let added = inserted thing.eq own_thing same_thing k.args.self.old.things k.args.self.old.thing_numbers
-      k.borrow-insert.new k.args.thing valid.1 (rw index at (k.insert.ensures.value default_hasher).1) in
+      k.borrow-insert.new k.args.thing valid.1 (grind (usual, k.get.ensures.value default_hasher)) (rw index at (k.insert.ensures.value default_hasher).1) in
     rw k.end-self (valid.0, grind (usual, added))
 
 pub table-impl-Table-add_thing-returns-clause-found : goal.table-impl-Table-add_thing-returns-clause-found-goal
@@ -889,3 +892,10 @@ table-impl-Handles-handle-loop-waiting-preserved-3 k =
             let same = takes_number table number shape ordered has_shape in
             grind (usual, change n, found, yes, correct, same.1))
           λ no. still.1 m is ordered n key (grind (usual, change n, found, no))))
+
+pub distinct_items : (table : Table) → SoundTable table → DistinctItems table
+distinct_items t valid n m it (a, first, same, left) (b, other, eq, right) =
+    let shapes = single t.shapes t.shape_numbers valid.0.0 shape.eq own_shape same_shape in
+    let things = single t.things t.thing_numbers valid.0.1 thing.eq own_thing same_thing in
+    let key = same_thing_of t valid.1 shapes a b left right (same ∙ sym eq) in
+    things n m a first (rw (← key) at other)

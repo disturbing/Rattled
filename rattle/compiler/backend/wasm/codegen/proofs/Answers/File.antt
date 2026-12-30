@@ -3,10 +3,39 @@
 
 from RattleGenerated.Prelude use ThisTarget
 mod File {𝓁} ⦃this_target : ThisTarget⦄ where
+from RattleLemmas.Proofs.Quantifiers use All-push, AllZip-push, All-nil
+from Rattle.wasm32.specs.Encoded use Fits, TypesFit
+from Rattle.wasm32.specs.File use Before, Helper, FunctionPiece, Pieces, WrittenCode, at_number
+from Rattle.wasm_theory.specs.Backend.Helpers use helpers
+from Rattle.wasm32.specs.Same use IsSame
+from Rattle.wasm32.specs.Emitted use Names
+from Rattle.wasm32.types use syntax-Function as Code, encoder-Encoded as Encoded, encoder-Piece as Piece, survey-Made as Made, survey-Contents as Contents
+from RattleLemmas.Quantifiers use AllZip
+use Wasm.Syntax as W
 from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌, max
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual, default_hasher, grown, same_test, same_get, appended, as_bytes_8
 from Rattle.core.specs.Sequences.Slice use Gets
-from Rattle.std.specs.Collections.Hashed use lookup, Map
+from Rattle.std.specs.Collections.Hashed use lookup, Map, has, Set
+from Rattle.wasm32.crate.proofs.File use complete_data, all_statics_ok, assembled, helpers_written, written_piece, emitted_functions, data_matches, number_calls, initial_places, place_data, front, back, take_head, take_tail, DistinctItems
+from Rattle.wasm32.crate.proofs.Answers.Interning {𝓁} use distinct_items
+from Rattle.wasm32.specs.File use numbered_from, ready_source, OwnNumbers, Assigned, ReadyAt, Unique
+from Rattle.wasm32.specs.Encoded use names_in
+from Rattle.wasm32.types use encoder-Module as Output, table-Table as Table, survey-Things as Things
+from Rattle.wasm32.specs.Whole use IsFunction
+from Rattle.wasm32.specs.Interning use callee
+from Rattle.wasm32.specs.File use Built, BuiltDatum
+use Rattle.wasm_theory.specs.Mini.Source as Mini
+from RattleUsable.Conditions use In, Each
+from RattleLanguage.Syntax use Static
+from RattleLemmas.Proofs.Quantifiers use AllZip-length
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_front, at_back, at_end
+from Rattle.wasm32.specs.Interning use IsNumber
+use Rattle.wasm_theory.specs.Mini.Item as I
+from RattleLanguage.Value use Callee
+from Rattle.wasm_theory.specs.Backend.Bodies use first_own
+from std.Logic use ◌⊎◌
+from Prim.Native.Nat use zero, ◌/◌
+from Rattle.wasm32.specs.File use ForProgram, Fresh, Loader, FreshFunctions, Surveyed, SoundTable, FunctionsOf, Functions
 from Rattle.base.contracts {𝓁} use item-ItemId-impl-PartialEq-members as id_eq
 from RattleCallTable.Abi.Sysno use number, numbers
 from Rattle.wasm_theory.specs.Backend.Bodies use exit_number
@@ -21,7 +50,7 @@ from RattleGuarantees.Crates use with_id
 from Rattle.wasm32.crate.proofs.File use with_first
 from Rattle.wasm32.crate.proofs.File use written_size, written_length, word, layout_grows
 from Rattle.wasm32.crate.proofs.File use
-    added_static, loaded_more, absent_id, among_both, skipped, no_piece, last_piece, skip_zero, next_piece, begins, first_at, add_byte
+    among_after, added_static, loaded_more, absent_id, among_both, skipped, no_piece, last_piece, skip_zero, next_piece, begins, first_at, add_byte
 from Rattle.wasm32.specs.Interning use map_ref
 from Rattle.wasm32.specs.Emitted use token_of
 from Rattle.wasm32.types use syntax-Instr as Instr
@@ -31,6 +60,8 @@ from Rattle.wasm32.specs.File use
     ReadyStatics, pending, ids_of, entries, lookup_static, Loaded, find_static, datum_at,
     layout_from, write_data, position, write_parts, part_bytes, part_size, size
 from Rattle.wasm32.specs.Whole use segment_of
+from RattleLemmas.Proofs.Digits use to_digits-mod
+from Prim.Native.Nat use ◌%◌
 from Rattle.wasm32.specs.Data use static_in
 from Rattle.mir.specs.Items use static_of
 from Rattle.wasm_theory.specs.Mini.Program use is_among, tree_of
@@ -40,7 +71,7 @@ use Rattle.wasm_theory.specs.Backend.Program as P
 from RattleOwnership.References use RefValue
 from native.Bool use eqb, ltb, leb
 from native.List use replicate, set, get_elem?, get_elem?-eq-none, length, length-append, length-replicate, set_of_length-le
-from std.Bool use Bool, true, false, cond
+from std.Bool use Bool, true, false, cond, ◌||◌
 from std.List use List, [], append-nil, append_assoc, map, map-append, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use Option, some, none
@@ -238,10 +269,8 @@ all_statics-returns k loader =
 
 pub program-laid-loop-thing-preserved : goal.program-laid-loop-thing-preserved-goal
 program-laid-loop-thing-preserved k =
-    let listed = k.loop-thing.invariant.0 in
     let list : k.loop-thing.thing-iterator ≡ k.in-Some.field-0.now ∷ k.borrow-next.new = grind usual in
-    (λ id present. listed id (rw list (grind_qf only (present, has_with id k.in-Some.field-0.now (tree_of k.borrow-next.new)))),
-    λ end places fits small done.
+    λ end places small done.
     let things = k.args.things.now in
     let n = k.in-Some.field-0.now in
     let rest = k.borrow-next.new in
@@ -254,9 +283,7 @@ program-laid-loop-thing-preserved k =
     let equal : next ≡ at + size it.0.now = grind (usual, bound) in
     let written : datum_at things n ≡ some (it.0.now, it.1) =
         rw k.in_ok-parts.is at k.datum_of-parts.ensures.value in
-    let head : is_among k.loop-thing.thing-iterator n ≡ true =
-        rw list (grind_qf only (has_with n n (tree_of rest))) in
-    let size_ok = fits n (it.0.now, it.1) (listed n (grind (usual, head))) written in
+    let size_ok : it.1 < 2 ^ 32 = grind usual in
     let offset_small : offset ≤ at + k.max.result =
         k.round_up-at.ensures.lower (grind usual) in
     let rounded : at ≡ round_up offset (max 1 it.1) =
@@ -264,11 +291,11 @@ program-laid-loop-thing-preserved k =
         k.round_up-at.ensures.value (omega only unit) (omega only (unit, offset_small, size_ok, bound, k.saturating_add-offset.ensures.bounds, small))
           ∙ ap (round_up offset) unit in
     let rest_done = rw (equal, k.set_place.ensures.value, rounded) at done in
-    k.loop-thing.invariant.1 end places fits small (rw (list, written) rest_done))
+    k.loop-thing.invariant end places small (rw (list, written) rest_done)
 
 pub program-data_bytes-loop-thing-preserved : goal.program-data_bytes-loop-thing-preserved-goal
 program-data_bytes-loop-thing-preserved k end small ordered =
-    let (next, previous) = k.loop-thing.invariant end small ordered in
+    let (next, previous, aligned) = k.loop-thing.invariant end small ordered in
     let n = k.in-Some.field-0.now in
     let rest = k.borrow-next.new in
     let list : k.loop-thing.thing-iterator ≡ n ∷ rest = grind usual in
@@ -295,13 +322,17 @@ program-data_bytes-loop-thing-preserved k end small ordered =
         let after = rw size_ok at done in
         let all = previous (replicate gap 0 ++ (bytes ++ tail)) (rw (list, found, yes, after) refl) in
         rw (written, append_assoc old (replicate gap 0 ++ bytes) tail,
-            append_assoc (replicate gap 0) bytes tail) all)
+            append_assoc (replicate gap 0) bytes tail) all,
+      λ bound rest_ok. aligned bound (rw list (it, found, grind (usual, same, inside, k.place_of-at.ensures.value, bound), rest_ok)))
 
 pub program-data_bytes-returns : goal.program-data_bytes-returns-goal
 program-data_bytes-returns k end small ordered =
-    let (next, previous) = k.loop-thing.invariant end small ordered in
+    let (next, previous, aligned) = k.loop-thing.invariant end small ordered in
     let empty : k.loop-thing.thing-iterator ≡ [] = grind usual in
-    (rw empty at next, previous [] (rw empty refl) ∙ ap some (append-nil _))
+    (rw empty at next, previous [] (rw empty refl) ∙ ap some (append-nil _), λ bound. aligned bound (rw empty tt))
+
+word_mod : (n : ℕ) → P.word_bytes 8 (n % (2 ^ 64)) ≡ P.word_bytes 8 n
+word_mod n = rw (word (n % (2 ^ 64)), word n) (to_digits-mod 256 (omega only) 8 0 n)
 
 pub program-write_parts-loop-part-preserved : goal.program-write_parts-loop-part-preserved-goal
 program-write_parts-loop-part-preserved k small =
@@ -320,7 +351,7 @@ program-write_parts-loop-part-preserved k small =
           | inl way ↦ grind (usual, grown way.in-Zeros.field-0 way.resize.ensures.value (grind (usual, fits)))
           | inr other ↦ elim other [
             | inl way ↦ grind (usual, appended way.extend_from_slice-in-Pointer.ensures.value,
-                as_bytes_8 way.to_le_bytes.ensures.value, word way.saturating_add-address.result)
+                as_bytes_8 way.to_le_bytes.ensures.value, word way.wrapping_add-address.result, word_mod (image + position places way.in-Pointer.field-0 + way.in-Pointer.field-1))
             | inr way ↦ grind (usual, appended way.extend_from_slice-in-Index.ensures.value,
                 as_bytes_8 way.to_le_bytes-in-Index.ensures.value, word way.place_of-in-Index.result)
           ]
@@ -388,3 +419,321 @@ unfolding P.table_of
 program-function_table-returns k short =
     let zero : k.args.count - k.loop-i.i ≡ 0 = omega (k.loop-i-test.is) in
     grind (usual, zero, k.loop-i.invariant.1 short, append-nil)
+
+same_has : (xs : Set ℕ) (test : ℕ → Bool) (id : ℕ)
+    → ((x : ℕ) → test x ≡ eqb id x) → has xs test ≡ has xs (eqb id)
+same_has [] _ _ _ = refl
+same_has (first ∷ rest) test id each = grind_qf only (each first.0, same_has rest test id each)
+
+pub laid_out-loop-id-init : goal.laid_out-loop-id-init-goal
+laid_out-loop-id-init k = ([], grind usual, λ id. grind usual)
+
+pub laid_out-loop-id-preserved : goal.laid_out-loop-id-preserved-goal
+laid_out-loop-id-preserved k =
+    let (done, order, listed) = k.loop-id.invariant in
+    let key = k.in-Some.field-0.now in
+    let change = (k.insert.ensures.value default_hasher).1 in
+    let old = k.loop-id.ids in
+    let new = k.borrow-insert.new in
+    (done ++ [ key ], grind (usual, order, append_assoc done [ key ] k.borrow-next.new),
+      λ id. grind (usual, change.members id, listed id, among_after done key id,
+        same_has old (id_eq.eq id) id (λ x. grind usual),
+        same_has new (id_eq.eq id) id (λ x. grind usual)))
+
+pub laid_out-returns : goal.laid_out-returns-goal
+laid_out-returns k fresh _ mode =
+    let ready = rw k.in_ok-statics.is at
+        (k.all_statics-statics.ensures.value
+          (rw k.deref.ensures.value (k.input_statics-inputs.ensures.ids, k.input_statics-inputs.ensures.data))) in
+    let (done, order, listed) = k.loop-id.invariant in
+    let ids = k.in_ok-statics.field-0.1 in
+    let same : ids ≡ done = grind (usual, order, append-nil) in
+    let listed_data = complete_data k.args.source.now k.args.mode.rewrites k.in_ok-statics.field-0.0
+        ids k.loop-id.ids ready (rw same listed) in
+    let functions : (f : Functions) × (k.if-fresh.functions ≡ some f) ×
+        FunctionsOf k.args.source.now f =
+      elim k.if-fresh.branch [
+        | inl way ↦ (way.functions_of.result, way.functions-is, way.functions_of.ensures.value)
+        | inr way ↦ absurd (cc only (fresh, way.if-fresh.is))
+      ] in
+    let surveyed = rw k.in_ok-layout-2.is at
+      (k.survey-layout-2.ensures.value (rw k.deref-2.ensures.value (functions, mode, listed_data))
+        (k.requires fresh) refl) in
+    let proved = k.module_of-module.ensures.value mode functions refl (rw surveyed.0 (rw k.deref-2.ensures.value ready)) surveyed.1 in
+    let bytes = rw k.in_ok-compiled-2.is at k.answer-compiled-2.ensures.value in
+    rw bytes (rw k.in_ok-module.is at proved)
+
+pub program-fits-loop-instruction-init : goal.program-fits-loop-instruction-init-goal
+program-fits-loop-instruction-init k = ([], grind usual, All-nil Fits, grind usual)
+
+pub program-fits-loop-instruction-preserved : goal.program-fits-loop-instruction-preserved-goal
+program-fits-loop-instruction-preserved k =
+    let (done, order, good, bound) = k.loop-instruction.invariant in
+    let it = k.in-Some.field-0.now in
+    (done ++ [ it ], grind (usual, order, append_assoc done [ it ] k.borrow-next.new),
+      All-push Fits done it good
+        (elim k.not-in-Const.branch [
+          | inl way ↦ grind (usual, way.in_default.is)
+          | inr other ↦ elim other [
+            | inl way ↦ elim way.in_default-instruction.is [
+              | inl x ↦ rw (way.in-Const.is, x.is) tt
+              | inr x ↦ rw (way.in-Const.is, x.is) tt
+            ]
+            | inr way ↦ rw (way.in-Const.is, way.in-I32Of.is) (grind usual)
+          ]
+        ]), bound)
+
+pub program-fits-returns : goal.program-fits-returns-goal
+program-fits-returns k _ =
+    let (done, order, good, bound) = k.loop-instruction.invariant in
+    let same : k.args.code.now.body ≡ done = grind (usual, order, append-nil) in
+    (rw same good, bound)
+
+pub program-module_of-loop-it-init : goal.program-module_of-loop-it-init-goal
+program-module_of-loop-it-init k =
+    ([], helpers, refl, λ names. rw k.into_iter-2.ensures.value (k.helpers.ensures.value names),
+      rw k.new-before.ensures.value tt)
+
+pub program-module_of-loop-it-preserved : goal.program-module_of-loop-it-preserved-goal
+program-module_of-loop-it-preserved k =
+    let (done, later, order, matching, good) = k.loop-it.invariant in
+    let it = k.in-Some-next.field-0.now in
+    let more = k.borrow-next-2.new in
+    let step : k.loop-it.it-iterator ≡ it ∷ more = grind usual in
+    let (first, rest, same, kept, tail) = next_helper it more later (rw step at matching) in
+    let code = k.of-code.result in
+    let (fits, size) = k.fits.ensures.value k.if-not-fits.is in
+    let written = k.of-code.ensures.value in
+    let helper : Helper code first =
+      (it, (written.0, k.of-code.ensures.types, written.1), fits, size, same) in
+    (done ++ [ first ], rest, rw (order, tail) (sym (append_assoc done [ first ] rest)), kept,
+      rw k.push.ensures.value (AllZip-push Helper k.loop-it.before done code first good helper))
+  where
+    next_helper : (it : Code) (more : List Code) (later : List W.Function)
+        → ((names : Names) → AllZip (IsSame names) (it ∷ more) later)
+        → (first : W.Function) × (rest : List W.Function)
+          × ((names : Names) → IsSame names it first)
+          × ((names : Names) → AllZip (IsSame names) more rest)
+          × (later ≡ first ∷ rest)
+    next_helper it more [] matches = absurd (matches (record { address = λ _. 0; function = λ _. 0; own = λ _. 0 }))
+    next_helper it more (first ∷ rest) matches = (first, rest, λ n. (matches n).0, λ n. (matches n).1, refl)
+
+abbrev CodePiece : Encoded → Piece → Type 0
+CodePiece code piece = piece.code.now ≡ code
+
+pub program-module_of-loop-code-init : goal.program-module_of-loop-code-init-goal
+program-module_of-loop-code-init k =
+    ([], grind usual, rw k.new-functions.ensures.value tt)
+
+pub program-module_of-loop-code-preserved : goal.program-module_of-loop-code-preserved-goal
+program-module_of-loop-code-preserved k =
+    let (done, order, good) = k.loop-code.invariant in
+    let it = k.in-Some-next-2.field-0 in
+    let piece : Piece = record { code = it; names = record { now = [] } } in
+    (done ++ [ it.now ], grind (usual, order, append_assoc done [ it.now ] k.borrow-next-3.new),
+      rw k.push-2.ensures.value (AllZip-push CodePiece done k.loop-code.functions it.now piece good refl))
+
+pub program-module_of-loop-callee-init : goal.program-module_of-loop-callee-init-goal
+program-module_of-loop-callee-init k =
+    let (done, later, order, matches, good) = k.loop-it.invariant in
+    let empty : k.loop-it.it-iterator ≡ [] = grind usual in
+    let end : later ≡ [] = empty_helpers later (rw empty at matches) in
+    let (codes, before, pieces) = k.loop-code.invariant in
+    let all : k.loop-it.before ≡ codes = grind (usual, before, append-nil) in
+    (rw (order, end, append-nil) good,
+      ([], grind usual, k.loop-code.functions, [], sym (append-nil _), rw all pieces, tt))
+  where
+    empty_helpers : (later : List W.Function) → ((names : Names) → AllZip (IsSame names) [] later) → later ≡ []
+    empty_helpers [] _ = refl
+    empty_helpers (_ ∷ _) matches = absurd (matches (record { address = λ _. 0; function = λ _. 0; own = λ _. 0 }))
+
+pub program-module_of-loop-callee-preserved : goal.program-module_of-loop-callee-preserved-goal
+program-module_of-loop-callee-preserved k =
+    let (before, (done, order, first, last, together, helpers, pieces)) = k.loop-callee.invariant in
+    let n = k.in-Some-next-3.field-0.now in
+    let made = k.in-Some-made.field-0 in
+    let piece : Piece = record { code = record { now = k.in-Function.code }; names = k.deref-3.result } in
+    let found : at_number k.args.things.now.made n ≡ some made.now =
+        mapped_ref _ made (sym k.in-Some-made.is ∙ k.made-code.ensures.value) in
+    let new = AllZip-push (λ n piece. (it : Made) × (at_number k.args.things.now.made n ≡ some it)
+        × FunctionPiece it piece) done last n piece pieces
+        (made.now, found, (k.deref-3.ensures.value, rw k.in-Function.is refl)) in
+    (before, (done ++ [ n ], grind (usual, order, append_assoc done [ n ] k.borrow-next-4.new),
+        first, last ++ [ piece ], rw (k.push-3.ensures.value, together, append_assoc first last [ piece ]) refl,
+        helpers, new))
+  where
+    mapped_ref : (it : Option Made) (r : RefValue Made) → some r ≡ map_ref it → it ≡ some r.now
+    mapped_ref none _ never = absurd cc
+    mapped_ref (some _) _ same = grind_qf
+
+pub program-module_of-loop-id-init : goal.program-module_of-loop-id-init-goal
+program-module_of-loop-id-init k = ([], grind usual, λ _ (_, never). absurd cc)
+
+pub program-module_of-loop-id-preserved : goal.program-module_of-loop-id-preserved-goal
+program-module_of-loop-id-preserved k =
+    let (done, order, checked) = k.loop-id.invariant in
+    let id = k.in-Some.field-0.now in
+    let value = k.in-Static.field-0 in
+    let statics = k.args.shared.now.statics in
+    let found : lookup_static statics id ≡ some (static_of value) =
+      let lookup = same_lookup statics (id_eq.eq id) id (λ x. grind usual) in
+      grind (usual, lookup, k.get-declaration.ensures.value default_hasher) in
+    let same : (static_of value).id ≡ id = grind usual in
+    (done ++ [ id ], grind (usual, order, append_assoc done [ id ] k.borrow-next.new),
+      λ n (i, here).
+        let cases : (i < length done) ⊎ (i ≡ length done) =
+          omega only (at_bound (done ++ [ id ]) i here, length-append done [ id ]) in
+        elim cases [
+          | inl earlier ↦ checked n (i, rw (at_front done [ id ] i earlier) at here)
+          | inr last ↦
+              let eq : id ≡ n = cc only (rw (last, at_end done id) at here) in
+              (static_of value, rw (← eq) found, same ∙ eq)
+        ])
+
+abbrev Calls : Table → List ℕ → List Callee → Type 0
+Calls t ns cs = AllZip (λ n c. IsNumber t n (I.function_item c)) ns cs
+
+function_list : (things : Things) (source : Mini.Source) (ids ns : List ℕ) (pieces : List Piece)
+    → Each (ReadyAt things source ids) ns → Pieces things ns pieces
+    → (cs : List Callee) × Calls things.table ns cs
+function_list _ _ _ [] [] _ _ = ([], tt)
+function_list _ _ _ [] (_ ∷ _) _ never = absurd never
+function_list _ _ _ (_ ∷ _) [] _ never = absurd never
+function_list things source ids (n ∷ ns) (piece ∷ pieces) ready ((made, found, (_, code)), rest) =
+    let (actual, present, (thing, key, refs, built)) = ready n (0, refl) in
+    let eq : actual ≡ made = cc only (present, found) in
+    let (c, same) = as_call thing made (rw eq at built) code in
+    let (cs, known) = function_list things source ids ns pieces (λ k h. ready k (take_tail ns n k h)) rest in
+    (c ∷ cs, ((thing, key, same, refs), known))
+  where
+    no_code : {it : I.Item} (actual : Made) → BuiltDatum things.table source ids it actual
+      → (elim actual.contents [ Contents.Function bytes _ _ _ _ ↦ piece.code.now ≡ bytes | _ ↦ ⊥ ]) → ⊥
+    no_code actual (inl (empty, _)) code = rw empty at code
+    no_code actual (inr (_, _, _, _, _, contents, _, _)) code = rw contents at code
+
+    as_call : (thing : Thing) (actual : Made) → Built things.table source ids (item things.table thing) actual
+        → (elim actual.contents [ Contents.Function bytes _ _ _ _ ↦ piece.code.now ≡ bytes | _ ↦ ⊥ ])
+        → (c : Callee) × (item things.table thing ≡ I.function_item c)
+    as_call (Thing.Function id args) _ _ _ = (callee things.table id args, refl)
+    as_call (Thing.Descriptor _ _) _ (_, contents, _, _) code = absurd (rw contents at code)
+    as_call (Thing.Static _) actual ok code = absurd (no_code actual ok code)
+    as_call (Thing.Table _) actual ok code = absurd (no_code actual ok code)
+    as_call (Thing.Local _) actual ok code = absurd (no_code actual ok code)
+
+same_calls : (t : Table) (ns : List ℕ) (cs ds : List Callee)
+    → Calls t ns cs → Calls t ns ds → cs ≡ ds
+same_calls _ [] [] [] _ _ = refl
+same_calls _ [] [] (_ ∷ _) _ never = absurd never
+same_calls _ [] (_ ∷ _) _ never _ = absurd never
+same_calls _ (_ ∷ _) [] _ never _ = absurd never
+same_calls _ (_ ∷ _) (_ ∷ _) [] _ never = absurd never
+same_calls t (n ∷ ns) (c ∷ cs) (d ∷ ds) ((a, here, eq, _), rest) ((b, other, same, _), later) =
+    let first : c ≡ d = cc only (here, other, eq, same) in
+    rw (first, same_calls t ns cs ds rest later) refl
+
+calls_length : (t : Table) (ns : List ℕ) (cs : List Callee) → Calls t ns cs → length ns ≡ length cs
+calls_length t ns cs = AllZip-length (λ n c. IsNumber t n (I.function_item c)) ns cs
+
+main_first : (t : Table) (source : Mini.Source) (ns : List ℕ) (cs : List Callee)
+    → Calls t ns cs → (ns ≡ [] → ⊥)
+    → ((c : Callee) (rest : List ℕ) (n : ℕ) (thing : Thing) → ns ≡ n ∷ rest
+        → get_elem? t.things n ≡ some thing → item t thing ≡ I.function_item c
+        → P.main_is_first source [ c ] ≡ true)
+    → P.main_is_first source cs ≡ true
+main_first _ _ [] _ _ never _ = absurd (never refl)
+main_first _ _ (_ ∷ _) [] never _ _ = absurd never
+main_first _ _ (n ∷ ns) (c ∷ cs) ((thing, key, same, _), _) _ proved =
+    proved c ns n thing refl key same
+
+joined : (out : Output) (a b : List Piece) (fs gs : List W.Function)
+    → AllZip (IsFunction out) a fs → AllZip (IsFunction out) b gs
+    → AllZip (IsFunction out) (a ++ b) (fs ++ gs)
+joined _ [] _ [] _ _ rest = rest
+joined _ [] _ (_ ∷ _) _ never _ = absurd never
+joined _ (_ ∷ _) _ [] _ never _ = absurd never
+joined out (p ∷ ps) b (f ∷ fs) gs (first, later) rest = (first, joined out ps b fs gs later rest)
+
+pub program-module_of-returns : goal.program-module_of-returns-goal
+program-module_of-returns k mode fresh main ready survey =
+    let shared = k.args.shared.now in
+    let source = ready_source shared in
+    let things = k.args.things.now in
+    let t = things.table in
+    let order = k.args.layout.now in
+    let ids = order.statics in
+    let fs = order.callees in
+    let ds = order.datums in
+    let numbers = fs ++ ds in
+    let (nonempty, (facts, refs), roots, once, sound) = survey in
+    let distinct = distinct_items t sound in
+    let (before, (done, listed, first, last, together, helpers_ok, pieces)) = k.loop-callee.invariant in
+    let all_calls : fs ≡ done = grind (usual, listed, append-nil) in
+    let available : Each (ReadyAt things source ids) fs = λ n here. facts n (front fs ds n here) in
+    let (cs, calls) = function_list things source ids fs last available (rw all_calls pieces) in
+    let count = calls_length t fs cs calls in
+    let end = k.in_ok-end.field-0 in
+    let small : P.image + end + length fs + 8 < 2 ^ 31 = grind usual in
+    let short : end < 2 ^ 31 = omega only small in
+    let start = number_calls t numbers fs ds cs 0 _ P.leaf distinct (λ _ here. here) once
+      (initial_places t numbers) calls (omega only small) in
+    let known : layout_from things 0 ds (numbered_from 0 fs (replicate (length t.things) 0)) ≡
+        some (k.borrow-laid.new, end) =
+      rw (k.function_places-places.ensures.value, k.len.ensures.value, k.things.ensures.value, k.deref.ensures.value)
+        at ((rw k.in_ok-end.is at k.laid-end.ensures.value) short) in
+    let once_data : Unique ds =
+      λ i j n here there. omega only (once (length fs + i) (length fs + j) n
+        (at_back fs ds (length fs + i) i refl ∙ here) (at_back fs ds (length fs + j) j refl ∙ there)) in
+    let data_ready : Each (ReadyAt things source ids) ds = λ n here. facts n (back fs ds n here) in
+    let (items, tree, choices, laid, assigned, ordered) =
+      place_data things source ids numbers ds 0 _ _ k.borrow-laid.new end distinct
+        (back fs ds) once_data data_ready start known short in
+    let known_names : (n : ℕ) (made : Made) → In n numbers → at_number things.made n ≡ some made
+        → Assigned t k.borrow-laid.new tree made.names =
+      λ n made here found x it valid. assigned x it (refs n made here found x valid) in
+    let (size_ok, wrote, aligned) = rw (k.in_ok-bytes.is, k.deref-2.ensures.value) at
+        (k.data_bytes-bytes.ensures.value end short (rw k.deref-2.ensures.value ordered)) in
+    let bytes = k.in_ok-bytes.field-0 in
+    let data_ok = data_matches things source ids k.borrow-laid.new tree 0 ds items choices data_ready
+       (λ n made here. known_names n made (back fs ds n here)) (λ n it here. assigned n it (back fs ds n here))
+       (aligned (omega only small)) ∙ wrote in
+    let out : Output = record {
+          imports = k.host_types.result;
+          functions = k.borrow-push-4.new;
+          places = k.deref-4.result;
+          image = P.image;
+          first_own = first_own;
+          own = record { now = [ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0 ] };
+          table = k.function_table.result;
+          pages = (P.image + k.len-4.result) / P.page + 2;
+          max_pages = P.page;
+          data_segments = k.pieces_of.result;
+        } in
+    let own : OwnNumbers out = λ _ n inside. grind_qf only inside in
+    let entry : Piece = record { code = record { now = k.of-last.result }; names = record { now = [] } } in
+    let (fits, types) = k.fits-2.ensures.value k.if-not-fits-2.is in
+    let proved = k.of-last.ensures.value in
+    let entry_ok = written_piece out entry k.entry-start.result P.entry
+        (proved.0, k.of-last.ensures.types, proved.1)
+        (k.entry-start.ensures.value (names_in out entry) refl refl) fits types in
+    let (callees, selected, matches, written) = emitted_functions things source ids tree out fs last entry
+       available (rw all_calls pieces) (λ n made here found. rw k.deref-4.ensures.value
+           (known_names n made (front fs ds n here) found))
+       refl refl own entry_ok in
+    let eq = same_calls t fs cs callees calls matches in
+    let layout : P.Layout = record { callees = cs; choices = selected; datums = items; statics = ids } in
+    let first_ok = helpers_written out first k.loop-it.before helpers helpers_ok before in
+    let code = joined out first (last ++ [ entry ]) helpers _ first_ok (rw (← eq) at written) in
+    let functions = rw (← append_assoc first last [ entry ], ← together, ← k.push-4.ensures.value) at code in
+    let (seen, names, checked) = k.loop-id.invariant in
+    let complete : ids ≡ seen = grind (usual, names, append-nil) in
+    let statics = all_statics_ok shared.source.now shared.mode.rewrites shared.statics ids t numbers
+        k.borrow-laid.new tree ready roots assigned (rw complete checked) in
+    let file = k.encoded_as_importing-bytes.result in
+    assembled shared.source.now shared.mode.rewrites shared.statics layout tree end bytes out file
+      ready laid (rw (← count) small)
+      (main_first t source fs cs calls nonempty (k.main_is_first.ensures.value fresh main k.if-not-main_is_first.is))
+      statics data_ok size_ok k.host_types.ensures.value functions
+      (rw (k.len-3.ensures.value, count) at (k.function_table.ensures.value (grind (usual, small))))
+      (rw k.len-4.ensures.value refl) refl
+      (rw k.deref-5.ensures.value at (k.pieces_of.ensures.value (grind (usual, size_ok, small))))
+      k.encoded_as_importing-bytes.ensures.value (grind usual)

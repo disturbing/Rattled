@@ -3,36 +3,90 @@
 
 from RattleGenerated.Prelude use ThisTarget
 mod Survey {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
-from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual, default_hasher, added, contained
+from Prim.Native.Nat use zero, suc, ℕ, ◌<◌, ◌≤◌, ◌+◌, ◌-◌, ◌^◌
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use appended, grown, same_copies, usual, default_hasher, added, contained
 from Rattle.std.specs.Collections.Hashed use has, Set
-from RattleOwnership.References use MutValue
+from RattleOwnership.References use MutValue, RefValue
 from std.Logic use Lift
-from std.Bool use not, true, ◌||◌
+from std.Bool use not, true, false, ◌||◌, cond
 from Rattle.core.contracts {𝓁} use cmp-scalars-impl-PartialEq-for-u32-members as id_eq
-from native.Bool use eqb
+from native.Bool use eqb, ltb
 from std.Bool use Bool
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same, at_set_other, at_front, at_end
-from Rattle.wasm32.specs.File use at_number, move_part, points, PartOf, OwnedChunk
-from Rattle.wasm32.specs.Data use chunk_of
-from Rattle.wasm32.specs.Interning use Numbering, Extends
-from Rattle.wasm32.crate.proofs.Interning use extends, unchanged, small
-from Rattle.wasm32.crate.proofs.File use parts_more, points_after, more_names
-from Rattle.wasm32.types use mini-data-Chunk as Chunk, survey-Part as Part
-from RattleLanguage.Proofs.Usable.Lists use each_rest
-from std.List use map
-from Rattle.wasm32.specs.Interning use renumbered
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_same, at_set_other, at_front, at_end, at_back, same_or_not
+use RattleLanguage.Syntax as Mir
+use RattleLanguage.Types as Types
+from RattleLanguage.Options use bind
+from RattleDenotation.Denotation use context_of
+use Rattle.wasm_theory.specs.Mini.Source as Mini
+from RattleUsable.Conditions use Each, In
+from RattleLemmas.Quantifiers use AllZip
+from Rattle.wasm32.specs.Commands use stay, learn, chain
+from Rattle.layout.specs.Interpreting use Learns, Known, IsMeaningOf
+from Rattle.layout.specs.Internal.Memos use Includes
+from Rattle.layout.specs.Handles use Meaning, value_of
+from Rattle.wasm32.specs.File use Base, Roots, Unique, Waves, Seen, ContainsAll, Links, PendingBatch, PendingWork, UnchangedOutside, Groups, ReadyAt, Wanted, Valid, BuiltFunction, ready_source, NumberedItems, Fresh, SoundTable, BatchOK, GoodBatch, Built, BuiltDatum
+from Rattle.wasm32.crate.proofs.File use number_kept, listed_in, listed_at, moved_number, moved_function, moved_datum, resolves, name_at, after_rewrite, function_found, stays_ready, stays_valid, item_kept
+from Rattle.wasm32.types use table-Table as Table, mini-program-Places as Places, table-Thing as Thing
+from Rattle.layout.types use concrete-Concrete as Concrete
+from Rattle.wasm32.specs.Held use item_of
+from Rattle.wasm32.specs.Interning use IsNumber
+from Rattle.wasm32.specs.Ready use Named
+from Rattle.wasm32.specs.Emitted use Names
+from Rattle.wasm32.specs.Same use IsSame
+from Rattle.wasm32.specs.File use selected_choice, Rewritten
+from Rattle.wasm32.types use syntax-Function as Code, bodies-functions-Choice as Choice
+from Rattle.wasm32.specs.File use rewrite
+from Rattle.mir.specs.Items use function_of
+from Rattle.mir.specs.Types.Items.ItemFunction use Function
+from Rattle.mir.types use item-Entry as Entry
+from Rattle.wasm_theory.specs.Backend.Program use stack_bottom
+use Rattle.wasm_theory.specs.Backend.Bodies as B
+use Rattle.wasm_theory.specs.Backend.Words as W
+from RattleLemmas.Options use IfSome
+from RattleLanguage.Value use Callee
+from Rattle.wasm32.specs.Interning use full
+from Rattle.wasm32.specs.File use FreshFunctions
+from Rattle.wasm32.types use survey-Shared as Shared, survey-Things as Things, survey-Batch as Batch
+use Rattle.wasm_theory.specs.Mini.Item as I
+from Rattle.wasm32.crate.proofs.Interning use still_known, same_table
+from Rattle.wasm32.specs.File use ForProgram
+from Rattle.wasm32.specs.Interning use Indexed
+from Rattle.wasm32.types use table-Numbered as Numbered
+from Rattle.wasm32.specs.File use WrittenCode, MadeDatum, moved_parts, moved_names
+from Rattle.wasm32.types use encoder-Encoded as Encoded
+from Rattle.wasm32.types use survey-Contents as Contents
+from Rattle.wasm32.specs.File use Remaining, Still, select, rewritten_source, indices_of, Declarations
+from Rattle.wasm32.types use Source, Rewrites
+from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
+from Rattle.mir.types use item-Declaration as Kind
+from Rattle.mir.specs.Items use type_definition_of, impl_of, thread_local_of
+from Rattle.wasm_theory.specs.Backend.Proof.PlatformLoader use finds
+from Rattle.layout.specs.Sources use Declares
+from RattleGuarantees.Crates use with_id
+from Rattle.wasm_theory.specs.Mini.Index use find
+from Rattle.wasm32.specs.File use marked, at_number, move_part, points, PartOf, OwnedChunk
+from Rattle.wasm32.specs.Data use chunk_of, GivesDatum
+from Rattle.wasm32.specs.Interning use OwnedItem, Numbering, Extends, HasHandles, item, Refers
+from Rattle.wasm32.crate.proofs.Interning use extends, unchanged, small, keeps
+from Rattle.wasm32.crate.proofs.File use parts_more, points_after, more_names, stays_built
+from Rattle.wasm32.types use mini-words-Item as Item, mini-data-Datum as Datum, mini-data-Chunk as Chunk, survey-Part as Part
+from RattleLanguage.Proofs.Usable.Lists use each_rest, each_cons
+from std.List use map, Permᴰ
+from std.List.Permᴰ use symm
+use Rattle.wasm_theory.specs.Mini.Chunks as C
+use Rattle.wasm_theory.specs.Backend.Program as P
+from Rattle.wasm32.specs.Interning use renumbered, map_ref, callee, value_at, values, Reindexed
 from Rattle.wasm32.crate.proofs.Answers.File {𝓁} use got
-from Rattle.wasm32.types use survey-Made as Made
+from Rattle.wasm32.types use survey-Made as Made, survey-Marks as Marks
 from Rattle.wasm32.crate.proofs.File use among_after
 from Rattle.wasm_theory.specs.Mini.Program use is_among, tree_of
 from Rattle.wasm_theory.specs.Backend.Proof.Emitted use has_with
 use Rattle.wasm32.crate.needs {𝓁} as goal
-from native.List use get_elem?, get_elem?-eq-none, length, length-append
+from native.List use get_elem?, get_or-eq_default, get_elem?-eq-none, length, length-append, length-replicate, replicate, set, get_or, get_or-replicate
 from std.List use List, [], append-nil, append_assoc, map-append, ◌++◌, ◌∷◌
-from std.Logic use inl, inr, ◌⊎◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Option use Option, some, none
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use subst, ap, refl, sym, ◌∙◌, ◌≡◌
 
 pub survey-impl-Things-made-returns-in_err-get : goal.survey-impl-Things-made-returns-in_err-get-goal
 survey-impl-Things-made-returns-in_err-get k =
@@ -149,41 +203,48 @@ survey-renumber-loop-name-preserved k =
            λ n. grind (usual, all n, present, has_with n key (tree_of k.borrow-next-in-Datum.new)))
     ]
 
-pub survey-datum_made-loop-chunk-init : goal.survey-datum_made-loop-chunk-init-goal
-survey-datum_made-loop-chunk-init k =
+pub survey-datum_made-loop-chunk-2-init : goal.survey-datum_made-loop-chunk-2-init-goal
+survey-datum_made-loop-chunk-2-init k =
     (unchanged k.args.numbered.old.table, grind usual, λ valid own. (valid, grind usual),
       λ _ _ _ _ _. ([], grind usual, rw k.new-2.ensures.value tt))
 
 pub survey-datum_made-returns : goal.survey-datum_made-returns-goal
 survey-datum_made-returns k valid short m is =
-    rw k.in-Some.is λ owned.
-    let (done, order, same) = k.loop-chunk.invariant.3 valid (grind usual) (grind usual) m is in
-    let names = k.loop-chunk.invariant.1 in
+    let (checked, order, owned) = k.loop-chunk.invariant in
+    let all_checked : k.in-Some.field-0.chunks ≡ checked = grind (usual, order, append-nil) in
+    rw k.in-Some.is (inr
+    (let (done, order, same) = k.loop-chunk-2.invariant.3 valid (rw all_checked owned) (grind usual) m is in
+    let names = k.loop-chunk-2.invariant.1 in
     let all : done ≡ k.in-Some.field-0.chunks = grind (usual, order, append-nil done) in
-    rw k.end-numbered (k.loop-chunk.parts, refl, names, rw all at same)
+    rw k.end-numbered (k.loop-chunk-2.parts, refl, names, rw all at same)))
 
 pub survey-datum_made-returns-else-found-clause-keeps : goal.survey-datum_made-returns-else-found-clause-keeps-goal
 survey-datum_made-returns-else-found-clause-keeps k = rw k.end-numbered (unchanged k.args.numbered.old.table)
 
-pub survey-datum_made-loop-chunk-preserved : goal.survey-datum_made-loop-chunk-preserved-goal
-survey-datum_made-loop-chunk-preserved k =
-    let (prefix, names, numbered, previous) = k.loop-chunk.invariant in
+bytes_ok : (xs : List ℕ) → Each (λ b. b < 256) xs → P.are_bytes xs ≡ true
+unfolding P.are_bytes
+bytes_ok [] _ = refl
+bytes_ok (x ∷ xs) all = grind (usual, all x (0, refl), bytes_ok xs (each_rest _ x xs all))
+
+pub survey-datum_made-loop-chunk-2-preserved : goal.survey-datum_made-loop-chunk-2-preserved-goal
+survey-datum_made-loop-chunk-2-preserved k =
+    let (prefix, names, numbered, previous) = k.loop-chunk-2.invariant in
     let types = k.args.program.now.types in
-    let old = k.loop-chunk.numbered.table in
-    let new = k.match-chunk.numbered.table in
-    let current = k.in-Some-next.field-0 in
-    let rest = k.borrow-next.new in
-    let step : k.loop-chunk.chunk-iterator ≡ current ∷ rest = grind usual in
-    let grows : Extends old new = elim k.match-chunk.branch [
+    let old = k.loop-chunk-2.numbered.table in
+    let new = k.match-chunk-2.numbered.table in
+    let current = k.in-Some-next-2.field-0 in
+    let rest = k.borrow-next-2.new in
+    let step : k.loop-chunk-2.chunk-iterator ≡ current ∷ rest = grind usual in
+    let grows : Extends old new = elim k.match-chunk-2.branch [
       | inl way ↦ rw way.numbered-is (unchanged old)
       | inr branch ↦ elim branch [
           | inl way ↦ rw way.numbered-is (unchanged old)
           | inr way ↦ rw way.numbered-is way.thing-thing.ensures.keeps
         ]
     ] in
-    let named : k.match-chunk.names ≡ points k.borrow-push-2.new =
-      let after = points_after k.loop-chunk.parts k.match-chunk.value in
-      elim k.match-chunk.branch [
+    let named : k.match-chunk-2.names ≡ points k.borrow-push-2.new =
+      let after = points_after k.loop-chunk-2.parts k.match-chunk-2.value in
+      elim k.match-chunk-2.branch [
         | inl way ↦ grind (usual, after, names, append-nil)
         | inr branch ↦ elim branch [
             | inl way ↦ grind (usual, after, names, append-nil)
@@ -195,7 +256,7 @@ survey-datum_made-loop-chunk-preserved k =
         let (ready, all) = numbered valid owned in
         let each = rw step at all in
         let have = each current (0, refl) in
-        (elim k.match-chunk.branch [
+        (elim k.match-chunk-2.branch [
           | inl way ↦ rw way.numbered-is ready
           | inr branch ↦ elim branch [
               | inl way ↦ rw way.numbered-is ready
@@ -206,20 +267,21 @@ survey-datum_made-loop-chunk-preserved k =
         let (ready, all) = numbered valid owned in
         let have = (rw step at all) current (0, refl) in
         let (done, order, prior) = previous valid owned (small old new grows short) m is in
-        let one : PartOf new k.match-chunk.value (chunk_of m current) =
-          elim k.match-chunk.branch [
-            | inl way ↦ grind usual
+        let one : PartOf new k.match-chunk-2.value (chunk_of m current) =
+          elim k.match-chunk-2.branch [
+            | inl way ↦ rw (way.value-is, way.in-Literal.is)
+                (refl, bytes_ok way.in-Literal.field-0 (λ b (i, here). way.ranges-bytes.bytes-facts.1 i b here))
             | inr branch ↦ elim branch [
                 | inl way ↦ grind usual
                 | inr way ↦
                     let known = way.thing-thing.ensures.value ready (grind (usual, have)) (grind usual) m is in
-                    rw (way.value-is, way.numbered-is, way.in-Pointer.is) (refl, known)
+                    rw (way.value-is, way.numbered-is, way.in-Pointer-chunk.is) (refl, known)
               ]
           ] in
         (done ++ [ current ], rw (order, step) (sym (append_assoc done [ current ] rest)),
           rw (k.push-2.ensures.value, map-append)
-            (parts_more old new grows k.loop-chunk.parts (map (chunk_of m) done) prior
-              k.match-chunk.value (chunk_of m current) one)))
+            (parts_more old new grows k.loop-chunk-2.parts (map (chunk_of m) done) prior
+              k.match-chunk-2.value (chunk_of m current) one)))
 
 pub survey-names_of-loop-item-init : goal.survey-names_of-loop-item-init-goal
 survey-names_of-loop-item-init k =
@@ -252,3 +314,1575 @@ survey-names_of-returns k valid owned short m is =
     let (done, order, same) = k.loop-item.invariant.2 valid owned (grind usual) m is in
     let all : done ≡ k.args.items.now = grind (usual, order, append-nil done) in
     rw (k.end-numbered, ← all) same
+
+read_mark : (xs : List Bool) (n : ℕ) → marked (record { all = xs }) n ≡ get_or xs n false
+read_mark [] _ = refl
+read_mark (_ ∷ _) zero = refl
+read_mark (_ ∷ rest) (suc n) = read_mark rest n
+
+split_at : (n k : ℕ) → (n < k) ⊎ (k ≤ n)
+split_at n k = omega
+
+more_marks : (xs : List Bool) (k n : ℕ)
+    → get_or (xs ++ replicate k false) n false ≡ get_or xs n false
+more_marks xs k n =
+    let cases : (n < length xs) ⊎ (length xs ≤ n) = omega in
+    elim cases [
+      | inl before ↦ rw (← read_mark, at_front xs (replicate k false) n before, read_mark) refl
+      | inr later ↦
+          let rest = replicate k false in
+          let right : get_or rest (n - length xs) false ≡ false =
+            elim (split_at (n - length xs) (length rest)) [
+              | inl inside ↦ get_or-replicate false false k (omega only (inside, length-replicate k false))
+              | inr outside ↦ get_or-eq_default rest false outside
+            ] in
+          rw (← read_mark xs n, ← read_mark (xs ++ rest) n, get_elem?-eq-none xs {n = n} later,
+              at_back xs rest n (n - length xs) (omega only later))
+              (read_mark rest (n - length xs) ∙ right)
+    ]
+
+pub survey-impl-Marks-mark-returns : goal.survey-impl-Marks-mark-returns-goal
+survey-impl-Marks-mark-returns k small =
+    let old = k.args.self.old.all in
+    let xs = k.if-index-len.self-all in
+    let i = k.args.number in
+    let (inside, same) : (i < length xs) × ((n : ℕ) → marked (record { all = xs }) n ≡ marked k.args.self.old n) =
+      elim k.if-index-len.branch [
+        | inl way ↦
+            let more = i + 1 - length old in
+            let size : way.saturating_add.result ≡ length old + more = grind (usual, small) in
+            let extended : xs ≡ old ++ replicate more false =
+              way.self-all-is ∙ grown more way.resize.ensures.value size ∙ ap (λ rest. old ++ rest) (sym (same_copies more false)) in
+            (omega only (ap length extended, length-append old (replicate more false), length-replicate more false, size),
+              λ n. rw (extended, read_mark, more_marks, read_mark) refl)
+        | inr way ↦ (grind usual, λ n. rw way.self-all-is refl)
+      ] in
+    elim k.match-get_mut.branch [
+      | inl way ↦
+          let value : get_elem? xs i ≡ some way.replace.result = grind (usual, k.get_mut.ensures.value) in
+          let changed : k.args.self.new.all ≡ set xs i true = grind (usual, k.get_mut.ensures.value) in
+          (grind (usual, same i, value),
+            λ n. elim (same_or_not n i) [
+              | inl here ↦ rw (here, changed, at_set_same xs i true inside) (grind_qf only)
+              | inr other ↦ rw (changed, at_set_other xs i n true other, same n) (grind_qf only other)
+            ])
+      | inr way ↦ absurd (grind (usual, inside, k.get_mut.ensures.value))
+    ]
+
+pub survey-items_of-loop-id-init : goal.survey-items_of-loop-id-init-goal
+survey-items_of-loop-id-init k =
+    (λ r. (grind usual, λ _ (_, found). absurd (cc only (k.new-items.ensures.value, found))),
+      λ _ _. rw k.into_iter.ensures.value (refl, refl, refl))
+
+first_selected : {X : Type 0} (pick : Declaration → Option X) (ds : Declarations) (key id : ℕ) (it : Declaration)
+    → with_id (select pick ((key, record { now = it }) ∷ ds)) id
+      ≡ elim (pick it) [ none ↦ with_id (select pick ds) id
+        | some x ↦ elim (eqb key id) [ true ↦ some x | false ↦ with_id (select pick ds) id ] ]
+first_selected pick ds key id it =
+    elim (pick it) as (λ out.
+      with_id (elim out [ none ↦ select pick ds | some x ↦ (key, x) ∷ select pick ds ]) id
+      ≡ elim out [ none ↦ with_id (select pick ds) id
+        | some x ↦ elim (eqb key id) [ true ↦ some x | false ↦ with_id (select pick ds) id ] ])
+      [ none ↦ refl | some _ ↦ refl ]
+
+same_declarations : (source : Source) (r : Rewrites)
+    → (rewritten_source source r).declarations ≡ (rewritten_source source Rewrites.None).declarations
+same_declarations _ Rewrites.None = refl
+same_declarations _ Rewrites.Sinking = refl
+same_declarations _ Rewrites.SinkingAndChecks = refl
+
+declared : (source : Source) (r : Rewrites) (rest : Declarations) (seen : Set ℕ) (id : ℕ) (it : Declaration)
+    → Remaining source.declarations ((id, record { now = it }) ∷ rest) seen
+    → has seen (eqb id) ≡ false → Declares (rewritten_source source r).declarations id it
+declared source r rest seen id (Kind.«Type» t) remains fresh =
+    let pick : Declaration → Option Mir.TypeDefinition = elim [ Kind.«Type» ty ↦ some (type_definition_of ty) | _ ↦ none ] in
+    subst (λ d. Declares d id (Kind.«Type» t)) (sym (same_declarations source r)) (ap (λ f. f id) (finds (select pick source.declarations) refl)
+      ∙ (remains id fresh).0
+      ∙ first_selected pick rest id id (Kind.«Type» t) ∙ grind_qf)
+declared source r rest seen id (Kind.Impl t) remains fresh =
+    let pick : Declaration → Option Mir.Impl = elim [ Kind.Impl ty ↦ some (impl_of ty) | _ ↦ none ] in
+    subst (λ d. Declares d id (Kind.Impl t)) (sym (same_declarations source r)) (ap (λ f. f id) (finds (select pick source.declarations) refl)
+      ∙ (remains id fresh).1
+      ∙ first_selected pick rest id id (Kind.Impl t) ∙ grind_qf)
+declared source r rest seen id (Kind.ThreadLocal t) remains fresh =
+    let pick : Declaration → Option Mir.ThreadLocal = elim [ Kind.ThreadLocal ty ↦ some (thread_local_of ty) | _ ↦ none ] in
+    subst (λ d. Declares d id (Kind.ThreadLocal t)) (sym (same_declarations source r)) (ap (λ f. f id) (finds (select pick source.declarations) refl)
+      ∙ (remains id fresh).2
+      ∙ first_selected pick rest id id (Kind.ThreadLocal t) ∙ grind_qf)
+declared _ _ _ _ _ _ _ _ = tt
+
+pub survey-items_of-returns : goal.survey-items_of-returns-goal
+survey-items_of-returns k = k.loop-id.invariant.0
+
+skip_selected : {X : Type 0} (pick : Declaration → Option X) (all ds : Declarations)
+    (key id : ℕ) (it : Declaration)
+    → Still pick all ((key, record { now = it }) ∷ ds) id
+    → (eqb key id ≡ false) ⊎ (pick it ≡ none) → Still pick all ds id
+skip_selected pick all ds key id it old why =
+    old ∙ first_selected pick ds key id it ∙ elim why [
+      | inl other ↦ grind_qf only other
+      | inr missing ↦ rw missing refl
+    ]
+
+skip_declaration : (all ds : Declarations) (key : ℕ) (it : Declaration) (old new : Set ℕ)
+    → Remaining all ((key, record { now = it }) ∷ ds) old
+    → ((id : ℕ) → has new (eqb id) ≡ false
+        → (has old (eqb id) ≡ false) × ((eqb key id ≡ false) ⊎ ((s : _) × (it ≡ Kind.Static s))))
+    → Remaining all ds new
+skip_declaration all ds key it old new remains next id unseen =
+    let (before, why) = next id unseen in
+    let (types, impls, locals) = remains id before in
+    let skip : (X : Type 0) (pick : Declaration → Option X) → ((s : _) → pick (Kind.Static s) ≡ none)
+        → Still pick all ((key, record { now = it }) ∷ ds) id → Still pick all ds id =
+      λ X pick static known. skip_selected pick all ds key id it known
+        (elim why [ inl other ↦ inl other | inr (s, same) ↦ inr (rw same (static s)) ]) in
+    (skip Mir.TypeDefinition _ (λ _. refl) types, skip Mir.Impl _ (λ _. refl) impls,
+      skip Mir.ThreadLocal _ (λ _. refl) locals)
+
+pub survey-items_of-loop-id-preserved : goal.survey-items_of-loop-id-preserved-goal
+survey-items_of-loop-id-preserved k =
+    let (includes, remains) = k.loop-id.invariant in
+    let entry = k.in-Some.field-0.now in
+    let id = entry.0 in
+    let it = k.get-own.result in
+    let old = k.loop-id.seen in
+    let new = k.after-match-own.seen in
+    let rest = k.borrow-next.new in
+    let step : k.loop-id.id-iterator ≡ (id, record { now = it }) ∷ rest = grind usual in
+    let later = skip_declaration k.args.source.now.declarations rest id it old new (rw step at remains) in
+    elim k.after-match-own.branch [
+      | inl way ↦
+          let (test, update) = way.insert.ensures.value default_hasher in
+          let fresh : has old (eqb id) ≡ false = grind (usual, test, same_has old (id_eq.eq id) id (λ x. grind usual)) in
+          (λ r.
+            let (limits, items) = includes r in
+            let inserted = way.insert-then-insert.ensures in
+            rw way.items-is (limits ∙ sym inserted.limits,
+              inserted.items _ (declared k.args.source.now r rest old id it (rw step at remains) fresh) items),
+           later λ n unseen.
+             let change = update.members n in
+             let seen = same_has old (id_eq.eq n) n (λ x. grind usual) in
+             let after = same_has way.borrow-insert.new (id_eq.eq n) n (λ x. grind usual) in
+             (grind (usual, change, seen, after), inl (grind (usual, change, after))))
+      | inr way ↦ (rw way.items-is (includes), later λ n unseen.
+          elim way.not-then-not-matches.branch [
+            | inl skipped ↦
+                let static : (s : _) × (it ≡ Kind.Static s) = elim k.matches!match-own.branch [
+                  | inl hit ↦ (hit.matches!in-Static.field-0, hit.matches!in-Static.is)
+                  | inr miss ↦ absurd (cc only (skipped.if-not-matches.is, miss.value-is))
+                ] in
+                (grind usual, inr static)
+            | inr duplicate ↦
+                let change = (duplicate.insert.ensures.value default_hasher).1.members n in
+                let seen = same_has old (id_eq.eq n) n (λ x. grind usual) in
+                let after = same_has duplicate.borrow-insert.new (id_eq.eq n) n (λ x. grind usual) in
+                (grind (usual, change, seen, after), inl (grind (usual, change, after)))
+          ])
+    ]
+
+pub survey-owns-loop-item-init : goal.survey-owns-loop-item-init-goal
+survey-owns-loop-item-init k = ([], grind usual, λ _ (_, never). absurd cc)
+
+pub survey-owns-returns : goal.survey-owns-returns-goal
+survey-owns-returns k _ =
+    let (done, order, good) = k.loop-item.invariant in
+    let same : k.args.items.now ≡ done = grind (usual, order, append-nil) in
+    rw same good
+
+pub survey-owns-loop-item-preserved : goal.survey-owns-loop-item-preserved-goal
+survey-owns-loop-item-preserved k =
+    let (done, order, good) = k.loop-item.invariant in
+    let it = k.in-Some.field-0.now in
+    let P = OwnedItem k.args.types.now in
+    let checked : P it = elim k.after-match-item.branch [
+      | inl way ↦ rw way.in-Table.is (way.owns.ensures.owned way.if-not-owns.is)
+      | inr other ↦ elim other [
+        | inl way ↦
+            let owned = rw way.deref.ensures.value at (way.owns_all.ensures.owned way.if-not-owns_all.is) in
+            elim way.after-match-item-3.branch [
+              | inl function ↦ rw function.in-Function.is (rw function.callee-is at owned)
+              | inr descriptor ↦ rw descriptor.in-Descriptor.is (rw descriptor.callee-is at owned)
+            ]
+        | inr way ↦ elim way.after-match-item-2.branch [
+            | inl local ↦ rw local.in-Local.is tt
+            | inr static ↦ rw static.in-Static.is tt
+          ]
+      ]
+    ] in
+    (done ++ [ it ], grind (usual, order, append_assoc done [ it ] k.borrow-next.new),
+      λ x (i, found). elim (split_at i (length done)) [
+        | inl before ↦ good x (i, rw (at_front done [ it ] i before) at found)
+        | inr later ↦
+            let same : i ≡ length done = omega only (later, at_bound _ i found, length-append done [ it ]) in
+            let equal : it ≡ x = cc only (rw same at found, at_end done it) in
+            rw (← equal) checked
+      ])
+
+pub survey-function_of-returns-then-not-owns-clause-keeps : goal.survey-function_of-returns-then-not-owns-clause-keeps-goal
+survey-function_of-returns-then-not-owns-clause-keeps k = rw k.end-numbered (unchanged k.args.numbered.old.table)
+
+valid_names : (table : Table) (m : Meaning) (items : List Item) (names : List ℕ)
+    → NumberedItems table m items names → Each (Valid table) names
+valid_names _ _ [] [] _ _ (_, never) = absurd cc
+valid_names _ _ [] (_ ∷ _) never _ _ = absurd never
+valid_names _ _ (_ ∷ _) [] never _ _ = absurd never
+valid_names table m (_ ∷ items) (key ∷ names) ((thing, found, _, refs), later) n (zero, here) =
+    let same : key ≡ n = cc only here in rw (← same) (thing, found, refs)
+valid_names table m (_ ∷ items) (_ ∷ names) (_, later) n (suc i, here) =
+    valid_names table m items names later n (i, here)
+
+transfer : {old new : Known} {P : Meaning → Type 0} (step : Learns old new P)
+    → (numbered : Numbered) → Numbering numbered old → Numbering numbered new
+transfer step numbered (indexed, ordered, known) =
+    (indexed, λ m is. ordered m (step.at m is).0, λ m is. known m (step.at m is).0)
+
+pub survey-function_of-returns-clause-numbered : goal.survey-function_of-returns-clause-numbered-goal
+survey-function_of-returns-clause-numbered k ready =
+    let moved : Numbering k.args.numbered.old k.after-match.program.types =
+      elim k.after-match.branch [
+        | inl way ↦
+            let step = transfer way.function_code_with.ensures.value k.args.numbered.old ready in
+            elim way.match-function_code_with.branch [
+              | inl good ↦ rw (way.program-is, good.program-is) step
+              | inr missing ↦ elim missing.if-is_none.branch [
+                  | inl cached ↦ rw (way.program-is, missing.program-is, cached.program-is)
+                      (transfer cached.function_code_with-found.ensures.value k.args.numbered.old step)
+                  | inr fresh ↦ rw (way.program-is, missing.program-is, fresh.program-is) step
+                ]
+            ]
+        | inr way ↦ rw way.program-is ready
+      ] in
+    rw k.end-program (k.names_of-names.ensures.numbered moved
+      (rw k.deref-2.ensures.value (rw k.deref-else-not-fits.ensures.value at (k.owns.ensures.value k.if-not-owns.is))))
+
+-- A missing body and a failed translation both select the backend's
+-- stub. In particular, this choice doesn't depend on a layout.
+stub_for : (source : Mini.Source) (frame : W.Frame) (c : Callee) (names : Names) (code : Code)
+    → ((n : ℕ) → names.own 0 ≡ 0 → IsSame names code (B.stub frame stack_bottom n))
+    → names.own 0 ≡ 0 → IsSame names code
+        (B.function_code frame stack_bottom source.declarations source.functions B.as_stub c)
+unfolding B.function_code B.compiled_in
+stub_for source frame c names code stub base =
+    elim (source.functions c.id) as (λ f. IsSame names code
+          (elim f [
+            | none ↦ B.stub frame stack_bottom 0
+            | some it ↦ elim (bind (context_of source.declarations it c.generic_args)
+                λ context. B.compiled_in frame stack_bottom source.declarations B.as_stub context it) [
+                | some fn ↦ fn | none ↦ B.stub frame stack_bottom (length it.parameters)
+              ]
+          ])) [
+      | none ↦ stub 0 base
+      | some it ↦ grind_qf only (stub (length it.parameters) base)
+    ]
+
+abbrev Selected : Shared → ℕ → Option (RefValue Function) → Type 0
+Selected shared id found =
+    IfSome found λ f. (f.now.entry ≡ Entry.Start)
+      × ((ready_source shared).functions id ≡ some (function_of f.now))
+
+selected_function : (s : Source) (r : Rewrites) (id : ℕ) (f : RefValue Function)
+    → with_id s.functions id ≡ some f → (changed : Option Function) → Rewritten f.now r changed
+    → (chosen : RefValue Function)
+    → chosen.now ≡ elim changed [ none ↦ f.now | some it ↦ it ]
+    → (chosen.now.entry ≡ Entry.Start)
+      × ((rewritten_source s r).functions id ≡ some (function_of chosen.now))
+selected_function s r id f found none (entry, writes) chosen same =
+    rw same (entry, rw (after_rewrite s r id, function_found s id, found, ← writes) refl)
+selected_function s r id f found (some it) (entry, writes) chosen same =
+    rw same (entry, rw (after_rewrite s r id, function_found s id, found, ← writes) refl)
+
+pub survey-function_of-returns : goal.survey-function_of-returns-goal
+survey-function_of-returns k =
+    let shared = k.args.shared.now in
+    let src = ready_source shared in
+    let selected : FreshFunctions shared → Selected shared k.args.id k.match-changed.function =
+      λ fresh. elim k.match-own.branch [
+        | inl yes_function ↦
+            let f = yes_function.in-Some.field-0 in
+            let found = sym (k.function_at-own.ensures.value fresh) ∙ yes_function.in-Some.is in
+            let changed = rw (← yes_function.changed-is) at yes_function.rewritten-changed.ensures.value in
+            elim k.match-changed.branch [
+              | inl way ↦ rw way.function-is (selected_function shared.source.now shared.mode.rewrites
+                  k.args.id f found _ changed _ (rw way.in-Some-changed.is refl))
+              | inr way ↦ rw (way.function-is, yes_function.in-Some.is)
+                  (selected_function shared.source.now shared.mode.rewrites k.args.id f found _ changed f
+                    (rw way.in-None-changed.is refl))
+            ]
+        | inr missing ↦ grind (usual, missing.changed-is, missing.in-None.is)
+      ] in
+    let old = k.args.program.old.types in
+    let new = k.after-match.program.types in
+    let good : Learns old new (λ m.
+      FreshFunctions shared → ForProgram shared.mode → k.args.program.old.stack_bottom ≡ shared.mode.stack_bottom
+      → (c : Callee) → c.id ≡ k.args.id → IfSome k.args.generic_args (λ args. c.generic_args ≡ map (value_of m) args)
+      → src.declarations ≡ m.program → IfSome k.after-match.found λ pair.
+        (names : Names) (frame : W.Frame) → Named m names k.after-match.program.places frame 0 false
+        → IsSame names pair.0 (B.function_code frame stack_bottom src.declarations src.functions
+            (selected_choice (some pair.1)) c)) =
+      elim k.after-match.branch [
+        | inl way ↦
+            let chosen : FreshFunctions shared → Selected shared k.args.id (some way.in-Some-2.field-0) = λ fresh. rw way.in-Some-2.is at (selected fresh) in
+            let step = way.function_code_with.ensures.value in
+            elim way.match-function_code_with.branch [
+              | inl success ↦
+                  rw (way.program-is, way.found-is, success.program-is, success.found-is)
+                    (learn step λ m _ gives fresh mode bottom c id args declaration.
+                      let (entry, found) = chosen fresh in
+                      let same = rw way.in-Some-3.is at args in
+                      (λ names frame named.
+                          let proof = gives names frame src.functions k.args.id entry found
+                              (rw mode.1 named) in
+                          rw (way.deref.ensures.value, ← same, ← declaration, bottom, mode.0, ← id) at
+                            (rw success.in-Some-function_code_with.is at proof)))
+              | inr missing ↦ elim missing.if-is_none.branch [
+                  | inl cached ↦ rw (way.program-is, missing.program-is, cached.program-is)
+                    (chain step cached.function_code_with-found.ensures.value λ _ _ _ _ fresh.
+                     absurd (grind (usual, fresh.1, missing.is_none.ensures.value, cached.if-is_none.is)))
+                  | inr absent ↦ rw (way.program-is, way.found-is, missing.program-is, missing.found-is,
+                      absent.program-is, absent.found-is) (learn step λ _ _ _ _ _ _ _ _ _ _. tt)
+                ]
+            ]
+        | inr absent ↦ rw (absent.program-is, absent.found-is) (stay λ _ _ _ _ _ _ _ _ _. tt)
+      ] in
+    rw k.end-program (learn good λ m is gives fresh mode bottom ready c id args short declaration.
+      let owned = rw k.deref-else-not-fits.ensures.value at (k.owns.ensures.value k.if-not-owns.is) in
+      let numbered = transfer good k.args.numbered.old ready in
+      let items = k.take_noted-noted.result in
+      let names = k.names_of-names.result in
+      let table = k.args.numbered.new.table in
+      let listed = rw k.deref-2.ensures.value at
+          (k.names_of-names.ensures.value numbered (rw k.deref-2.ensures.value owned) short m is) in
+      let code = k.if-has_canonical_nans.code in
+      let written = k.of-encoded.ensures.value in
+      let raw = k.or_stub-code.result in
+      let same : code ≡ raw = elim k.if-has_canonical_nans.branch [
+        | inl way ↦ absurd (cc only (way.if-has_canonical_nans.is, mode.2))
+        | inr way ↦ way.code-is
+      ] in
+      inr (m, (code, k.match-found.value-field-1, k.of-encoded.result, k.after-match.program.places,
+        (refl, refl), (written.0, k.of-encoded.ensures.types, written.1),
+        k.fits.ensures.value k.if-not-fits.is,
+        resolves table m k.after-match.program.places items names k.take_noted-noted.ensures.items listed,
+        valid_names table m items names listed,
+        λ mapping frame base named.
+          elim k.match-found.branch [
+            | inl way ↦
+                let proof = rw way.in-Some-found.is at (gives fresh mode bottom c id args declaration) in
+                let value = rw way.value-field-0-is at k.or_stub-code.ensures.found in
+                rw (same, value, way.value-field-1-is) (proof mapping frame named)
+            | inr way ↦ rw (same, way.value-field-1-is)
+                (stub_for src frame c mapping raw (k.or_stub-code.ensures.missing way.value-field-0-is mapping frame stack_bottom) base)
+          ])))
+
+pub survey-batch_of-loop-number-init : goal.survey-batch_of-loop-number-init-goal
+survey-batch_of-loop-number-init k =
+    (refl, refl, k.new.ensures.value, k.new-4.ensures.value k.new.result, k.new-3.ensures.value k.new.result k.args.table.now,
+      λ _ here. rw k.into_iter.ensures.value at here,
+      rw k.new-5.ensures.value (λ _ (_, never). absurd cc),
+      λ _ _ _ _ valid _. (rw k.into_iter.ensures.value valid, rw k.new-5.ensures.value (λ _ (_, never). absurd cc),
+         λ n at _. inl (rw k.into_iter.ensures.value at)))
+
+pub survey-batch_of-returns-clause-unnamed-2 : goal.survey-batch_of-returns-clause-unnamed-2-goal
+survey-batch_of-returns-clause-unnamed-2 k ids fresh sound includes valid short =
+    let (_, _, items, numbering, _, _, requested, kept) = k.loop-number.invariant in
+    let (_, built, all) = kept ids fresh sound includes valid short in
+    let src = ready_source k.args.shared.now in
+    let (m, program, explains) = k.ranges-loop-number.program-types-facts src.declarations refl in
+    let ordered = numbering.1 m (rw (program, items) (includes, explains)) short in
+    ((numbering.0, ordered, short), built, λ n at valid.
+        elim (all n at valid) [
+          | inl (i, found) ↦ absurd (grind (usual, found))
+          | inr result ↦ result
+        ], requested)
+
+pub survey-batch_of-loop-number-preserved : goal.survey-batch_of-loop-number-preserved-goal
+survey-batch_of-loop-number-preserved k =
+    let (statics, bottom, items, numbering, handles, initial, requested, kept) = k.loop-number.invariant in
+    let n = k.in-Some.field-0.now in
+    let step : k.loop-number.number-iterator ≡ n ∷ k.borrow-next.new = grind usual in
+    (statics, bottom, items, numbering, handles, λ key (i, here). initial key (suc i, rw step here), requested,
+      λ ids fresh sound includes valid short.
+        let (rest, made, all) = kept ids fresh sound includes valid short in
+        (each_rest _ n k.borrow-next.new (rw step at rest), made, λ key here valid.
+          elim (all key here valid) [
+            | inl (zero, found) ↦
+                let same : n ≡ key = cc only (rw step at found) in
+                let (it, present, _) = valid.0 in
+                let seen = rw (same, present) at k.thing.ensures.value in
+                elim k.after-match-thing-2.branch [
+                  | inl way ↦ absurd (valid.1 way.in-Descriptor.field-0 way.in-Descriptor.field-1 (grind (usual, seen)))
+                  | inr way ↦ absurd (grind (usual, seen))
+                ]
+            | inl (suc i, found) ↦ inl (i, rw step at found)
+            | inr saved ↦ inr saved
+          ]))
+
+pub survey-datum_made-loop-chunk-init : goal.survey-datum_made-loop-chunk-init-goal
+survey-datum_made-loop-chunk-init k =
+    ([], grind usual, λ _ (_, never). absurd cc)
+
+pub survey-datum_made-returns-clause-ready : goal.survey-datum_made-returns-clause-ready-goal
+survey-datum_made-returns-clause-ready k valid =
+    let (done, order, owned) = k.loop-chunk.invariant in
+    let all : k.in-Some.field-0.chunks ≡ done = grind (usual, order, append-nil) in
+    rw k.end-numbered (k.loop-chunk-2.invariant.2 valid (rw all owned)).0
+
+built_datum : (table : Table) (source : Mini.Source) (ids : List ℕ) (it : I.Item)
+    (made : Made) (found : Option Datum) (m : Meaning)
+    → source.declarations ≡ m.program
+    → (found ≡ none → (made.contents ≡ Contents.Nothing) × (made.names ≡ []))
+    → IfSome found (GivesDatum m source ids it)
+    → IfSome found (λ d. ((made.contents ≡ Contents.Nothing) × (made.names ≡ [])) ⊎ MadeDatum table m d made)
+    → BuiltDatum table source ids it made
+built_datum _ _ _ _ _ none _ _ empty _ _ = inl (empty refl)
+built_datum _ _ _ _ _ (some d) m _ _ gives (inl empty) = inl empty
+built_datum _ _ _ _ _ (some d) m declaration _ gives (inr (parts, contents, names, linked)) =
+    inr (m, d, declaration, gives, parts, contents, λ n. ap (λ xs. is_among xs n) names, linked)
+
+abbrev WorkerItem : Table → Mini.Source → List ℕ → Table → (ℕ × Made) → Type 0
+WorkerItem table source ids local pair =
+    (it : Thing) × (get_elem? table.things pair.0 ≡ some it)
+      × Refers table it × Built local source ids (item table it) pair.1
+
+push_worker : (table : Table) (source : Mini.Source) (ids : List ℕ) (old new : Table)
+    → Extends old new → (previous : List (ℕ × Made)) (pair : ℕ × Made)
+    → GoodBatch table source ids old previous → WorkerItem table source ids new pair
+    → GoodBatch table source ids new (previous ++ [ pair ])
+push_worker table src ids old new grows previous pair built last it (i, found) =
+    elim (split_at i (length previous)) [
+      | inl before ↦
+          let (thing, at_key, refs, good) = built it (i, rw (at_front previous [ pair ] i before) at found) in
+          (thing, at_key, refs, stays_built old new grows src ids _ _ good)
+      | inr after ↦
+          let same : i ≡ length previous = omega only (after, at_bound _ i found, length-append previous [ pair ]) in
+          let equal : pair ≡ it = cc only (rw same at found, at_end previous pair) in
+          rw (← equal) last
+    ]
+
+pub survey-datum_made-returns-then-not-owns-clause-keeps : goal.survey-datum_made-returns-then-not-owns-clause-keeps-goal
+survey-datum_made-returns-then-not-owns-clause-keeps k = rw k.end-numbered (unchanged k.args.numbered.old.table)
+
+pub survey-datum_made-loop-chunk-preserved : goal.survey-datum_made-loop-chunk-preserved-goal
+survey-datum_made-loop-chunk-preserved k =
+    let (done, order, owned) = k.loop-chunk.invariant in
+    let it = k.in-Some-next.field-0.now in
+    let good : OwnedChunk k.args.program.now.types it = elim k.not-in-Pointer.branch [
+      | inl way ↦ elim way.in_default.is [
+          | inl literal ↦ rw literal.is tt
+          | inr zeros ↦ rw zeros.is tt
+        ]
+      | inr way ↦
+          let same : way.clone.result ≡ way.in-Pointer.field-0 = grind usual in
+          rw way.in-Pointer.is (rw (← same) ((way.owns.ensures.value way.if-not-owns.is) _ (0, refl)))
+    ] in
+    (done ++ [ it ], grind (usual, order, append_assoc done [ it ] k.borrow-next.new),
+      λ x (i, found). elim (split_at i (length done)) [
+        | inl before ↦ owned x (i, rw (at_front done [ it ] i before) at found)
+        | inr later ↦
+            let same : i ≡ length done = omega only (later, at_bound _ i found, length-append done [ it ]) in
+            let equal : it ≡ x = cc only (rw same at found, at_end done it) in
+            rw (← equal) good
+      ])
+
+put_last : {A : Type 0} (P : A → Type 0) (xs : List A) (x : A)
+    → Each P xs → P x → Each P (xs ++ [ x ])
+put_last P xs x all last y (i, found) =
+    elim (split_at i (length xs)) [
+      | inl before ↦ all y (i, rw (at_front xs [ x ] i before) at found)
+      | inr later ↦
+          let same : i ≡ length xs = omega only (later, at_bound _ i found, length-append xs [ x ]) in
+          let equal : x ≡ y = cc only (rw same at found, at_end xs x) in
+          rw (← equal) last
+    ]
+
+pub survey-batch_of-loop-number-preserved-2 : goal.survey-batch_of-loop-number-preserved-2-goal
+survey-batch_of-loop-number-preserved-2 k =
+    let (statics, bottom, items, numbering, handles, initial, requested, kept) = k.loop-number.invariant in
+    let n = k.in-Some.field-0.now in
+    let thing = k.in-Some-thing.field-0.now in
+    let table = k.args.table.now in
+    let shared = k.args.shared.now in
+    let source = ready_source shared in
+    let old = k.loop-number.numbered.table in
+    let new = k.after-match-thing.numbered-table in
+    let step : k.loop-number.number-iterator ≡ n ∷ k.borrow-next.new = grind usual in
+    let found : get_elem? table.things n ≡ some thing =
+      let seen = sym k.in-Some-thing.is ∙ k.thing.ensures.value in
+      let selected : some k.in-Some-thing.field-0 ≡ map_ref (get_elem? table.things n) = seen in
+      unmap (get_elem? table.things n) k.in-Some-thing.field-0 selected in
+    let grows : Extends old new = elim k.after-match-thing.branch [
+      | inl f ↦ rw f.numbered-table-is f.function_of-it.ensures.keeps
+      | inr branch ↦ elim branch [
+          | inl t ↦ rw t.numbered-table-is t.datum_made-it.ensures.keeps
+          | inr more ↦ elim more [
+              | inl s ↦ rw s.numbered-table-is s.datum_made-it-in-Static.ensures.keeps
+              | inr l ↦ rw l.numbered-table-is l.datum_made-it-in-Local.ensures.keeps
+            ]
+        ]
+    ] in
+    let (same, stack, same_items, numbered, known) :
+        (k.after-match-thing.program.statics ≡ record { now = shared.statics })
+        × (k.after-match-thing.program.stack_bottom ≡ shared.mode.stack_bottom)
+        × (k.after-match-thing.program.types.items ≡ k.args.items.now)
+        × Numbering (record { table = new; known = k.after-match-thing.numbered-known }) k.after-match-thing.program.types
+        × HasHandles k.after-match-thing.handles table k.after-match-thing.program.types =
+      elim k.after-match-thing.branch [
+        | inl f ↦
+            let fetched = f.handles-all.ensures.value in
+            let ready = transfer fetched k.loop-number.numbered numbering in
+            let updated = f.function_of-it.ensures in
+            let known = f.handles-all.ensures.known handles in
+            rw (f.program-is, f.handles-is, f.numbered-table-is, f.numbered-known-is)
+              (updated.same.0 ∙ statics, updated.same.1 ∙ bottom,
+                updated.value.items ∙ fetched.items ∙ items, updated.numbered ready,
+                still_known _ table updated.value known)
+        | inr branch ↦ elim branch [
+          | inl t ↦
+              let fetched = t.handle.ensures.value in
+              let ready = transfer fetched k.loop-number.numbered numbering in
+              let known = t.handle.ensures.known handles in
+              let (a, b, c, d, e) : (t.match-handle.program.statics ≡ record { now = shared.statics })
+                  × (t.match-handle.program.stack_bottom ≡ shared.mode.stack_bottom)
+                  × (t.match-handle.program.types.items ≡ k.args.items.now)
+                  × Numbering k.loop-number.numbered t.match-handle.program.types
+                  × HasHandles t.borrow-handle-in-Table.new table t.match-handle.program.types =
+                elim t.match-handle.branch [
+                | inl some_table ↦
+                    let made = some_table.table_datum-found.ensures in
+                    rw some_table.program-is (made.same.1 ∙ statics, made.same.2 ∙ bottom,
+                      made.value.items ∙ fetched.items ∙ items, transfer made.value k.loop-number.numbered ready,
+                      still_known _ table made.value known)
+                | inr missing ↦ rw missing.program-is (statics, bottom, fetched.items ∙ items, ready, known)
+              ] in
+              rw (t.program-is, t.handles-is, t.numbered-table-is, t.numbered-known-is)
+                (a, b, c, t.datum_made-it.ensures.ready d, e)
+          | inr more ↦ elim more [
+              | inl s ↦
+                  let made = s.static_datum-found.ensures in
+                  rw (s.program-is, s.handles-is, s.numbered-table-is, s.numbered-known-is)
+                    (made.same.1 ∙ statics, made.same.2 ∙ bottom, made.value.items ∙ items,
+                      s.datum_made-it-in-Static.ensures.ready (transfer made.value k.loop-number.numbered numbering),
+                      still_known _ table made.value handles)
+              | inr l ↦
+                  let made = l.local_datum-found.ensures in
+                  rw (l.program-is, l.handles-is, l.numbered-table-is, l.numbered-known-is)
+                    (made.same.1 ∙ statics, made.same.2 ∙ bottom, made.value.items ∙ items,
+                      l.datum_made-it-in-Local.ensures.ready (transfer made.value k.loop-number.numbered numbering),
+                      still_known _ table made.value handles)
+            ]
+        ]
+      ] in
+    (same, stack, same_items, numbered, known, λ key (i, here). initial key (suc i, rw step here),
+      rw k.push.ensures.value (put_last (λ p. In p.0 k.args.things.now) k.loop-number.made
+        (n, k.after-match-thing.it) requested (initial n (0, rw step refl))),
+      λ ids fresh sound includes valid short.
+      let (pending, built, all) = kept ids fresh sound includes valid (small old new grows short) in
+      let (m, declaration, explains) = k.ranges-after-match-thing.program-types-facts source.declarations refl in
+      let is : IsMeaningOf m k.after-match-thing.program.types =
+        (rw (declaration, same_items) includes, explains) in
+      let local = k.after-match-thing.it in
+      let (actual, here, refs) = (rw step at pending) n (0, refl) in
+      let eq : actual ≡ thing = cc only (here, found) in
+      let refs : Refers table thing = rw eq at refs in
+      let good : Built new source ids (item table thing) local = elim k.after-match-thing.branch [
+        | inl f ↦
+            let fetched = f.handles-all.ensures.value in
+            let ready = transfer fetched k.loop-number.numbered numbering in
+            let called = f.function_of-it.ensures.value in
+            let explains = rw f.program-is at is in
+            let old_is = (called.at m explains).0 in
+            let args = (fetched.at m old_is).1 handles sound.1 in
+            let c = callee table f.in-Function.field-0 f.in-Function.field-1 in
+            rw (f.in-Function.is, f.it-is, f.numbered-table-is)
+              ((called.at m explains).1 fresh.0 fresh.1 bottom ready c refl (rw f.deref.ensures.value at args)
+                (rw f.numbered-table-is at short) (sym declaration))
+        | inr branch ↦ elim branch [
+            | inl t ↦
+                let fetched = t.handle.ensures.value in
+                let ready = transfer fetched k.loop-number.numbered numbering in
+                let explains = rw t.program-is at is in
+                let checked = t.datum_made-it.ensures in
+                let key = I.table_item (value_at (values table) t.in-Table.field-0) in
+                rw (t.in-Table.is, t.it-is, t.numbered-table-is)
+                  (elim t.match-handle.branch [
+                    | inl found_handle ↦
+                        let data_step = found_handle.table_datum-found.ensures.value in
+                        let learned = data_step.at m (rw found_handle.program-is at explains) in
+                        let value = rw found_handle.in-Some-handle.is at
+                            ((fetched.at m learned.0).1 handles sound.1) in
+                        let made = checked.value (rw found_handle.program-is
+                            (transfer data_step k.loop-number.numbered ready))
+                            (rw t.numbered-table-is at short) m explains in
+                        built_datum t.borrow-datum_made.new.table source ids key t.datum_made-it.result t.match-handle.found m (sym declaration) checked.empty
+                          (rw (found_handle.found-is, value) (learned.1 source ids)) made
+                    | inr missing ↦ inl (checked.empty missing.found-is)
+                  ])
+            | inr more ↦ elim more [
+                | inl s ↦
+                    let data_step = s.static_datum-found.ensures.value in
+                    let checked = s.datum_made-it-in-Static.ensures in
+                    let explains = rw s.program-is at is in
+                    let ready = transfer data_step k.loop-number.numbered numbering in
+                    let proof = (data_step.at m explains).1 source ids (rw statics fresh.2) in
+                    rw (s.in-Static.is, s.numbered-table-is, s.it-is)
+                      (built_datum s.borrow-datum_made-in-Static.new.table source ids (I.static_item s.in-Static.field-0) s.datum_made-it-in-Static.result
+                        s.static_datum-found.result m (sym declaration) checked.empty proof
+                        (checked.value ready (rw s.numbered-table-is at short) m explains))
+                | inr l ↦
+                    let data_step = l.local_datum-found.ensures.value in
+                    let checked = l.datum_made-it-in-Local.ensures in
+                    let explains = rw l.program-is at is in
+                    let ready = transfer data_step k.loop-number.numbered numbering in
+                    rw (l.in-Local.is, l.numbered-table-is, l.it-is)
+                      (built_datum l.borrow-datum_made-in-Local.new.table source ids (I.local_item l.in-Local.field-0) l.datum_made-it-in-Local.result
+                        l.local_datum-found.result m (sym declaration) checked.empty ((data_step.at m explains).1 source ids)
+                        (checked.value ready (rw l.numbered-table-is at short) m explains))
+              ]
+          ]
+      ] in
+      let pair : ℕ × Made = (n, local) in
+      let next = push_worker table source ids old new grows k.loop-number.made pair built (thing, found, refs, good) in
+      rw k.push.ensures.value
+        (each_rest _ n k.borrow-next.new (rw step at pending), next,
+         λ key here valid. elim (all key here valid) [
+          | inl (zero, at_key) ↦
+              let equal : n ≡ key = cc only (rw step at at_key) in
+              inr (local, (length k.loop-number.made, rw (← equal) (at_end k.loop-number.made pair)))
+          | inl (suc i, at_key) ↦ inl (i, rw step at at_key)
+          | inr (saved, (i, at_key)) ↦ inr (saved, (i, at_front k.loop-number.made [ pair ] i
+              (at_bound _ i at_key) ∙ at_key))
+        ]))
+  where
+    unmap : (it : Option Thing) (r : RefValue Thing) → some r ≡ map_ref it → it ≡ some r.now
+    unmap none _ never = absurd cc
+    unmap (some _) _ same = grind_qf
+
+pub survey-impl-Things-make-loop-number-init : goal.survey-impl-Things-make-loop-number-init-goal
+survey-impl-Things-make-loop-number-init k =
+    (unchanged k.args.self.old.table, λ _ _. refl, λ _ here. rw k.into_iter.ensures.value at here, λ _ (_, never). absurd (grind (usual, never)), λ _ _ sound _ _.
+      (sound, rw k.new-others.ensures.value (λ _ (_, never). absurd cc),
+        λ _ here. inl (rw k.into_iter.ensures.value here)))
+
+pub survey-impl-Things-make-loop-number-2-init : goal.survey-impl-Things-make-loop-number-2-init-goal
+survey-impl-Things-make-loop-number-2-init k = grind usual
+
+groups_after : (groups : List (List ℕ)) (last : List ℕ) → Groups (groups ++ [ last ]) ≡ Groups groups ++ last
+groups_after [] last = append-nil last
+groups_after (first ∷ rest) last = rw (groups_after rest last) (sym (append_assoc first (Groups rest) last))
+
+pub survey-impl-Things-make-returns-then-is_empty-clause-keeps : goal.survey-impl-Things-make-returns-then-is_empty-clause-keeps-goal
+survey-impl-Things-make-returns-then-is_empty-clause-keeps k = rw k.end-self k.loop-number.invariant.0
+
+pub survey-impl-Things-make-returns-then-is_empty-clause-rest : goal.survey-impl-Things-make-returns-then-is_empty-clause-rest-goal
+survey-impl-Things-make-returns-then-is_empty-clause-rest k = rw k.end-self k.loop-number.invariant.1
+
+pub survey-impl-Things-make-returns-then-is_empty : goal.survey-impl-Things-make-returns-then-is_empty-goal
+survey-impl-Things-make-returns-then-is_empty k ids fresh sound valid short =
+    let (good, _, ready) = k.loop-number.invariant.4 ids fresh sound valid (grind usual) in
+    rw k.end-self (good, λ n here. elim (ready n here) [
+        | inl (i, found) ↦ absurd (grind (usual, found))
+        | inr other ↦ elim other [
+            | inl (i, found) ↦ absurd (grind (usual, found, at_bound _ i found))
+            | inr it ↦ it
+          ]
+      ])
+
+pub survey-impl-Things-make-loop-number-2-preserved : goal.survey-impl-Things-make-loop-number-2-preserved-goal
+survey-impl-Things-make-loop-number-2-preserved k =
+    let before = k.loop-number-2.invariant in
+    let groups = k.loop-number-2.groups in
+    let group = k.loop-number-2.group in
+    let remaining = k.borrow-next-2.new in
+    let n = k.in-Some-next.field-0 in
+    let step : k.loop-number-2.number-iterator ≡ n ∷ remaining = grind usual in
+    let order = rw (step, ← append_assoc group [ n ] remaining) at before in
+    elim k.if-len-clamp.branch [
+      | inl way ↦ grind (usual, order, groups_after groups (group ++ [ n ]),
+          append_assoc (Groups groups) (group ++ [ n ]) remaining)
+      | inr way ↦ grind (usual, order)
+    ]
+
+last_in : {A : Type 0} (xs : List A) (x : A) → In x (xs ++ [ x ])
+last_in xs x = (length xs, at_end xs x)
+
+past : {A : Type 0} (xs : List A) (x y : A) → In y xs → In y (xs ++ [ x ])
+past xs x y (i, at_y) = (i, at_front xs [ x ] i (at_bound xs i at_y) ∙ at_y)
+
+pub survey-impl-Things-make-loop-number-preserved-2 : goal.survey-impl-Things-make-loop-number-preserved-2-goal
+survey-impl-Things-make-loop-number-preserved-2 k =
+    let (grows, same, initial, listed, kept) = k.loop-number.invariant in
+    let n = k.in-Some.field-0.now in
+    let step : k.loop-number.number-iterator ≡ n ∷ k.borrow-next.new = grind usual in
+    let current = k.loop-number.self.table in
+    let others = k.loop-number.others in
+    (grows, same, λ key (i, found). initial key (suc i, rw step found),
+      rw k.push.ensures.value (put_last (λ key. In key k.args.wanted.now) others n listed (initial n (0, rw step refl))),
+      λ ids fresh sound valid short.
+      let (good, pending, all) = kept ids fresh sound valid short in
+      let here = stays_valid k.args.self.old.table current grows n (valid n
+          (initial n (0, rw step refl))) in
+      let wanted : Wanted current n =
+        (here, λ id args on_table.
+          let found = rw on_table at k.thing.ensures.value in
+          elim k.not-in-Some.branch [
+            | inl way ↦ absurd (cc only (found, way.in-None.is))
+            | inr way ↦
+                let same : way.in-Some-thing.field-0.now ≡ Thing.Descriptor id args =
+                  cc only (found, way.in-Some-thing.is) in
+                elim way.in_default.is [
+                  | inl f ↦ absurd (cc only (same, f.is))
+                  | inr other ↦ elim other [
+                      | inl t ↦ absurd (cc only (same, t.is))
+                      | inr more ↦ elim more [
+                          | inl s ↦ absurd (cc only (same, s.is))
+                          | inr l ↦ absurd (cc only (same, l.is))
+                        ]
+                    ]
+                ]
+          ]) in
+      (good, rw k.push.ensures.value (put_last _ others n pending wanted),
+        λ key present. elim (all key present) [
+          | inl (zero, found) ↦
+              let equal : n ≡ key = cc only (rw step at found) in
+              inr (inl (rw (← equal, k.push.ensures.value) (last_in others n)))
+          | inl (suc i, found) ↦ inl (i, rw step at found)
+          | inr prior ↦ inr (elim prior [
+              | inl other ↦ inl (rw k.push.ensures.value (past others n key other))
+              | inr made ↦ inr made
+            ])
+        ]))
+
+pub survey-impl-Things-make-loop-number-preserved-3 : goal.survey-impl-Things-make-loop-number-preserved-3-goal
+survey-impl-Things-make-loop-number-preserved-3 k =
+    let (grows, same, initial, listed, kept) = k.loop-number.invariant in
+    let n = k.in-Some.field-0.now in
+    let step : k.loop-number.number-iterator ≡ n ∷ k.borrow-next.new = grind usual in
+    let old = k.loop-number.self in
+    let new = k.borrow-put.new in
+    let number = k.add_thing-function.result in
+    let other = k.args.self.old in
+    let next = k.add_thing-function.ensures in
+    let written = k.put.ensures in
+    let change : Extends old.table new.table = rw written.same.0 next.keeps in
+    let id = k.in-Descriptor.field-0 in
+    let args = k.in-Descriptor.field-1 in
+    let desc = Thing.Descriptor id args in
+    let fn_item = Thing.Function id args in
+    let at_desc : get_elem? old.table.things n ≡ some desc =
+      let same : some k.in-Some-thing.field-0 ≡ map_ref (get_elem? old.table.things n) =
+        sym k.in-Some-thing.is ∙ k.thing.ensures.value in
+      rw k.in-Descriptor.is at (unmap _ k.in-Some-thing.field-0 same) in
+    let there : In n k.args.wanted.now = initial n (0, rw step refl) in
+    (extends {a = other.table} {b = old.table} {c = new.table} grows change,
+      λ key outside. written.rest key (λ e. outside (rw (← e) at there)) ∙ same key outside,
+      λ key (i, found). initial key (suc i, rw step found), listed,
+      λ ids fresh sound valid short.
+        let (good, pending, all) = kept ids fresh sound valid (small old.table new.table change short) in
+        let (it, found, refs) = stays_valid other.table old.table grows n (valid n there) in
+        let eq : it ≡ desc = cc only (found, at_desc) in
+        let valid_desc : Refers old.table desc = rw eq at refs in
+        let short' : full k.borrow-add_thing.new ≡ false = rw written.same.0 at short in
+        let at_key = keeps old.table.things new.table.things change.1 n desc at_desc in
+        let valid_key = (item_kept old.table new.table change desc valid_desc).1 in
+        let loc : get_elem? new.table.things number ≡ some fn_item =
+          rw written.same.0 (grind (usual, next.found good.0 short')) in
+        let refs' : Refers new.table fn_item = (item_kept old.table new.table change fn_item valid_desc).1 in
+        let made : Made = record {
+            contents = Contents.Datum [ Part.Index number ] 8; names = [ number ]; at = k.now.result;
+        } in
+        let made_at : at_number new.made n ≡ some made =
+          grind (usual, written.put (grind (usual, at_bound old.table.things n at_desc, good.2))) in
+        let ready : ReadyAt new (ready_source k.args.shared.now) ids n =
+          (made, made_at, (desc, at_key, valid_key, (number, refl, refl, (fn_item, loc, refl, refs')))) in
+        let after : SoundTable new.table =
+          (rw written.same.0 (next.indexed good.0),
+           same_table old.table new.table change (rw written.same.0 (sym next.shapes)) good.1, short) in
+        (after, λ k present.
+            let (prior, other) = pending k present in
+            let (thing, here, still) = stays_valid old.table new.table change k prior in
+            ((thing, here, still), λ id ns found.
+                other id ns (cc only (here, found, prior.1, keeps old.table.things new.table.things change.1 k prior.0 prior.1))),
+          λ key present. elim (same_or_not key n) [
+            | inl eq ↦ inr (inr (rw eq ready))
+            | inr diff ↦ elim (all key present) [
+                | inl (zero, head) ↦ absurd (diff (cc only (rw step at head)))
+                | inl (suc i, head) ↦ inl (i, rw step at head)
+                | inr prior ↦ inr (elim prior [
+                    | inl pending ↦ inl pending
+                    | inr done ↦ inr (stays_ready old new change _ ids key (written.rest key diff) done)
+                  ])
+              ]
+          ]))
+  where
+    unmap : (it : Option Thing) (r : RefValue Thing) → some r ≡ map_ref it → it ≡ some r.now
+    unmap none _ never = absurd cc
+    unmap (some _) _ same = grind_qf
+
+pub survey-impl-Things-make-loop-number-preserved : goal.survey-impl-Things-make-loop-number-preserved-goal
+survey-impl-Things-make-loop-number-preserved k =
+    let (prefix, same, initial, listed, _) = k.loop-number.invariant in
+    let step : k.loop-number.number-iterator ≡ k.in-Some.field-0.now ∷ k.borrow-next.new = grind usual in
+    (prefix, same, λ n (i, found). initial n (suc i, rw step found), listed,
+        λ _ fresh _ _ _. absurd (grind (usual, fresh.0.1, k.is_none.ensures.value, k.if-is_none.is)))
+
+rebase : (old new : Table) (numbers : List ℕ) → Reindexed old new numbers
+    → (src : Mini.Source) (ids : List ℕ) (thing : Thing) (table : Table) (before after : Made)
+    → ((id : ℕ) (args : List ℕ) → thing ≡ Thing.Descriptor id args → ⊥)
+    → Built old src ids (item table thing) before
+    → moved_parts numbers before.contents after.contents → moved_names numbers before after
+    → Built new src ids (item table thing) after
+rebase old new ns moved src ids (Thing.Function id args) t before after _ good parts names =
+    moved_function old new ns moved src (callee t id args) before after good parts names
+rebase old new ns moved src ids (Thing.Descriptor id args) t before after not_worker _ _ _ =
+    absurd (not_worker id args refl)
+rebase old new ns moved src ids (Thing.Static id) t before after _ good parts names =
+    moved_datum old new ns moved src ids (I.static_item id) before after good parts names
+rebase old new ns moved src ids (Thing.Local id) t before after _ good parts names =
+    moved_datum old new ns moved src ids (I.local_item id) before after good parts names
+rebase old new ns moved src ids (Thing.Table n) t before after _ good parts names =
+    moved_datum old new ns moved src ids (I.table_item (value_at (values t) n)) before after good parts names
+
+abbrev HasBatch : Table → Mini.Source → List ℕ → List ℕ → Batch → Type 0
+HasBatch table src ids wanted batch =
+    full batch.table ≡ false → SoundTable batch.table
+      × GoodBatch table src ids batch.table batch.made
+      × Each (λ p. In p.0 wanted × Wanted table p.0) batch.made
+
+wanted_after : (old new : Table) → Extends old new → (n : ℕ) → Wanted old n → Wanted new n
+wanted_after old new grows n ((thing, found, refs), other) =
+    let there = keeps old.things new.things grows.1 n thing found in
+    ((thing, there, (item_kept old new grows thing refs).1),
+      λ id args at_key. other id args (cc only (there, at_key, found)))
+
+worker_after : (old new : Table) → Extends old new → (src : Mini.Source) (ids : List ℕ)
+    (batch : Batch) → GoodBatch old src ids batch.table batch.made → GoodBatch new src ids batch.table batch.made
+worker_after old new grows src ids batch good pair here =
+    let (it, found, refs, made) = good pair here in
+    let (same, still) = item_kept old new grows it refs in
+    (it, keeps old.things new.things grows.1 pair.0 it found, still, rw same made)
+
+pub survey-impl-Things-make-loop-number-3-init : goal.survey-impl-Things-make-loop-number-3-init-goal
+survey-impl-Things-make-loop-number-3-init k =
+    let (prefix, outside, pending, kept) = k.loop-batch.invariant in
+    let old = k.loop-batch.self.table in
+    let new = k.borrow-take_in.new in
+    let grows = k.take_in-numbers.ensures.keeps in
+    let batch = k.in-Some-next-2.field-0 in
+    let step : k.loop-batch.batch-iterator ≡ batch ∷ k.borrow-next-3.new = grind usual in
+    (extends {a = k.args.self.old.table} {b = old} {c = new} prefix grows, outside,
+      rw k.into_iter-4.ensures.value ((rw step at pending) batch (0, refl)), refl,
+      λ ids fresh sound valid short.
+        let (good, all, ready) = kept ids fresh sound valid (small old new grows short) in
+        let (local, made, requested) = (rw step at all) batch (0, refl)
+            (grind usual) in
+        let (ordered, indexed) = k.take_in-numbers.ensures.values good.0 good.1 local.1 short in
+        let src = ready_source k.args.shared.now in
+        ((k.take_in-numbers.ensures.indexed good.0, ordered, short),
+          worker_after old new grows src ids batch made,
+          λ p here. let (in_list, key) = requested p here in
+            (in_list, wanted_after old new grows p.0 key),
+          indexed, λ _ here. rw k.into_iter-4.ensures.value at here,
+          λ n present. elim (ready n present) [
+            | inl done ↦ inl (stays_ready k.loop-batch.self
+                (record k.loop-batch.self { table = new }) grows src ids n refl done)
+            | inr (one, (zero, at_one), saved) ↦
+                let same : batch ≡ one = cc only (rw step at at_one) in
+                inr (inr (rw k.into_iter-4.ensures.value (rw (← same) at (saved (grind usual)))))
+            | inr (one, (suc i, at_one), saved) ↦ inr (inl (one, (i, rw step at at_one), saved))
+          ]))
+
+pub survey-impl-Things-make-loop-number-3-preserved : goal.survey-impl-Things-make-loop-number-3-preserved-goal
+survey-impl-Things-make-loop-number-3-preserved k =
+    let (prefix, outside, listed, stable, kept) = k.loop-number-3.invariant in
+    let old = k.loop-number-3.self in
+    let new = k.borrow-put-2.new in
+    let saved = k.in-Some-next-3.field-0 in
+    let n = saved.0 in
+    let put = k.put-2.ensures in
+    let step : k.loop-number-3.number-iterator ≡ saved ∷ k.borrow-next-4.new = grind usual in
+    let shared = k.args.shared.now in
+    let src = ready_source shared in
+    (rw put.same.0 prefix,
+      λ key missing.
+        let different : key ≢ n = λ e. missing (rw e (listed saved (0, rw step refl))) in
+        put.rest key different ∙ outside key missing,
+      λ pair (i, here). listed pair (suc i, rw step here),
+      put.same.0 ∙ stable,
+      λ ids fresh sound valid short.
+        let (good, all, requested, move, initial, ready) = kept ids fresh sound valid (rw put.same.0 at short) in
+        let here : In saved k.in-Some-next-2.field-0.made = initial saved (0, rw step refl) in
+        let (thing, found, refs, made) = all saved here in
+        let (listed, wanted) = requested saved here in
+        let number : n < 2 ^ 32 - 1 = grind (usual, at_bound old.table.things n found, good.2) in
+        let prepared : ReadyAt new src ids n =
+          let renamed = rebase k.in-Some-next-2.field-0.table old.table k.take_in-numbers.result
+              move src ids thing old.table saved.1 k.borrow-renumber.new
+              (λ id args eq. wanted.1 id args (rw (← eq) found)) made
+              (rw k.deref-2.ensures.value at k.renumber.ensures.value)
+              (rw k.deref-2.ensures.value at k.renumber.ensures.names) in
+          (k.borrow-renumber.new, put.put number, rw put.same.0 (thing, found, refs, renamed)) in
+        (rw put.same.0 good, rw put.same.0 all, rw put.same.0 requested, rw put.same.0 move,
+          λ p (i, here). initial p (suc i, rw step here),
+          λ key present. elim (same_or_not key n) [
+            | inl eq ↦ inl (rw eq prepared)
+            | inr no_match ↦ elim (ready key present) [
+                | inl prior ↦ inl (stays_ready old new (rw put.same.0 (unchanged old.table))
+                    src ids key (put.rest key no_match) prior)
+                | inr more ↦ inr (elim more [
+                    | inl other ↦ inl other
+                    | inr (it, (zero, head)) ↦ absurd (no_match (cc only (rw step at head)))
+                    | inr (it, (suc i, head)) ↦ inr (it, (i, rw step at head))
+                  ])
+              ]
+          ]))
+
+pub survey-batch_of-returns-clause-requested : goal.survey-batch_of-returns-clause-requested-goal
+survey-batch_of-returns-clause-requested k = k.loop-number.invariant.6
+
+in_group : (groups : List (List ℕ)) (n : ℕ) → In n (Groups groups)
+    → (group : List ℕ) × In group groups × In n group
+in_group [] _ (_, never) = absurd cc
+in_group (first ∷ rest) n (i, here) = elim (split_at i (length first)) [
+  | inl head ↦ (first, (0, refl), (i, rw (at_front first (Groups rest) i head) at here))
+  | inr tail ↦
+      let (group, (j, found), at_key) = in_group rest n
+        (i - length first, rw (at_back first (Groups rest) i (i - length first) (omega only tail)) at here) in
+      (group, (suc j, found), at_key)
+]
+
+all_groups : (groups : List (List ℕ)) (group : List ℕ) → In group groups
+    → (n : ℕ) → In n group → In n (Groups groups)
+all_groups [] _ (_, never) _ _ = absurd cc
+all_groups (first ∷ rest) group (zero, found) n (i, here) =
+    let same : first ≡ group = cc only found in
+    (i, at_front first (Groups rest) i (at_bound _ i (rw (← same) at here)) ∙ rw (← same) at here)
+all_groups (first ∷ rest) group (suc j, found) n here =
+    let (i, at_key) = all_groups rest group (j, found) n here in
+    (length first + i, at_back first (Groups rest) (length first + i) i refl ∙ at_key)
+
+zip_forward : {A B : Type 0} (P : A → B → Type 0) (xs : List A) (ys : List B)
+    → AllZip P xs ys → (x : A) → In x xs → (y : B) × In y ys × P x y
+zip_forward _ [] _ _ _ (_, never) = absurd cc
+zip_forward _ (_ ∷ _) [] never _ _ = absurd never
+zip_forward P (a ∷ xs) (b ∷ ys) (first, _) x (zero, found) =
+    let same : a ≡ x = cc only found in (b, (0, refl), rw (← same) first)
+zip_forward P (_ ∷ xs) (_ ∷ ys) (_, later) x (suc i, found) =
+    let (y, (j, here), proof) = zip_forward P xs ys later x (i, found) in
+    (y, (suc j, here), proof)
+
+zip_back : {A B : Type 0} (P : A → B → Type 0) (xs : List A) (ys : List B)
+    → AllZip P xs ys → (y : B) → In y ys → (x : A) × In x xs × P x y
+zip_back _ _ [] _ _ (_, never) = absurd cc
+zip_back _ [] (_ ∷ _) never _ _ = absurd never
+zip_back P (a ∷ xs) (b ∷ ys) (first, _) y (zero, found) =
+    let same : b ≡ y = cc only found in (a, (0, refl), rw (← same) first)
+zip_back P (_ ∷ xs) (_ ∷ ys) (_, later) y (suc i, found) =
+    let (x, (j, here), proof) = zip_back P xs ys later y (i, found) in
+    (x, (suc j, here), proof)
+
+pub survey-impl-Things-make-loop-batch-init : goal.survey-impl-Things-make-loop-batch-init-goal
+survey-impl-Things-make-loop-batch-init k =
+    let (prefix, outside, _, listed, kept) = k.loop-number.invariant in
+    let groups = k.if-not-is_empty.groups in
+    let batches = k.map-batches.result in
+    let table = k.loop-number.self.table in
+    let shared = k.args.shared.now in
+    let src = ready_source shared in
+    let items = k.in-Some-as_ref.field-0.now in
+    let ordered : Groups groups ≡ k.loop-number.others =
+      let before = k.loop-number-2.invariant in
+      elim k.if-not-is_empty.branch [
+        | inl way ↦ grind (usual, before, groups_after k.loop-number-2.groups k.loop-number-2.group, append-nil)
+        | inr way ↦ grind (usual, before, append-nil)
+      ] in
+    let mapped = rw k.deref.ensures.value at k.map-batches.ensures.value in
+    let requested : (group : List ℕ) → In group groups → (n : ℕ) → In n group → In n k.loop-number.others =
+        λ group here n key. rw ordered at (all_groups groups group here n key) in
+    (prefix, outside, rw k.into_iter-3.ensures.value
+      (λ batch here.
+        let (group, in_groups, proof) = zip_back _ groups batches mapped batch here in
+        λ p at_p. listed p.0 (requested group in_groups p.0 (proof.lower.requested p at_p))),
+      λ ids fresh sound valid short.
+        let (good, pending, all) = kept ids fresh sound valid short in
+        let includes : Includes src.declarations items =
+          let present = rw k.in-Some-as_ref.is at k.as_ref-items.ensures.value in
+          elim k.if-is_none-2.branch [
+            | inl way ↦ grind (usual, present, way.items_of.ensures.value shared.mode.rewrites)
+            | inr way ↦ rw (← way.items-is, present) at k.requires
+          ] in
+        let allowed : (group : List ℕ) → In group groups → Each (Valid table) group =
+          λ group here n key. (pending n (requested group here n key)).0 in
+        rw k.into_iter-3.ensures.value
+          (good, λ batch here short_batch.
+              let (group, in_groups, proof) = zip_back _ groups batches mapped batch here in
+              let (local, built, all, keys) = proof.lower.unnamed-2 ids fresh good includes (allowed group in_groups) short_batch in
+              (local, built, λ p at_p.
+                let key = requested group in_groups p.0 (keys p at_p) in
+                (listed p.0 key, pending p.0 key)),
+            λ n here. elim (all n here) [
+              | inl (i, never) ↦ absurd (grind (usual, never))
+              | inr other ↦ elim other [
+                  | inl need ↦
+                      let (group, in_groups, key) = in_group groups n (rw ordered need) in
+                      let (batch, at_batch, proof) = zip_forward _ groups batches mapped group in_groups in
+                      inr (batch, at_batch, λ limit.
+                        (proof.lower.unnamed-2 ids fresh good includes (allowed group in_groups) limit).2 n key (pending n need))
+                  | inr ready ↦ inl ready
+                ]
+            ]))
+
+pub survey-impl-Things-make-loop-batch-preserved : goal.survey-impl-Things-make-loop-batch-preserved-goal
+survey-impl-Things-make-loop-batch-preserved k =
+    let (prefix, outside, _, _, kept) = k.loop-number-3.invariant in
+    let (old_prefix, old_outside, pending, old_kept) = k.loop-batch.invariant in
+    let batch = k.in-Some-next-2.field-0 in
+    let step : k.loop-batch.batch-iterator ≡ batch ∷ k.borrow-next-3.new = grind usual in
+    let old = k.loop-batch.self.table in
+    let new = k.loop-number-3.self.table in
+    let grows : Extends old new = rw k.loop-number-3.invariant.3 k.take_in-numbers.ensures.keeps in
+    let src = ready_source k.args.shared.now in
+    (prefix, outside, each_rest _ batch k.borrow-next-3.new (rw step at pending),
+      λ ids fresh sound valid short.
+        let (good, _, _, _, _, ready) = kept ids fresh sound valid short in
+        let (_, remaining, _) = old_kept ids fresh sound valid (small old new grows short) in
+        (good, λ b (i, here) limit.
+            let (local, made, requested) = (rw step at remaining) b (suc i, here) limit in
+            (local, worker_after old new grows src ids b made, λ p at_p.
+              let (listed, key) = requested p at_p in
+              (listed, wanted_after old new grows p.0 key)),
+          λ n here. elim (ready n here) [
+            | inl made ↦ inl made
+            | inr more ↦ elim more [
+                | inl tail ↦ inr tail
+                | inr (made, (i, at_key)) ↦ absurd (grind (usual, at_key))
+              ]
+          ]))
+
+pub survey-impl-Things-make-returns-clause-rest : goal.survey-impl-Things-make-returns-clause-rest-goal
+survey-impl-Things-make-returns-clause-rest k n missing = rw k.end-self (k.loop-batch.invariant.1 n missing)
+
+pub survey-impl-Things-make-returns : goal.survey-impl-Things-make-returns-goal
+survey-impl-Things-make-returns k ids fresh sound valid short =
+    let (good, _, all) = k.loop-batch.invariant.3 ids fresh sound valid (grind usual) in
+    rw k.end-self (good, λ n here. elim (all n here) [
+        | inl made ↦ made
+        | inr (batch, (i, found), _) ↦ absurd (grind (usual, found))
+      ])
+
+pub survey-impl-Things-survey-loop-id-2-preserved : goal.survey-impl-Things-survey-loop-id-2-preserved-goal
+survey-impl-Things-survey-loop-id-2-preserved k firsts sound short =
+    let old = k.loop-id-2.self-table in
+    let new = k.borrow-add_thing-2.new in
+    let wave = k.loop-id-2.wave in
+    let id = k.in-Some-next.field-0.now in
+    let number = k.add_thing-2.result in
+    let step : k.loop-id-2.id-iterator ≡ id ∷ k.borrow-next-2.new = grind usual in
+    let added = k.add_thing-2.ensures in
+    let grows = added.keeps in
+    let (good, (nonempty, starts, keys), listed) =
+        k.loop-id-2.invariant firsts sound (small old new grows short) in
+    let found = added.found good.0 short in
+    let valid : Valid new number = (Thing.Static id, found, tt) in
+    ((added.indexed good.0, same_table old new grows (sym added.shapes) good.1, short),
+      ((nonempty.0, nonempty.1, (nonempty.2.0, number_kept old new grows nonempty.0 _ nonempty.2.1)), λ key here. rw k.push-2.ensures.value (past wave number key (starts key here)),
+        rw k.push-2.ensures.value (put_last (Valid new) wave number
+          (λ key here. stays_valid old new grows key (keys key here)) valid)),
+      λ key here. elim (listed key here) [
+        | inl (zero, head) ↦
+            let eq : id ≡ key = cc only (rw step at head) in
+            inr (number, rw k.push-2.ensures.value (last_in wave number),
+              rw (← eq) (Thing.Static id, found, refl, tt))
+        | inl (suc i, tail) ↦ inl (i, rw step at tail)
+        | inr (n, inside, known) ↦ inr (n, rw k.push-2.ensures.value (past wave number n inside),
+            number_kept old new grows n _ known)
+      ])
+
+unique_push : (xs : List ℕ) (n : ℕ) → Unique xs → is_among xs n ≡ false → Unique (xs ++ [ n ])
+unique_push xs n unique fresh i j key first last =
+    let size = length-append xs [ n ] in
+    elim (split_at i (length xs)) [
+      | inl before ↦
+          let here = rw (at_front xs [ n ] i before) at first in
+          elim (split_at j (length xs)) [
+            | inl earlier ↦ unique i j key here (rw (at_front xs [ n ] j earlier) at last)
+            | inr later ↦
+                let end : j ≡ length xs = omega only (later, size, at_bound _ j last) in
+                let same : n ≡ key = cc only (rw end at last, at_end xs n) in
+                absurd (cc only (fresh, same, listed_in xs i key here))
+          ]
+      | inr later ↦
+          let end : i ≡ length xs = omega only (later, size, at_bound _ i first) in
+          let same : n ≡ key = cc only (rw end at first, at_end xs n) in
+          elim (split_at j (length xs)) [
+            | inl earlier ↦ absurd (cc only (fresh, same,
+                listed_in xs j key (rw (at_front xs [ n ] j earlier) at last)))
+            | inr later' ↦ omega only (end, later', size, at_bound _ j last)
+          ]
+    ]
+
+left_in : {A : Type 0} (xs ys : List A) (x : A) → In x xs → In x (xs ++ ys)
+left_in xs ys x (i, at_x) = (i, at_front xs ys i (at_bound xs i at_x) ∙ at_x)
+
+right_in : {A : Type 0} (xs ys : List A) (x : A) → In x ys → In x (xs ++ ys)
+right_in xs ys x (i, at_x) = (length xs + i, at_back xs ys (length xs + i) i refl ∙ at_x)
+
+split_in : {A : Type 0} (xs ys : List A) (x : A) → In x (xs ++ ys) → In x xs ⊎ In x ys
+split_in xs ys x (i, found) = elim (split_at i (length xs)) [
+  | inl before ↦ inl (i, rw (at_front xs ys i before) at found)
+  | inr after ↦ inr (i - length xs, rw (at_back xs ys i (i - length xs) (omega only after)) at found)
+]
+
+pub survey-impl-Things-survey-loop-number-init : goal.survey-impl-Things-survey-loop-number-init-goal
+survey-impl-Things-survey-loop-number-init k seen unique sound valid =
+    let empty = k.new-wanted.ensures.value in
+    (rw (empty, append-nil) seen, rw (empty, append-nil) unique,
+      rw empty (λ _ (_, never). absurd cc), rw empty (λ _ (_, never). absurd cc),
+      λ _ here. here, λ n here. right_in _ _ n here)
+
+pub survey-impl-Things-survey-loop-number-preserved : goal.survey-impl-Things-survey-loop-number-preserved-goal
+survey-impl-Things-survey-loop-number-preserved k seen unique sound valid =
+    let (known, once, good, kept, rest, covered) = k.loop-number.invariant seen unique sound valid in
+    let n = k.in-Some-next-2.field-0 in
+    let old = k.loop-wave.found in
+    let wanted = k.loop-number.wanted in
+    let keys = old ++ wanted in
+    let later = k.borrow-next-3.new in
+    let step : k.loop-number.number-iterator ≡ n ∷ later = grind usual in
+    let head = rest n (0, rw step refl) in
+    let (thing, found, refs) = valid n head in
+    let short : n < 2 ^ 32 - 1 = grind (usual, sound.2, at_bound _ n found) in
+    let (fresh, after) = k.mark.ensures.value short in
+    let unchanged : ContainsAll later k.into_iter-3.result =
+        λ key (i, here). rest key (suc i, rw step here) in
+    let covers : (xs : List ℕ) → ContainsAll keys xs → In n xs → ContainsAll k.into_iter-3.result (xs ++ later) =
+        λ xs includes has key here.
+          elim (split_in keys k.loop-number.number-iterator key (covered key here)) [
+            | inl before ↦ left_in xs later key (includes key before)
+            | inr (zero, found) ↦
+                let same : n ≡ key = cc only (rw step at found) in
+                left_in xs later key (rw (← same) has)
+            | inr (suc i, found) ↦ right_in xs later key (i, rw step at found)
+          ] in
+    elim k.if-mark.branch [
+      | inl way ↦
+          let absent : is_among keys n ≡ false = grind (usual, known n, fresh) in
+          let eq : old ++ k.if-mark.wanted ≡ keys ++ [ n ] =
+            grind (usual, append_assoc old wanted [ n ]) in
+          (λ key. grind (usual, after key, eq, among_after keys n key, known key),
+            rw eq (unique_push keys n once absent),
+            rw (way.wanted-is, way.push-then-mark.ensures.value)
+              (put_last _ wanted n good (thing, found, refs)),
+            rw (way.wanted-is, way.push-then-mark.ensures.value)
+              (put_last _ wanted n kept head),
+            unchanged, rw eq (covers (keys ++ [ n ]) (λ key here. past keys n key here) (last_in keys n)))
+      | inr way ↦
+          let present : is_among keys n ≡ true = grind (usual, known n, fresh) in
+          rw way.wanted-is (λ key. grind (usual, after key, known key, present), once, good, kept,
+            unchanged, covers keys (λ _ here. here) (listed_at keys n present))
+    ]
+
+pub survey-impl-Things-survey-loop-it-init : goal.survey-impl-Things-survey-loop-it-init-goal
+survey-impl-Things-survey-loop-it-init k =
+    (λ _ here. rw k.into_iter-4.ensures.value at here,
+      λ _ here. inl (rw k.into_iter-4.ensures.value here),
+      rw k.new-next.ensures.value (λ _ (_, never). absurd cc))
+
+pub survey-impl-Things-survey-loop-it-preserved : goal.survey-impl-Things-survey-loop-it-preserved-goal
+survey-impl-Things-survey-loop-it-preserved k =
+    let (initial, known, all) = k.loop-it.invariant in
+    let n = k.in-Some-next-3.field-0.now in
+    let later = k.borrow-next-4.new in
+    let old = k.loop-it.next in
+    let step : k.loop-it.it-iterator ≡ n ∷ later = grind usual in
+    let here = initial n (0, rw step refl) in
+    let new = k.after-match-made.next in
+    let (kept, next, came_from) :
+        ContainsAll old new
+        × ((made : Made) → at_number k.borrow-make-2.new.made n ≡ some made → ContainsAll made.names new)
+        × ((key : ℕ) → In key new → In key old ⊎ ((made : Made)
+          × (at_number k.borrow-make-2.new.made n ≡ some made) × In key made.names)) =
+      elim k.after-match-made.branch [
+        | inl way ↦
+            let value = way.in-Some-made.field-0 in
+            let found : at_number k.borrow-make-2.new.made n ≡ some value.now =
+              unmap _ value (sym way.in-Some-made.is ∙ k.made.ensures.value) in
+            let order : new ≡ old ++ value.now.names =
+              grind (usual, appended way.extend_from_slice.ensures.value) in
+            (λ key at_key. rw order (left_in old value.now.names key at_key),
+              λ made eq key at_key.
+                let equal : value.now ≡ made = cc only (found, eq) in
+                rw order (right_in old value.now.names key (rw (← equal) at at_key)),
+              λ key at_key. elim (split_in old value.now.names key (rw order at at_key)) [
+                | inl before ↦ inl before
+                | inr added ↦ inr (value.now, found, added)
+              ])
+        | inr way ↦
+            (λ _ at_key. rw way.next-is at_key,
+              λ _ eq. absurd (grind (usual, eq)),
+              λ _ at_key. inl (rw way.next-is at at_key))
+      ] in
+    (λ key (i, found). initial key (suc i, rw step found),
+      λ key present. elim (known key present) [
+        | inl (zero, head) ↦
+            let same : n ≡ key = cc only (rw step at head) in
+            inr (λ made found. next made (rw (← same) at found))
+        | inl (suc i, tail) ↦ inl (i, rw step at tail)
+        | inr stays ↦ inr (λ made found x at_x. kept x (stays made found x at_x))
+      ],
+      λ key at_key. elim (came_from key at_key) [
+        | inl before ↦ all key before
+        | inr added ↦ (n, here, added)
+      ])
+  where
+    unmap : (it : Option Made) (r : RefValue Made) → some r ≡ map_ref it → it ≡ some r.now
+    unmap none _ never = absurd cc
+    unmap (some _) _ same = grind_qf
+
+valid_point : (table : Table) (parts : List Part) (chunks : List C.Chunk)
+    → AllZip (PartOf table) parts chunks → Each (Valid table) (points parts)
+valid_point _ [] _ _ = λ _ (_, never). absurd cc
+valid_point _ (_ ∷ _) [] never = absurd never
+valid_point t (Part.Literal _ ∷ ps) (_ ∷ cs) (_, tail) = valid_point t ps cs tail
+valid_point t (Part.Zeros _ ∷ ps) (_ ∷ cs) (_, tail) = valid_point t ps cs tail
+valid_point t (Part.Index _ ∷ ps) (_ ∷ cs) (_, tail) = valid_point t ps cs tail
+valid_point t (Part.Pointer n _ ∷ ps) (C.pointer _ _ ∷ cs) ((_, (thing, here, _, refs)), tail) =
+    each_cons _ n (points ps) (thing, here, refs) (valid_point t ps cs tail)
+valid_point _ (Part.Pointer _ _ ∷ _) (_ ∷ _) (never, _) = absurd never
+
+valid_datum_names : (table : Table) (source : Mini.Source) (ids : List ℕ) (it : I.Item) (made : Made)
+    → BuiltDatum table source ids it made → Each (Valid table) made.names
+valid_datum_names _ _ _ _ _ (inl (_, empty)) = rw empty (λ _ (_, never). absurd cc)
+valid_datum_names t _ _ _ m (inr (_, _, _, _, ps, _, eq, linked)) = λ n (i, found).
+    valid_point t ps _ linked n (listed_at (points ps) n (sym (eq n) ∙ listed_in _ i n found))
+
+valid_names_of : (table : Table) (source : Mini.Source) (ids : List ℕ) (it : I.Item) (made : Made)
+    → Built table source ids it made → Each (Valid table) made.names
+valid_names_of _ _ _ (I.function_item _) _ (inl (_, empty)) = rw empty (λ _ (_, never). absurd cc)
+valid_names_of _ _ _ (I.function_item _) _ (inr (_, (_, _, _, _, _, _, _, _, valid, _))) = valid
+valid_names_of _ _ _ (I.descriptor_item _) _ (n, _, same, (thing, found, _, refs)) =
+    rw same (each_cons _ n [] (thing, found, refs) (λ _ (_, never). absurd cc))
+valid_names_of t s ids (I.static_item id) m good = valid_datum_names t s ids (I.static_item id) m good
+valid_names_of t s ids (I.routine_item id) m good = valid_datum_names t s ids (I.routine_item id) m good
+valid_names_of t s ids (I.local_item id) m good = valid_datum_names t s ids (I.local_item id) m good
+valid_names_of t s ids (I.table_item id) m good = valid_datum_names t s ids (I.table_item id) m good
+
+apart : (xs ys : List ℕ) → Unique (xs ++ ys) → (n : ℕ) → In n xs → In n ys → ⊥
+unfolding left_in right_in
+apart xs ys unique n (i, here) (j, there) =
+    let eq = unique i (length xs + j) n (left_in xs ys n (i, here)).1 (right_in xs ys n (j, there)).1 in
+    absurd (omega only (at_bound xs i here, eq))
+
+pub survey-impl-Things-survey-loop-wave-preserved : goal.survey-impl-Things-survey-loop-wave-preserved-goal
+survey-impl-Things-survey-loop-wave-preserved k =
+    let shared = k.args.shared.now in
+    let source = ready_source shared in
+    let ids = k.args.statics.now in
+    let old = k.loop-wave.self in
+    let new = k.borrow-make-2.new in
+    let found = k.loop-wave.found in
+    let wave = k.loop-wave.wave in
+    let wanted = k.loop-number.wanted in
+    let next = k.loop-it.next in
+    let all = found ++ wanted in
+    let make = k.make.ensures in
+    let ok = k.in_ok-make.is in
+    let grows = rw ok at make.keeps in
+    (make.items shared.mode.rewrites k.loop-wave.invariant.0,
+      λ firsts sound fresh short.
+      let (good, seen, (base, roots, unique, ready, links)) =
+        k.loop-wave.invariant.1 firsts sound fresh (k.is_full.ensures.value k.if-is_full.is) in
+      let (marked, once, valid, _, _, rest) = k.loop-number.invariant seen unique good
+        (rw k.into_iter-3.ensures.value (λ n here. base.2 n (right_in found wave n here))) in
+      let empty : k.loop-number.number-iterator ≡ [] = grind usual in
+      let covered : ContainsAll wave all = rw (empty, append-nil, k.into_iter-3.ensures.value) at rest in
+      let cover : ContainsAll (found ++ wave) all =
+        λ n here. elim (split_in found wave n here) [
+          | inl before ↦ left_in found wanted n before
+          | inr after ↦ covered n after
+        ] in
+      let (good', built) = rw (ok, k.deref.ensures.value) at
+        (make.value ids fresh good (rw k.deref.ensures.value valid) short) in
+      let keep : (n : ℕ) → In n found → at_number new.made n ≡ at_number old.made n =
+        λ n here. rw ok at (make.rest n (rw k.deref.ensures.value (apart found wanted once n here))) in
+      let ready' : Each (ReadyAt new source ids) all =
+        λ n here. elim (split_in found wanted n here) [
+          | inl before ↦ stays_ready old new grows source ids n (keep n before) (ready n before)
+          | inr after ↦ built n after
+        ] in
+      let valid_next : Each (Valid new.table) next =
+        λ n here.
+          let (key, inside, (made, got, at_name)) = k.loop-it.invariant.2 n here in
+          let (actual, present, (thing, _, _, good)) = built key inside in
+          let eq : actual ≡ made = cc only (present, got) in
+          valid_names_of new.table source ids (item new.table thing) made (rw eq at good) n at_name in
+      let done : k.loop-it.it-iterator ≡ [] = grind usual in
+      rw k.append.ensures.elements
+        (good', marked,
+          (( (base.0.0, base.0.1, (base.0.2.0, number_kept old.table new.table grows base.0.0 _ base.0.2.1)), λ n here. left_in all next n (cover n (base.1 n here)),
+            λ n here. elim (split_in all next n here) [
+              | inl before ↦ let (_, _, (thing, present, refs, _)) = ready' n before in (thing, present, refs)
+              | inr after ↦ valid_next n after
+            ]),
+            λ id here. let (n, inside, number) = roots id here in
+              (n, left_in all next n (cover n inside), number_kept old.table new.table grows n _ number),
+            once, ready',
+            λ n made here present key at_key. elim (split_in found wanted n here) [
+              | inl before ↦ left_in all next key (cover key
+                  (links n made before (rw (keep n before) at present) key at_key))
+              | inr after ↦ elim (k.loop-it.invariant.1 n after) [
+                  | inl (_, never) ↦ absurd (grind (usual, done, never))
+                  | inr names ↦ right_in all next key (names made present key at_key)
+                ]
+            ])))
+
+pub survey-impl-Things-survey-loop-it-2-init : goal.survey-impl-Things-survey-loop-it-2-init-goal
+survey-impl-Things-survey-loop-it-2-init k = rw (k.new-order.ensures.value, k.into_iter-5.ensures.value) refl
+
+pub survey-impl-Things-survey-loop-it-2-preserved : goal.survey-impl-Things-survey-loop-it-2-preserved-goal
+survey-impl-Things-survey-loop-it-2-preserved k =
+    let old = k.loop-it-2.order in
+    let x : ℕ × ℕ = (k.hash.result, k.in-Some-next-4.field-0.now) in
+    let step : k.loop-it-2.it-iterator ≡ x.1 ∷ k.borrow-next-5.new = grind usual in
+    rw (k.push-3.ensures.value, map-append (λ p. p.1) old [ x ],
+        append_assoc _ [ x.1 ] k.borrow-next-5.new, ← step) k.loop-it-2.invariant
+
+abbrev keys_of : List (ℕ × ℕ) → List ℕ
+keys_of = map (λ p. p.1)
+
+shuffle : {xs ys : List (ℕ × ℕ)} → Permᴰ xs ys → (i : ℕ) → ℕ
+shuffle Permᴰ.nil i = i
+shuffle (Permᴰ.cons _ _) zero = 0
+shuffle (Permᴰ.cons _ rest) (suc i) = suc (shuffle rest i)
+shuffle (Permᴰ.swap _ _) zero = 1
+shuffle (Permᴰ.swap _ _) (suc zero) = 0
+shuffle (Permᴰ.swap _ _) (suc (suc i)) = suc (suc i)
+shuffle (Permᴰ.trans a b) i = shuffle b (shuffle a i)
+
+shuffled : {xs ys : List (ℕ × ℕ)} (p : Permᴰ xs ys) (i : ℕ)
+    → get_elem? (keys_of ys) (shuffle p i) ≡ get_elem? (keys_of xs) i
+unfolding shuffle
+shuffled Permᴰ.nil _ = refl
+shuffled (Permᴰ.cons same _) zero = rw same refl
+shuffled (Permᴰ.cons _ rest) (suc i) = shuffled rest i
+shuffled (Permᴰ.swap same _) zero = rw same refl
+shuffled (Permᴰ.swap _ same) (suc zero) = rw same refl
+shuffled (Permᴰ.swap _ _) (suc (suc i)) = refl
+shuffled (Permᴰ.trans a b) i = shuffled b (shuffle a i) ∙ shuffled a i
+
+unshuffle : {xs ys : List (ℕ × ℕ)} (p : Permᴰ xs ys) (i : ℕ) → shuffle (symm p) (shuffle p i) ≡ i
+unfolding shuffle symm
+unshuffle Permᴰ.nil _ = refl
+unshuffle (Permᴰ.cons _ _) zero = refl
+unshuffle (Permᴰ.cons _ rest) (suc i) = ap suc (unshuffle rest i)
+unshuffle (Permᴰ.swap _ _) zero = refl
+unshuffle (Permᴰ.swap _ _) (suc zero) = refl
+unshuffle (Permᴰ.swap _ _) (suc (suc i)) = refl
+unshuffle (Permᴰ.trans a b) i = rw (unshuffle b (shuffle a i)) (unshuffle a i)
+
+permuted : {xs ys : List (ℕ × ℕ)} (p : Permᴰ xs ys) → ContainsAll (keys_of xs) (keys_of ys)
+permuted p n (i, here) = (shuffle p i, shuffled p i ∙ here)
+
+unique_sorted : {xs ys : List (ℕ × ℕ)} (p : Permᴰ xs ys) → Unique (keys_of xs) → Unique (keys_of ys)
+unique_sorted p once i j n one two =
+    let eq = once _ _ n (shuffled (symm p) i ∙ one) (shuffled (symm p) j ∙ two) in
+    rw (← unshuffle (symm p) i, ← unshuffle (symm p) j, eq) refl
+
+pub survey-impl-Things-survey-loop-it-3-init : goal.survey-impl-Things-survey-loop-it-3-init-goal
+survey-impl-Things-survey-loop-it-3-init k firsts sound fresh short =
+    let (_, _, (base, _, once, _, _)) = k.loop-wave.invariant.1 firsts sound fresh short in
+    let (main, head, _) = base.0 in
+    let empty : k.loop-it-2.it-iterator ≡ [] = grind usual in
+    let order : keys_of k.loop-it-2.order ≡ k.loop-wave.found =
+        rw (empty, append-nil) at k.loop-it-2.invariant in
+    let sorted : Permᴰ k.loop-it-2.order k.into_iter-6.result =
+        rw (← k.deref_mut.ensures.before, k.into_iter-6.ensures.value, ← k.deref_mut.ensures.after)
+            k.sort_by.ensures.moves in
+    let fresh : Unique [ main ] = λ i j _ a b. omega only (at_bound [ main ] i a, at_bound [ main ] j b) in
+    let done = k.loop-id.callees ++ k.new-datums.result in
+    let rest = keys_of k.into_iter-6.result in
+    let wait : k.loop-wave.wave ≡ [] = grind usual in
+    (main, head, [], head, rw (head, k.new-datums.ensures.value) fresh,
+           unique_sorted sorted (rw (← order) at once),
+           λ n here. elim (split_in done rest n here) [
+             | inl before ↦ rw (wait, append-nil) at (base.1 n (rw (k.new-datums.ensures.value, append-nil) at before))
+             | inr after ↦ rw order at (permuted (symm sorted) n after)
+           ],
+           λ n here. right_in done rest n (permuted sorted n (rw order here)),
+           λ n (i, here) _. grind (usual, head, k.new-datums.ensures.value, at_bound done i here, append-nil))
+
+put_before : (xs ys : List ℕ) (n : ℕ) → Unique (xs ++ ys) → is_among (xs ++ ys) n ≡ false
+    → Unique ((xs ++ [ n ]) ++ ys)
+put_before xs ys n once fresh i j x a b =
+    let new = (xs ++ [ n ]) ++ ys in
+    let to : (k : ℕ) → get_elem? new k ≡ some x →
+        ((k < length xs) × (get_elem? (xs ++ ys) k ≡ some x))
+        ⊎ ((k ≡ length xs) × (n ≡ x))
+        ⊎ ((length xs < k) × (get_elem? (xs ++ ys) (k - 1) ≡ some x)) =
+      λ k here. elim (split_at k (length xs)) [
+        | inl before ↦
+            let inside : k < length (xs ++ [ n ]) = omega only (before, length-append xs [ n ]) in
+            inl (before, rw (at_front xs ys k before, ← at_front xs [ n ] k before, ← at_front _ ys k inside) here)
+        | inr after ↦ elim (split_at k (length (xs ++ [ n ]))) [
+          | inl at_n ↦
+              let eq : k ≡ length xs = omega only (after, at_n, length-append xs [ n ]) in
+              inr (inl (eq, cc only (rw (at_front _ ys k at_n, eq, at_end xs n) at here)))
+          | inr past_n ↦
+              let past : length xs < k = omega only (past_n, length-append xs [ n ]) in
+              let idx = k - length (xs ++ [ n ]) in
+              inr (inr (past, rw (at_back xs ys (k - 1) idx (omega only (past, length-append xs [ n ])),
+                ← at_back (xs ++ [ n ]) ys k idx (omega only past_n)) here))
+        ]
+      ] in
+    let same : (k : ℕ) → get_elem? new k ≡ some x → ((k ≡ length xs) × (n ≡ x))
+        ⊎ ((m : ℕ) × (get_elem? (xs ++ ys) m ≡ some x)
+            × (k ≡ cond (ltb m (length xs)) m (suc m))) =
+      λ k here. elim (to k here) [
+        | inl (before, found) ↦ inr (k, found, grind (usual, before))
+        | inr more ↦ elim more [
+            | inl equal ↦ inl equal
+            | inr (past, found) ↦ inr (k - 1, found, grind (usual, past))
+          ]
+      ] in
+    elim (same i a) [
+      | inl (at_i, eq) ↦ elim (same j b) [
+          | inl (at_j, _) ↦ at_i ∙ sym at_j
+          | inr (m, found, _) ↦ absurd (cc only (fresh, listed_in _ m n (rw (← eq) at found)))
+        ]
+      | inr (m, found, at_i) ↦ elim (same j b) [
+          | inl (_, eq) ↦ absurd (cc only (fresh, listed_in _ m n (rw (← eq) at found)))
+          | inr (l, other, at_j) ↦ rw (at_i, at_j, once m l x found other) refl
+        ]
+    ]
+
+pub survey-impl-Things-survey-loop-it-3-preserved : goal.survey-impl-Things-survey-loop-it-3-preserved-goal
+survey-impl-Things-survey-loop-it-3-preserved k firsts sound fresh short =
+    let (main, head, tail, starts, once, unique, all, covers, disjoint) =
+      k.loop-it-3.invariant firsts sound fresh short in
+    let fs = k.loop-it-3.callees in
+    let ds = k.loop-it-3.datums in
+    let done = fs ++ ds in
+    let rest = keys_of k.borrow-next-6.new in
+    let n = k.in-Some-next-5.field-0.1 in
+    let step : keys_of k.loop-it-3.it-iterator ≡ n ∷ rest = grind usual in
+    let unused : Unique (n ∷ rest) = rw step at unique in
+    let here : In n (n ∷ rest) = (0, refl) in
+    let absent : n ≢ main → is_among done n ≡ false =
+      λ diff. elim (is_among done n) as (λ b. is_among done n ≡ b → b ≡ false) [
+        | true ↦ λ present. absurd (diff (disjoint n (listed_at done n present) (rw step here)))
+        | false ↦ λ _. refl
+      ] refl in
+    let next = k.after-match-thing.callees ++ k.after-match-thing.datums in
+    let (later, first, good, keep, placed, more) :
+      (later : List ℕ) × (k.after-match-thing.callees ≡ main ∷ later)
+      × Unique next × ContainsAll done next × In n next
+      × ((x : ℕ) → In x next → In x done ⊎ (x ≡ n)) =
+      elim k.after-match-thing.branch [
+        | inl way ↦
+            let same : ((way.after-if-len-eq1.callees ≡ fs ++ [ n ]) × (n ≢ main)) ⊎
+                ((way.after-if-len-eq1.callees ≡ fs) × (main ≡ n)) =
+              elim way.after-if-len-eq1.branch [
+                | inl push ↦
+                    let diff : n ≢ main = elim push.after-if-len-eq1-in-Function.branch [
+                      | inl test ↦
+                          let first = got fs 0 test.first.result (rw test.deref-then-len-eq1.ensures.value at test.first.ensures.value) in
+                          grind (usual, starts, first)
+                      | inr missing ↦ elim missing.not-then-len-eq1.branch [
+                          | inl wrong ↦ absurd (grind (usual, firsts))
+                          | inr test ↦ absurd (grind (usual, firsts))
+                        ]
+                    ] in
+                    inl (push.callees-is ∙ push.push-then-all.ensures.value, diff)
+                | inr skip ↦
+                    let eq : main ≡ n = elim skip.not-then-len-eq1.branch [
+                      | inl wrong ↦ absurd (grind (usual, firsts))
+                      | inr test ↦
+                          let first = got fs 0 test.first.result (rw test.deref-then-len-eq1.ensures.value at test.first.ensures.value) in
+                          grind (usual, starts, first)
+                    ] in
+                    inr (skip.callees-is, eq)
+              ] in
+            elim same [
+              | inl (appended, diff) ↦
+                  rw (way.callees-is, way.datums-is, appended)
+                    (tail ++ [ n ], rw starts refl, put_before fs ds n once (absent diff),
+                     λ x at_x. elim (split_in fs ds x at_x) [
+                        | inl before ↦ left_in _ ds x (past fs n x before)
+                        | inr after ↦ right_in _ ds x after
+                      ], left_in _ ds n (last_in fs n),
+                     λ x at_x. elim (split_in (fs ++ [ n ]) ds x at_x) [
+                       | inl before ↦ elim (split_in fs [ n ] x before) [
+                           | inl old ↦ inl (left_in fs ds x old)
+                           | inr (i, found) ↦ inr (grind (usual, at_bound [ n ] i found))
+                         ]
+                       | inr after ↦ inl (right_in fs ds x after)
+                     ])
+              | inr (same, eq) ↦ rw (way.callees-is, way.datums-is, same)
+                  (tail, starts, once, λ _ h. h, left_in fs ds n (0, rw (starts, eq) refl), λ _ h. inl h)
+            ]
+        | inr way ↦
+            let valid = k.loop-wave.invariant.1 firsts sound fresh short in
+            let (_, _, (thing, found, _, _)) = valid.2.3 n (all n (right_in done _ n (rw step here))) in
+            let diff : n ≢ main = λ eq.
+              let (m, first, (_, (_, key, _, _))) = valid.2.0.0 in
+              let same_main : m ≡ main = cc only (head, first) in
+              elim way.not-in-Some-2.branch [
+                | inl missing ↦ absurd (grind (usual, found))
+                | inr other ↦ absurd (grind (usual, found, key, eq, same_main))
+              ] in
+            rw (way.callees-is, way.datums-is, way.push-else-thing.ensures.value, ← append_assoc fs ds [ n ])
+              (tail, starts, unique_push done n once (absent diff), λ x at_x. past done n x at_x,
+                last_in done n, λ x at_x. elim (split_in done [ n ] x at_x) [
+                  | inl before ↦ inl before
+                  | inr (i, found) ↦ inr (grind (usual, at_bound [ n ] i found))
+                ])
+      ] in
+    let kept : ContainsAll rest (keys_of k.loop-it-3.it-iterator) =
+        λ x (i, at_x). (suc i, rw step at_x) in
+    (main, head, later, first, good, λ i j x a b. grind (usual, unused (suc i) (suc j) x a b),
+      λ x at_x. all x (elim (split_in next rest x at_x) [
+        | inl before ↦ elim (more x before) [
+            | inl old ↦ left_in done _ x old
+            | inr eq ↦ right_in done _ x (rw eq (rw step here))
+          ]
+        | inr after ↦ right_in done _ x (kept x after)
+      ]),
+      λ x at_x. elim (split_in done _ x (covers x at_x)) [
+        | inl old ↦ left_in next rest x (keep x old)
+        | inr (zero, found) ↦ let eq : n ≡ x = cc only (rw step at found) in left_in next rest x (rw (← eq) placed)
+        | inr (suc i, found) ↦ right_in next rest x (i, rw step at found)
+      ],
+      λ x inside (i, at_x). elim (more x inside) [
+        | inl old ↦ disjoint x old (kept x (i, at_x))
+        | inr eq ↦ absurd (grind (usual, unused 0 (suc i) x (rw (← eq) refl) at_x))
+      ])
+
+pub survey-impl-Things-survey-returns : goal.survey-impl-Things-survey-returns-goal
+survey-impl-Things-survey-returns k fresh sound firsts =
+    let short = k.is_full-2.ensures.value k.if-is_full-2.is in
+    let (good_table, _, (_, roots, _, ready, links)) = k.loop-wave.invariant.1 firsts sound fresh short in
+    let (main, _, tail, starts, once, _, all, covers, _) = k.loop-it-3.invariant firsts sound fresh short in
+    let empty : k.loop-it-3.it-iterator ≡ [] = grind usual in
+    let wave : k.loop-wave.wave ≡ [] = grind usual in
+    let to = rw (empty, append-nil) at all in
+    let from = rw (empty, append-nil) at covers in
+    let same : k.to_vec.result ≡ k.args.statics.now = grind usual in
+    rw (k.end-self, same)
+      (refl, (λ never. absurd (cc only (starts, never)),
+        (λ n here. ready n (to n here),
+         λ n made here found key at_key. from key (rw (wave, append-nil) at
+             (links n made (to n here) found key at_key))),
+        λ id here. let (n, at_n, good) = roots id here in
+          (n, from n (rw (wave, append-nil) at at_n), good), once, good_table))
+
+pub survey-impl-Things-survey-loop-wave-init : goal.survey-impl-Things-survey-loop-wave-init-goal
+survey-impl-Things-survey-loop-wave-init k =
+    (tt, λ firsts sound fresh short.
+      let (good, base, listed) = k.loop-id-2.invariant firsts sound short in
+      let empty = k.new-3.ensures.value in
+      (good, λ n. grind (usual, empty),
+        (rw empty base, λ id here. elim (listed id here) [
+           | inl (_, never) ↦ absurd (grind (usual, never))
+           | inr present ↦ rw empty present
+         ],
+         rw empty (λ _ _ _ never _. absurd cc), rw empty (λ _ (_, never). absurd cc),
+         rw empty (λ _ _ (_, never). absurd cc))))

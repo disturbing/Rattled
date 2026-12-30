@@ -5,18 +5,20 @@
 //! memory.
 
 ghost { use Rattle.wasm_theory.specs.Backend.Program as P };
-ghost { from Rattle.wasm32.specs.File use FreshFunctions, rewritten_source };
+ghost { from Rattle.wasm32.specs.File use FreshFunctions, rewritten_source, SameFile, CompleteStatics, ForProgram, Surveyed };
 ghost { from Rattle.wasm32.specs.Interning use item };
 ghost { from Rattle.wasm_theory.specs.Mini.Item use function_item };
 ghost { from std.Bool use true };
 ghost { from Rattle.wasm32.specs.Whole use segment_of };
 ghost { from Rattle.wasm32.specs.Same use IsSame };
 ghost { from Rattle.wasm32.specs.Emitted use Names };
-ghost { from Rattle.wasm32.specs.File use numbered_from, size, datum_at, position, layout_from, FitsAlignments, Ordered, write_parts, write_data };
+ghost { from Rattle.wasm32.specs.File use numbered_from, size, datum_at, position, layout_from, Aligned, Ordered, write_parts, write_data };
 ghost { from std.List use map, [], ◌∷◌ };
 ghost { from native.List use get_elem?, set, replicate };
 ghost { from std.Option use some, none };
 ghost { from RattleLemmas.Results use IfOk };
+ghost { from RattleLemmas.Quantifiers use All };
+ghost { from Rattle.wasm32.specs.Encoded use Fits, TypesFit };
 
 use crate::bodies::{CALLS_SYSTEM, FIRST_OWN, IN_A_PROGRAM, OVERFLOWS, host_types};
 use crate::calls::EXIT_NUMBER;
@@ -24,12 +26,12 @@ use crate::encoder::{Encoded, Module, Piece, encoded_as_importing};
 use crate::helpers::helpers;
 use crate::mini::frames::round_up;
 use crate::survey::{Contents, Made, Part, Shared, Things};
-use crate::syntax::{Function, Instr, Segment, plain};
+use crate::syntax::{Function, Instr, Segment, Value, plain};
 use crate::table::Thing;
 use crate::{Mode, Rewrites};
 use crate::words::{IMAGE, number_code};
 use base::ItemId;
-use mir::{IntTy, Ty};
+use mir::{Declaration, IntTy, Ty};
 use pool::Pool;
 use std::collections::HashSet;
 use std::fmt;
@@ -45,7 +47,9 @@ const PAGE: u64 = 65536;
 const SHORTEST_GAP: usize = 16;
 
 /// What a program's code depends on.
-pub fn mode_of(rewrites: Rewrites) -> Mode {
+pub fn mode_of(rewrites: Rewrites) -> Mode
+    ensures { ForProgram result × (result.rewrites ≡ rewrites) }
+{
     Mode { rewrites, stack_bottom: STACK_BOTTOM, has_canonical_nans: false, lacks_memory: OVERFLOWS }
 }
 
@@ -153,13 +157,16 @@ fn size_of(parts: &[Part]) -> u64
 /// Every datum after the last. It gives where the last ends.
 pub fn laid(things: &Things, layout: &Layout, places: &mut Vec<u64>) -> Result<u64, Error>
     ensures {
-        IfOk result λ end. FitsAlignments things.now layout.now.datums → end < 2 ^ 31
+        IfOk result λ end. end < 2 ^ 31
         → layout_from things.now 0 layout.now.datums places.old ≡ some (places.new, end)
     }
 {
     let mut offset = 0;
     for thing in &layout.datums {
         let (parts, align) = datum_of(things, *thing)?;
+        if align == 0 || align >= 1 << 32 {
+            return Err(Error::Alignment);
+        }
         let at = round_up(offset, align.max(1));
         set_place(places, *thing, at);
         offset = at.saturating_add(size_of(parts));
@@ -186,13 +193,14 @@ pub fn data_bytes(things: &Things, layout: &Layout, places: &[u64], image: u64) 
     ensures {
         (end : ℕ) → end < 2 ^ 31 → Ordered things.now places.now 0 end layout.now.datums
         → IfOk result λ bytes. (length bytes ≡ end) × (write_data things.now places.now image 0 layout.now.datums ≡ some bytes)
+          × (image + end < 2 ^ 64 → Aligned things.now places.now image layout.now.datums)
     }
 {
     let mut found = Vec::new();
     for thing in &layout.datums {
         let (parts, align) = datum_of(things, *thing)?;
         let at = place_of(places, *thing);
-        if image.saturating_add(at).checked_rem(align.max(1)) != Some(0) {
+        if align == 0 || image.saturating_add(at).checked_rem(align) != Some(0) {
             return Err(Error::Alignment);
         }
         found.resize(at as usize, 0);
@@ -212,7 +220,7 @@ fn write_parts(found: &mut Vec<u8>, places: &[u64], image: u64, parts: &[Part])
             Part::Literal(bytes) => found.extend_from_slice(bytes),
             Part::Zeros(size) => found.resize(found.len().saturating_add(*size as usize), 0),
             Part::Pointer(target, addend) => {
-                let address = image.saturating_add(place_of(places, *target)).saturating_add(*addend);
+                let address = image.wrapping_add(place_of(places, *target)).wrapping_add(*addend);
                 found.extend_from_slice(&address.to_le_bytes());
             }
             Part::Index(function) => {
@@ -246,6 +254,23 @@ fn function_table(count: usize) -> Vec<u64>
     table
 }
 
+/// The encoder uses signed LEB for i32 constants and u32 type indices.
+pub fn fits(code: &Function, encoded: &Encoded) -> bool
+    ensures { result ≡ true → All Fits code.now.body × TypesFit encoded.now }
+{
+    if encoded.types.len() >= 1usize << 32 {
+        return false;
+    }
+    for instruction in &code.body {
+        if let Instr::Const(Value::I32Of(bits)) = instruction
+            && *bits >= 1 << 32
+        {
+            return false;
+        }
+    }
+    true
+}
+
 /// The module's bytes.
 pub fn module_of(
     shared: &Shared<'_>,
@@ -253,10 +278,23 @@ pub fn module_of(
     main: ItemId,
     layout: &Layout,
     pool: &Pool,
-) -> Result<Vec<u8>, Error> {
+) -> Result<Vec<u8>, Error>
+    ensures {
+        ForProgram shared.now.mode → FreshFunctions shared.now → main ≡ shared.now.source.now.main
+        → CompleteStatics shared.now.source.now.declarations shared.now.statics layout.now.statics
+        → Surveyed shared.now things.now layout.now
+        → IfOk result (SameFile shared.now.source.now shared.now.mode.rewrites)
+    }
+{
     let mut listed = HashSet::new();
     for id in &layout.statics {
-        if !listed.insert(*id) || !shared.statics.contains_key(id) {
+        let Some(declaration) = shared.statics.get(id) else {
+            return Err(Error::Static(*id));
+        };
+        let Declaration::Static(value) = declaration.get() else {
+            return Err(Error::Static(*id));
+        };
+        if value.id != *id || !listed.insert(*id) {
             return Err(Error::Static(*id));
         }
     }
@@ -273,9 +311,17 @@ pub fn module_of(
 
     let mut before = Vec::new();
     for it in &helpers() {
-        before.push(Encoded::of(it));
+        let code = Encoded::of(it);
+        if !fits(it, &code) {
+            return Err(Error::TooLarge);
+        }
+        before.push(code);
     }
-    let last = Encoded::of(&entry());
+    let start = entry();
+    let last = Encoded::of(&start);
+    if !fits(&start, &last) {
+        return Err(Error::TooLarge);
+    }
     let mut functions = Vec::new();
     for code in &before {
         functions.push(Piece { code, names: &[] });
@@ -288,7 +334,7 @@ pub fn module_of(
     }
     functions.push(Piece { code: &last, names: &[] });
 
-    Ok(encoded_as_importing(&Module {
+    let bytes = encoded_as_importing(&Module {
         imports: host_types(),
         functions,
         places: &places,
@@ -299,7 +345,11 @@ pub fn module_of(
         pages: (IMAGE + bytes.len() as u64) / PAGE + 2,
         max_pages: PAGE,
         data_segments: pieces_of(IMAGE, &bytes),
-    }, pool))
+    }, pool);
+    if bytes.len() >= 1usize << 32 {
+        return Err(Error::TooLarge);
+    }
+    Ok(bytes)
 }
 
 /// The data in pieces between long runs of zeros. A piece starts and ends with a byte that isn't 0. The AnTT function

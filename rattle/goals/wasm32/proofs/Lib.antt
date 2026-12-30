@@ -1,7 +1,9 @@
 -- Copyright 2026 d-rattle contributors
 -- SPDX-License-Identifier: Apache-2.0
 
-from RattleGenerated.Prelude use ThisTarget
+from RattleGenerated.Prelude use ThisTarget, Ok, Err, Result, inl, inr
+from RattleLemmas.Results use IfOk
+from Rattle.wasm32.types use Compiled, program-Error as Error
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
@@ -83,3 +85,17 @@ file_matches source rewrites file (layout, made, is_module, statics, bytes) crat
         (ap (map without_id) (selected_same as_static source.declarations) ∙ lists.statics);
   };
 }
+
+compiled_file : (source : Source) (rewrites : Rewrites) (it : Result Compiled Error)
+    → IfOk it (λ found. SameFile source rewrites found.module)
+    → IfSome (elim it [ Ok found ↦ some found.module | Err _ ↦ none ]) (IsModuleOf source rewrites)
+compiled_file source rewrites (Ok it) same = file_matches source rewrites it.module same
+compiled_file _ _ (Err _) _ = tt
+
+pub file-compile-returns : goal.file-compile-returns-goal
+file-compile-returns k =
+    let proved = compiled_file k.args.source.now k.args.rewrites k.compile.result k.compile.ensures.value in
+    elim k.match-compile.branch [
+      | inl way ↦ rw way.value-2-is (rw way.in-Ok.is at proved)
+      | inr way ↦ rw way.value-2-is tt
+    ]

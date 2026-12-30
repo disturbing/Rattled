@@ -31,7 +31,6 @@ use wasm32::{Rewrites, Source};
 pub fn compile(source: &Source<'_>, rewrites: Rewrites, pool: &Pool) -> Option<Vec<u8>>
     ensures { IfSome result (IsModuleOf source.now rewrites) }
 {
-    todo!("file");
     match wasm32::compile(source, rewrites, pool) {
         Ok(it) => Some(it.module),
         Err(_) => None,

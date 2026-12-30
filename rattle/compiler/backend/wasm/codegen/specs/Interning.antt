@@ -49,7 +49,10 @@ Extends old new = Prefix old.shapes new.shapes × Prefix old.things new.things
 
 
 abbrev pub PointsTo : {A : Type 0} → List A → Map A ℕ → Type 0
-PointsTo xs numbers = All (λ entry. get_elem? xs entry.1 ≡ some entry.0) numbers
+PointsTo {A} xs numbers =
+    All (λ entry. get_elem? xs entry.1 ≡ some entry.0) numbers
+    × ((eq : A → A → Bool) → ((a : A) → eq a a ≡ true) → ((a b : A) → eq a b ≡ true → a ≡ b)
+      → (n : ℕ) (key : A) → get_elem? xs n ≡ some key → lookup numbers (eq key) ≡ some n)
 
 abbrev pub Indexed : Table → Type 0
 Indexed t = PointsTo t.shapes t.shape_numbers × PointsTo t.things t.thing_numbers

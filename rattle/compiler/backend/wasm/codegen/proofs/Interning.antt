@@ -28,7 +28,11 @@ from std.Option use none
 from std.List use map-append
 from Prim.Native.Nat use ◌-◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some, drop_next
-from native.Bool use eqb
+from native.Bool use eqb, ltb
+from Rattle.mir.specs.Meaning use ty_of, int_ty_of, format_of
+from Rattle.mir.types use ty-Ty as Ty, ty-IntTy as IntTy, ty-Format as Format
+from RattleLanguage.Types use to_args, from_args
+from Rattle.wasm32.specs.Interning use Indexed
 from native.Nat use zero-add, add-zero
 from Rattle.wasm32.specs.Interning use
     value_at, meaning_of, shape_values, values, Represents, RepresentsAll, earlier, OrderedShapes
@@ -64,7 +68,7 @@ mod _ {A : Type 0} where
       rw eq (at_front xs tail n (at_bound xs n found) ∙ found)
 
   pub pointed : (eq : A → A → Bool) → ((a b : A) → eq a b ≡ true → a ≡ b)
-      → (xs : List A) (numbers : Map A ℕ) → PointsTo xs numbers
+      → (xs : List A) (numbers : Map A ℕ) → All (λ entry. get_elem? xs entry.1 ≡ some entry.0) numbers
       → (key : A) (n : ℕ) → lookup numbers (eq key) ≡ some n → get_elem? xs n ≡ some key
   pointed _ _ _ [] _ _ _ never = absurd cc
   pointed eq same xs (first ∷ rest) valid key n found =
@@ -76,7 +80,7 @@ mod _ {A : Type 0} where
   pub all_point : (eq : A → A → Bool) → ((a : A) → eq a a ≡ true) → ((a b : A) → eq a b ≡ true → a ≡ b)
       → (xs : List A) (numbers : Map A ℕ) → AreDistinct eq numbers
       → ((key : A) (n : ℕ) → lookup numbers (eq key) ≡ some n → get_elem? xs n ≡ some key)
-      → PointsTo xs numbers
+      → All (λ entry. get_elem? xs entry.1 ≡ some entry.0) numbers
   all_point _ _ _ xs [] _ _ = All-nil _
   all_point eq own same_key xs (first ∷ rest) distinct each =
       All-cons (λ entry. get_elem? xs entry.1 ≡ some entry.0) first rest
@@ -89,16 +93,45 @@ mod _ {A : Type 0} where
   pub inserted : (eq : A → A → Bool) → ((a : A) → eq a a ≡ true)
       → ((a b : A) → eq a b ≡ true → a ≡ b)
       → (xs : List A) (numbers more : Map A ℕ) (key : A)
-      → PointsTo xs numbers → {hash : A → ℕ → Type 0}
+      → PointsTo xs numbers → lookup numbers (eq key) ≡ none → {hash : A → ℕ → Type 0}
       → Assigns eq hash (eq key) (some (length xs)) numbers more
       → PointsTo (xs ++ [ key ]) more
-  inserted eq own same xs numbers more key valid assignment =
-      all_point eq own same (xs ++ [ key ]) more assignment.is_map.distinct λ other n found.
+  inserted eq own same xs numbers more key valid absent assignment =
+      (all_point eq own same (xs ++ [ key ]) more assignment.is_map.distinct λ other n found.
         let value = assignment.lookups other in
         by_test (eq key other)
           (λ yes. grind_qf only (same key other yes, value, yes, found, at_end xs key))
           λ no. keeps xs (xs ++ [ key ]) ([ key ], refl) n other
-            (pointed eq same xs numbers valid other n (rw (value, no) at found))
+            (pointed eq same xs numbers valid.0 other n (rw (value, no) at found)),
+        λ test owns equal n other present.
+          let agrees : (x : A) → test other x ≡ eq other x =
+            λ x. by_test (test other x)
+              (λ yes. rw (equal other x yes, owns x, own x) refl)
+              λ no. by_test (eq other x)
+                (λ yes. absurd (cc only (same other x yes, no, owns x))) λ other_no. no ∙ sym other_no in
+          let current = assignment.lookups other in
+          let found : lookup more (eq other) ≡ some n =
+            by_test (eq key other)
+              (λ yes.
+                let equal = same key other yes in
+                let lower : length xs ≤ n = by_test (ltb n (length xs))
+                    (λ before. absurd (cc only (absent, equal, valid.1 eq own same n other
+                      (rw (at_front xs [ key ] n (grind_qf only before)) at present))))
+                    λ after. grind_qf only after in
+                let inside : length xs ≡ n = omega only (at_bound _ n present, length-append xs [ key ], lower) in
+                rw (current, yes, inside) refl)
+              λ no.
+                let inside : n < length xs = by_test (ltb n (length xs))
+                  (λ before. grind_qf only before) λ after.
+                    let last : n ≡ length xs = omega only (at_bound _ n present, length-append xs [ key ], after) in
+                    absurd (cc only (no, own key, rw (last, at_end xs key) at present)) in
+                rw (current, no) (valid.1 eq own same n other (rw (at_front xs [ key ] n inside) at present)) in
+          same_lookup more (test other) (eq other) agrees ∙ found)
+    where
+      same_lookup : (xs : Map A ℕ) (a b : A → Bool) → ((x : A) → a x ≡ b x) → lookup xs a ≡ lookup xs b
+      same_lookup [] _ _ _ = refl
+      same_lookup (x ∷ xs) a b agrees =
+        rw (agrees x.0, same_lookup xs a b agrees) refl
 
   pub longer : (xs ys : List A) → Prefix xs ys → length xs ≤ length ys
   longer xs ys (tail, eq) = omega (ap length eq, length-append xs tail)
@@ -403,3 +436,90 @@ reindexed other here shapes ns count size valid moved i thing found refers =
     let inside = at_bound other.things i found in
     let both = same_item other here shapes count valid thing refers in
     (moved_thing shapes thing, moved i thing (rw size inside) found, both.1, both.0)
+
+abbrev pub Single : {A : Type 0} → List A → Type 0
+Single {A} xs = (i j : ℕ) (it : A) → get_elem? xs i ≡ some it → get_elem? xs j ≡ some it → i ≡ j
+
+pub single : {A : Type 0} (xs : List A) (numbers : Map A ℕ) → PointsTo xs numbers
+    → (eq : A → A → Bool) → ((a : A) → eq a a ≡ true) → ((a b : A) → eq a b ≡ true → a ≡ b)
+    → Single xs
+single xs numbers valid eq own same i j it at_i at_j =
+    cc only (valid.1 eq own same i it at_i, valid.1 eq own same j it at_j)
+
+same_ty : (a b : Ty) → ty_of a ≡ ty_of b → a ≡ b
+same_ty (Ty.Int a) (Ty.Int b) eq = rw (int_same a b (cc only eq)) refl
+  where
+    int_same : (a b : IntTy) → int_ty_of a ≡ int_ty_of b → a ≡ b
+    int_same a b eq = grind_qf
+same_ty (Ty.Float a) (Ty.Float b) eq = grind_qf
+same_ty (Ty.MaybeNan a) (Ty.MaybeNan b) eq = grind_qf
+same_ty a b eq = grind_qf
+
+args_same : (xs : List Concrete) → from_args (to_args xs) ≡ xs
+args_same [] = refl
+args_same (x ∷ xs) = rw (args_same xs) refl
+
+same_indices : (xs : List Concrete) (i j : ℕ)
+    → ((a b : ℕ) → a < i → b < j → value_at xs a ≡ value_at xs b → a ≡ b)
+    → (a b : List ℕ) → All (λ n. n < i) a → All (λ n. n < j) b
+    → map (value_at xs) a ≡ map (value_at xs) b → a ≡ b
+same_indices _ _ _ _ [] [] _ _ _ = refl
+same_indices _ _ _ _ [] (_ ∷ _) _ _ never = absurd cc
+same_indices _ _ _ _ (_ ∷ _) [] _ _ never = absurd cc
+same_indices xs i j same (a ∷ xs_rest) (b ∷ bs) left right eq =
+    let first = same a b (All-head (λ n. n < i) a xs_rest left) (All-head (λ n. n < j) b bs right) (cc only eq) in
+    rw (first, same_indices xs i j same xs_rest bs (All-tail (λ n. n < i) a xs_rest left) (All-tail (λ n. n < j) b bs right) (cc only eq)) refl
+
+same_meaning : (xs : List Concrete) (i j : ℕ)
+    → ((a b : ℕ) → a < i → b < j → value_at xs a ≡ value_at xs b → a ≡ b)
+    → (a b : Shape) → earlier i a → earlier j b → meaning_of xs a ≡ meaning_of xs b → a ≡ b
+same_meaning xs i j same (Shape.Scalar a) (Shape.Scalar b) _ _ eq =
+    rw (same_ty a b (cc only eq)) refl
+same_meaning xs i j same (Shape.Array a m) (Shape.Array b n) left right eq =
+    rw (same a b left right (cc only eq)) (cc only eq)
+same_meaning xs i j same (Shape.Simd a m) (Shape.Simd b n) left right eq =
+    rw (same a b left right (cc only eq)) (cc only eq)
+same_meaning xs i j same (Shape.MaybeUninit a) (Shape.MaybeUninit b) left right eq =
+    rw (same a b left right (cc only eq)) refl
+same_meaning xs i j same (Shape.Instance a more) (Shape.Instance b rest) left right eq =
+    let args = args_same (map (value_at xs) more) in
+    let other = args_same (map (value_at xs) rest) in
+    rw (same_indices xs i j same more rest left right (cc only (eq, args, other))) (cc only eq)
+same_meaning xs i j same (Shape.Witness a more) (Shape.Witness b rest) left right eq =
+    let args = args_same (map (value_at xs) more) in
+    let other = args_same (map (value_at xs) rest) in
+    rw (same_indices xs i j same more rest left right (cc only (eq, args, other))) (cc only eq)
+same_meaning _ _ _ _ _ _ _ _ eq = grind_qf
+
+pub same_index : (table : Table) → OrderedShapes table → Single table.shapes → (fuel i j : ℕ)
+    → i < length table.shapes → j < length table.shapes → i < fuel → j < fuel
+    → value_at (values table) i ≡ value_at (values table) j → i ≡ j
+same_index _ _ _ zero _ _ _ _ never _ _ = absurd (omega only never)
+same_index table ordered once (suc fuel) i j left right within also eq =
+    let (a, at_a) = has_some table.shapes i left in
+    let (b, at_b) = has_some table.shapes j right in
+    let one = ordered i a at_a in
+    let two = ordered j b at_b in
+    let first = shape_at [] table.shapes i a at_a (rw (zero-add i) one) in
+    let second = shape_at [] table.shapes j b at_b (rw (zero-add j) two) in
+    let same = same_meaning (values table) i j
+      (λ x y earlier later. same_index table ordered once fuel x y
+        (omega only (earlier, left)) (omega only (later, right)) (omega only (earlier, within)) (omega only (later, also)))
+      a b one two ((rw (zero-add i) at (sym first)) ∙ eq ∙ (rw (zero-add j) at second)) in
+    once i j a at_a (rw (← same) at at_b)
+
+pub same_thing_of : (table : Table) → OrderedShapes table → Single table.shapes
+    → (a b : Thing) → Refers table a → Refers table b → item table a ≡ item table b → a ≡ b
+same_thing_of table ordered once (Thing.Function id xs) (Thing.Function key ys) left right eq =
+    let n = length table.shapes in
+    let same = same_indices (values table) n n
+      (λ i j a b. same_index table ordered once n i j a b a b) xs ys left right (cc only eq) in
+    rw same (cc only eq)
+same_thing_of table ordered once (Thing.Descriptor id xs) (Thing.Descriptor key ys) left right eq =
+    let n = length table.shapes in
+    let same = same_indices (values table) n n
+      (λ i j a b. same_index table ordered once n i j a b a b) xs ys left right (cc only eq) in
+    rw same (cc only eq)
+same_thing_of table ordered once (Thing.Table a) (Thing.Table b) left right eq =
+    rw (same_index table ordered once _ a b left right left right (cc only eq)) refl
+same_thing_of _ _ _ _ _ _ _ eq = grind_qf
