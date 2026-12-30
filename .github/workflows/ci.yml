@@ -495,8 +495,14 @@ jobs:
           python3 -B rattle/compiler/backend/wasm/tests/proof_list.py || fail=1
 
           # The list of known failures may only get shorter. To make it longer, a person has to merge without this check.
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            if git show "HEAD^1:.github/known-failures.json" > "$RUNNER_TEMP/known-before.json"; then
+          # A group of the train is compared with the main that it started from.
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            pull_request:*) before=HEAD^1 ;; # HEAD is GitHub's merge of the two.
+            push:refs/heads/train/*) before=$(git merge-base origin/main HEAD) ;;
+            *) before= ;;
+          esac
+          if [ -n "$before" ]; then
+            if git show "$before:.github/known-failures.json" > "$RUNNER_TEMP/known-before.json"; then
               python3 -I .github/scripts/known_failures.py shorter "$RUNNER_TEMP/known-before.json" .github/known-failures.json || fail=1
             else
               echo "The base branch has no list of known failures yet."

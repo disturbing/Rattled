@@ -1115,6 +1115,56 @@ class Releasing(unittest.TestCase):
             self.assertEqual(done.returncode, wanted, (found, passed, check))
 
 
+class OnlyShorter(Tree):
+    """The part of ci.yml that compares the list of known failures with the one before, as ci.yml has it."""
+
+    LIST = ".github/known-failures.json"
+
+    def list_of(self, *targets):
+        return json.dumps({"failures": [{"target": it, "step": "test", "errors": "unlisted", "why": "a test"} for it in targets]})
+
+    def commit(self, *targets):
+        self.write({self.LIST: self.list_of(*targets)})
+        self.git("add", "--all")
+        self.git("commit", "--quiet", "--allow-empty", "--message", "a list")
+        return self.git("rev-parse", "HEAD")
+
+    def fails(self, event, ref):
+        steps = rules.load(HERE.parent / "workflows/ci.yml")["jobs"]["hygiene"]["steps"]
+        script = next(it["run"] for it in steps if it.get("name", "").startswith("Check caretaker files"))
+        _, part = script.split("# The list of known failures may only get shorter.")
+        part, _ = part.split('if [ "$fail" -ne 0 ]; then')
+        (self.root / ".github/scripts").mkdir(exist_ok=True)
+        shutil.copy(HERE / "known_failures.py", self.root / ".github/scripts")
+        with tempfile.TemporaryDirectory() as folder:
+            own = {"PATH": os.environ["PATH"], "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref, "RUNNER_TEMP": folder,
+                   "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+            done = subprocess.run(["bash", "-c", f"set -euo pipefail\nfail=0\n#{part}\necho fail=$fail"], cwd=self.root, env=own,
+                                  capture_output=True, text=True, check=True)
+        return done.stdout.splitlines()[-1] == "fail=1"
+
+    def test_a_group_is_compared_with_the_main_that_it_started_from(self):
+        start = self.commit("//a:a", "//b:b")
+        for targets, longer in [(["//a:a", "//b:b"], False), (["//a:a"], False), (["//a:a", "//c:c"], True)]:
+            self.git("checkout", "--quiet", "--detach", start)
+            # Two pull requests, and only the first one changes the list.
+            self.commit(*targets)
+            group = self.commit(*targets)
+            # Main goes on meanwhile, and its list gets shorter. That isn't the group's doing.
+            self.git("checkout", "--quiet", "--detach", start)
+            self.git("update-ref", "refs/remotes/origin/main", self.commit())
+            self.git("checkout", "--quiet", "--detach", group)
+            self.assertEqual(self.fails("push", "refs/heads/train/7"), longer, targets)
+            self.assertFalse(self.fails("push", "refs/heads/main"), targets)
+
+    def test_a_pull_request_is_compared_with_main(self):
+        self.commit("//a:a")
+        self.commit("//a:a", "//b:b")
+        self.assertTrue(self.fails("pull_request", "refs/pull/7/merge"))
+        self.commit("//b:b")
+        self.assertFalse(self.fails("pull_request", "refs/pull/7/merge"))
+
+
 class Whole(unittest.TestCase):
     """run-full.sh, with stand-ins for Bazel and for the size of the disk."""
 
