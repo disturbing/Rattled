@@ -7,7 +7,7 @@ ghost { from Rattle.layout.specs.Errors use Gives, IsDefinite };
 ghost { from Rattle.layout.specs.Handles use Agrees, Meaning, value_of };
 ghost { from Rattle.layout.specs.Internal.Forming use CanForm, formed };
 ghost { from Rattle.layout.specs.Internal.Lookups use scalar_at };
-ghost { from Rattle.layout.specs.Internal.Nodes use Explains, Grows, Means, first_node };
+ghost { from Rattle.layout.specs.Internal.Nodes use Explains, Grows, Means, first_node, Listed };
 ghost {
   from Rattle.layout.specs.Internal.Ranges use
     HasParts, HaveParts, IsAt, IsList, Knows, KnowsAll, elements_of, is_list, is_unknown,
@@ -394,6 +394,10 @@ impl Interner {
         ensures element {
             (node : Node) → IsAt self.now handle.index node → elements_of node ≤ length result
         }
+        ensures values {
+            (m : Meaning) → Explains m self.now → (node : Node) → IsAt self.now handle.index node
+            → Listed m node result
+        }
     {
         if handle.is_scalar() {
             return Vec::new();
@@ -409,6 +413,9 @@ impl Interner {
     fn listed(&self, arguments: Arguments) -> Vec<Concrete>
         requires { IsList self.now arguments }
         ensures { Each (Knows self.now) result }
+        ensures values {
+            (m : Meaning) → Explains m self.now → m.lists arguments ≡ map (value_of m) result
+        }
     {
         let (mut left, mut found) = (self.stacked(arguments), Vec::new());
         while let Some(argument) = left.pop() {

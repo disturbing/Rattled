@@ -10,7 +10,6 @@ rattle_library(
     const_eval = True,
     logic = "//compiler:cli_logic",
     unproved = [
-        "file",
         "verdict",
     ],
     deps = [

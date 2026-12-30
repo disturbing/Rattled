@@ -45,6 +45,16 @@ pub use resume::resumed;
 pub use sinking::sink_function;
 pub use syntax::{FloatTy, Function, Ty, ValueTy};
 
+ghost { from std.Bool use cond, true };
+ghost { from Rattle.wasm32.specs.File use Rewritten, SameFile, ForProgram, SoundTable };
+ghost { from Rattle.mir.types use item-Entry as Entry };
+ghost { from native.Bool use ltb };
+ghost { from RattleLemmas.Results use IfOk };
+ghost { from Rattle.wasm32.specs.File use ReadyStatics, CompleteStatics, Loader, FunctionsOf };
+ghost { from RattleGuarantees.Crates use with_id };
+ghost { from Rattle.std.specs.Collections.Hashed use lookup };
+ghost { from native.Bool use eqb };
+
 use base::ItemId;
 use limits::CompilationConfig;
 use mir::{Declaration, Intrinsic, PackedDeclaration, PackedFunction, Preorder, Rvalue, Statement};
@@ -112,7 +122,9 @@ struct Mode {
 }
 
 /// `None` if the function stays as it is.
-fn rewritten(function: &PackedFunction, rewrites: Rewrites) -> Option<PackedFunction> {
+fn rewritten(function: &PackedFunction, rewrites: Rewrites) -> Option<PackedFunction>
+    ensures { Rewritten function.now rewrites result }
+{
     match resume::resumed(function) {
         Some(it) => match swept(&it, rewrites) {
             Some(more) => Some(more),
@@ -122,7 +134,9 @@ fn rewritten(function: &PackedFunction, rewrites: Rewrites) -> Option<PackedFunc
     }
 }
 
-fn swept(function: &PackedFunction, rewrites: Rewrites) -> Option<PackedFunction> {
+fn swept(function: &PackedFunction, rewrites: Rewrites) -> Option<PackedFunction>
+    ensures { function.now.entry ≡ Entry.Start → Rewritten function.now rewrites result }
+{
     let sunk = if rewrites == Rewrites::None { None } else { sinking::sink_function(function) };
     if rewrites != Rewrites::SinkingAndChecks {
         return sunk;
@@ -197,11 +211,17 @@ impl Kept {
     }
 }
 
-pub fn compile(source: &Source<'_>, rewrites: Rewrites, pool: &Pool) -> Result<Compiled, Error> {
-    compile_again(source, rewrites, &mut Kept::new(), pool)
+/// Unlike `compile_again`, `compile` takes the proved `fresh` path and writes a stub for a function with an unproved system call.
+pub fn compile(source: &Source<'_>, rewrites: Rewrites, pool: &Pool) -> Result<Compiled, Error>
+    ensures { IfOk result λ it. SameFile source.now rewrites it.module }
+{
+    let mut things = Things::new();
+    let (_, compiled) = laid_out(source, program::mode_of(rewrites), None, &mut things, pool, true)?;
+    Ok(compiled)
 }
 
-/// The same bytes as `compile`, sooner if much of the program is as it was when `kept` was last used.
+/// A cached build may also use system calls that have no proof. It can reuse
+/// much of the program when the sources are as they were on the last build.
 pub fn compile_again(
     source: &Source<'_>,
     rewrites: Rewrites,
@@ -235,7 +255,7 @@ impl Kept {
         if self.setting != setting {
             *self = Kept { setting, things: Things::new() };
         }
-        let (layout, compiled) = laid_out(source, mode, library, &mut self.things, pool)?;
+        let (layout, compiled) = laid_out(source, mode, library, &mut self.things, pool, false)?;
         let wanted = layout.callees.len().saturating_add(layout.datums.len());
         if self.things.table.things().len() > wanted.saturating_mul(MOST_KEPT).max(FEW_THINGS) {
             *self = Kept::new();
@@ -251,8 +271,60 @@ pub fn compile_with_layout(
     pool: &Pool,
 ) -> Result<(Compiled, String), Error> {
     let mut things = Things::new();
-    let (layout, compiled) = laid_out(source, program::mode_of(rewrites), None, &mut things, pool)?;
+    let (layout, compiled) = laid_out(source, program::mode_of(rewrites), None, &mut things, pool, true)?;
     Ok((compiled, listing::layout_text(&things, &layout)))
+}
+
+/// Keep the declaration order. A repeated ID would lose one of the statics
+/// in the map, but both must have blocks in the module.
+fn crate_statics<'a>(
+    source: &Source<'a>,
+) -> Result<(HashMap<ItemId, &'a PackedDeclaration>, Vec<ItemId>), Error>
+    ensures { IfOk result λ it. ReadyStatics source.now.declarations it.0 it.1 }
+{
+    let mut statics: HashMap<ItemId, &PackedDeclaration> = HashMap::new();
+    let mut listed = Vec::new();
+    for entry in &source.declarations {
+        let (id, it) = entry;
+        if let Declaration::Static(_) = it.get() {
+            if statics.insert(*id, *it).is_some() {
+                return Err(Error::Static(*id));
+            }
+            listed.push(*id);
+        }
+    }
+    Ok((statics, listed))
+}
+
+fn all_statics<'a>(
+    source: &Source<'a>,
+    inputs: &'a [(ItemId, PackedDeclaration)],
+) -> Result<(HashMap<ItemId, &'a PackedDeclaration>, Vec<ItemId>), Error>
+    ensures {
+        Loader inputs.now → IfOk result λ it. CompleteStatics source.now.declarations it.0 it.1
+    }
+{
+    let (mut statics, mut listed) = crate_statics(source)?;
+    for entry in inputs {
+        let (id, it) = entry;
+        if statics.insert(*id, it).is_some() {
+            return Err(Error::Static(*id));
+        }
+        listed.push(*id);
+    }
+    Ok((statics, listed))
+}
+
+/// A fresh build needs just the first function with each id. A cached build
+/// already has this information in Sources, along with the version stamps.
+fn functions_of<'a>(source: &Source<'a>) -> HashMap<ItemId, &'a PackedFunction>
+    ensures { FunctionsOf source.now result }
+{
+    let mut functions = HashMap::new();
+    for (id, it) in source.functions.iter().rev() {
+        functions.insert(*id, *it);
+    }
+    functions
 }
 
 fn laid_out(
@@ -261,24 +333,24 @@ fn laid_out(
     library: Option<&Library<'_>>,
     things: &mut Things,
     pool: &Pool,
-) -> Result<(program::Layout, Compiled), Error> {
+    fresh: bool,
+) -> Result<(program::Layout, Compiled), Error>
+    requires { fresh ≡ true → SoundTable things.old.table }
+    ensures { fresh ≡ true → library ≡ None → ForProgram mode → IfOk result λ it. SameFile source.now mode.rewrites it.1.module }
+{
     let inputs = loading::input_statics();
-    let mut statics: HashMap<ItemId, &PackedDeclaration> = HashMap::new();
-    let mut listed = Vec::new();
-    for (id, it) in &source.declarations {
-        if let Declaration::Static(_) = it.get() {
-            if !statics.contains_key(id) {
-                statics.insert(*id, *it);
-            }
-            listed.push(*id);
-        }
+    let (statics, listed) = all_statics(source, &inputs)?;
+    let functions = if fresh {
+        Some(functions_of(source))
+    } else {
+        things.sources.take(source, &inputs, &things.table);
+        None
+    };
+    let mut ids = HashSet::new();
+    for id in &listed {
+        ids.insert(*id);
     }
-    for (id, it) in &inputs {
-        statics.insert(*id, it);
-        listed.push(*id);
-    }
-    things.sources.take(source, &inputs, &things.table);
-    let shared = Shared { source, mode, statics, listed: listed.iter().copied().collect() };
+    let shared = Shared { source, mode, statics, functions, listed: ids };
     if let Some(library) = library {
         let firsts = library.functions();
         let mut layout = things.survey(&shared, &firsts, &[], pool)?;
@@ -327,7 +399,9 @@ fn answer(
     firsts: Vec<u32>,
     first_own: u64,
     module: Vec<u8>,
-) -> Result<Compiled, Error> {
+) -> Result<Compiled, Error>
+    ensures { IfOk result λ it. it.module ≡ «module» }
+{
     let mut compiled = Compiled {
         module,
         reachable_stubs: Vec::new(),
@@ -378,11 +452,15 @@ fn answer(
 
 /// What the next item gets where there are `count`. `None` if there are too many: then `u32::MAX` stands for each that
 /// has no number, and `Things::survey` refuses the program.
-fn next_number(count: usize) -> Option<u32> {
+fn next_number(count: usize) -> Option<u32>
+    ensures { result ≡ cond (ltb count (2 ^ 32 - 1)) (Some count) None }
+{
     if count < u32::MAX as usize { Some(count as u32) } else { None }
 }
 
 /// The number of the item at `index`, which `next_number` gave it.
-fn number_at(index: usize) -> u32 {
+fn number_at(index: usize) -> u32
+    ensures { index < 2 ^ 32 - 1 → result ≡ index }
+{
     next_number(index).unwrap_or(u32::MAX)
 }

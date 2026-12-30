@@ -1,0 +1,203 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleLemmas.Quantifiers use All, AllZip
+from Rattle.layout.specs.Handles use Meaning, value_of
+from Rattle.layout.specs.Internal.Lookups use is_resolved
+from Rattle.layout.specs.Interpreting use IsMeaningOf, Known, Owns
+from Rattle.layout.types use concrete-Concrete as Handle
+from Rattle.mir.specs.Meaning use ty_of
+from Rattle.wasm32.types use table-Numbered as Numbered, mini-words-Item as Item
+from RattleUsable.Conditions use Each
+from Rattle.wasm32.specs.Held use item_of
+from RattleLanguage.Syntax use Ty
+from RattleLanguage.Types use Concrete, to_args, scalar, array_of, simd_of, maybe_uninit_of, instance_of, witness_of, a_const
+from RattleLanguage.Value use Callee
+use Rattle.wasm_theory.specs.Mini.Item as I
+from std.Logic use ◌⊎◌
+from Prim.Native.Nat use ℕ, ◌<◌, ◌-◌, ◌^◌
+from Rattle.std.specs.Collections.Hashed use Map, lookup
+from Rattle.wasm32.types use table-Shape as Shape, table-Thing as Thing, table-Table as Table
+from RattleOwnership.References use RefValue
+from native.Bool use leb, eqb
+from native.List use get_elem?, get_or, length, take
+from std.Bool use Bool, true, false, ◌||◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+from Rattle.wasm32.types use table-Handles as Handles
+from Rattle.mir.specs.Meaning use term_of
+from Rattle.mir.specs.Types.TyTerm use Term
+from RattleLanguage.Types use concrete_term, part_of
+
+abbrev pub map_ref : {A : Type 0} → Option A → Option (RefValue A)
+map_ref none = none
+map_ref (some x) = some (record { now = x })
+
+abbrev pub full : Table → Bool
+full t = leb (2 ^ 32 - 1) (length t.shapes) || leb (2 ^ 32 - 1) (length t.things)
+
+abbrev pub renumbered : List ℕ → ℕ → ℕ
+renumbered numbers own = elim (get_elem? numbers own) [ some n ↦ n | none ↦ 2 ^ 32 - 1 ]
+
+abbrev pub Prefix : {A : Type 0} → List A → List A → Type 0
+Prefix old new = (more : _) × (new ≡ old ++ more)
+
+abbrev pub Extends : Table → Table → Type 0
+Extends old new = Prefix old.shapes new.shapes × Prefix old.things new.things
+
+
+abbrev pub PointsTo : {A : Type 0} → List A → Map A ℕ → Type 0
+PointsTo {A} xs numbers =
+    All (λ entry. get_elem? xs entry.1 ≡ some entry.0) numbers
+    × ((eq : A → A → Bool) → ((a : A) → eq a a ≡ true) → ((a b : A) → eq a b ≡ true → a ≡ b)
+      → (n : ℕ) (key : A) → get_elem? xs n ≡ some key → lookup numbers (eq key) ≡ some n)
+
+abbrev pub Indexed : Table → Type 0
+Indexed t = PointsTo t.shapes t.shape_numbers × PointsTo t.things t.thing_numbers
+
+abbrev pub moved_shape : List ℕ → Shape → Shape
+moved_shape ns (Shape.Array n k) = Shape.Array (renumbered ns n) k
+moved_shape ns (Shape.Simd n k) = Shape.Simd (renumbered ns n) k
+moved_shape ns (Shape.MaybeUninit n) = Shape.MaybeUninit (renumbered ns n)
+moved_shape ns (Shape.Instance id args) = Shape.Instance id (map (renumbered ns) args)
+moved_shape ns (Shape.Witness id args) = Shape.Witness id (map (renumbered ns) args)
+moved_shape _ it = it
+
+abbrev pub moved_thing : List ℕ → Thing → Thing
+moved_thing ns (Thing.Function id args) = Thing.Function id (map (renumbered ns) args)
+moved_thing ns (Thing.Descriptor id args) = Thing.Descriptor id (map (renumbered ns) args)
+moved_thing ns (Thing.Table n) = Thing.Table (renumbered ns n)
+moved_thing _ it = it
+
+-- A shape can refer only to earlier shapes. At its insertion only that
+-- prefix of the renumbering is available.
+abbrev pub Rebased : {A : Type 0} → (ℕ → A → A) → List A → List A → List ℕ → Type 0
+Rebased {A} move old new numbers =
+    (i : ℕ) (it : A) → i < length numbers → get_elem? old i ≡ some it
+    → get_elem? new (renumbered numbers i) ≡ some (move i it)
+
+abbrev pub RebasedShapes : Table → Table → List ℕ → Type 0
+RebasedShapes other here numbers =
+    Rebased (λ i. moved_shape (take i numbers)) other.shapes here.shapes numbers
+
+abbrev pub RebasedThings : Table → Table → List ℕ → List ℕ → Type 0
+RebasedThings other here shapes numbers =
+    Rebased (λ _. moved_thing shapes) other.things here.things numbers
+
+abbrev pub Merged : Table → Table → List ℕ → Type 0
+Merged other here numbers =
+    (shapes : List ℕ) × (length shapes ≡ length other.shapes) × RebasedShapes other here shapes
+    × RebasedThings other here shapes numbers
+
+-- A shape names only earlier shapes. The value list is constructed in
+-- insertion order, independently of the hash used to order the module.
+abbrev pub value_at : List Concrete → ℕ → Concrete
+value_at xs n = get_or xs n (scalar Ty.unit)
+
+abbrev pub meaning_of : List Concrete → Shape → Concrete
+meaning_of xs (Shape.Scalar ty) = scalar (ty_of ty)
+meaning_of xs (Shape.Array n count) = array_of (value_at xs n) count
+meaning_of xs (Shape.Simd n count) = simd_of (value_at xs n) count
+meaning_of xs (Shape.MaybeUninit n) = maybe_uninit_of (value_at xs n)
+meaning_of xs (Shape.Const n) = a_const n
+meaning_of xs (Shape.Instance id all) = instance_of id (to_args (map (value_at xs) all))
+meaning_of xs (Shape.Witness id all) = witness_of id (to_args (map (value_at xs) all))
+
+abbrev pub shape_values : List Concrete → List Shape → List Concrete
+shape_values xs [] = xs
+shape_values xs (shape ∷ rest) = shape_values (xs ++ [ meaning_of xs shape ]) rest
+
+abbrev pub values : Table → List Concrete
+values t = shape_values [] t.shapes
+
+abbrev pub callee : Table → ℕ → List ℕ → Callee
+callee t id args = record { id = id; generic_args = map (value_at (values t)) args }
+
+abbrev pub item : Table → Thing → I.Item
+item t (Thing.Function id args) = I.function_item (callee t id args)
+item t (Thing.Descriptor id args) = I.descriptor_item (callee t id args)
+item t (Thing.Table n) = I.table_item (value_at (values t) n)
+item _ (Thing.Static id) = I.static_item id
+item _ (Thing.Local id) = I.local_item id
+
+abbrev pub earlier : ℕ → Shape → Type 0
+earlier _ (Shape.Scalar ty) = is_resolved ty ≡ true
+earlier k (Shape.Array n _) = n < k
+earlier k (Shape.Simd n _) = n < k
+earlier k (Shape.MaybeUninit n) = n < k
+earlier k (Shape.Instance _ ns) = All (λ n. n < k) ns
+earlier k (Shape.Witness _ ns) = All (λ n. n < k) ns
+earlier _ _ = Unit
+
+abbrev pub OrderedShapes : Table → Type 0
+OrderedShapes table =
+    (i : ℕ) (it : Shape) → get_elem? table.shapes i ≡ some it → earlier i it
+
+abbrev pub Represents : Table → ℕ → Concrete → Type 0
+Represents table n ty = (n < length table.shapes) × (value_at (values table) n ≡ ty)
+
+abbrev pub RepresentsAll : Table → List ℕ → List Concrete → Type 0
+RepresentsAll table ns tys = All (λ n. n < length table.shapes) ns × (map (value_at (values table)) ns ≡ tys)
+
+abbrev pub KnownNumbers : Meaning → Numbered → Type 0
+KnownNumbers m numbered =
+    (handle : Handle) (n : ℕ) → lookup numbered.known (λ it. eqb handle.index it.index) ≡ some n
+    → Represents numbered.table n (value_of m handle)
+
+abbrev pub known_number : Numbered → Handle → Option ℕ
+known_number numbered handle = lookup numbered.known (λ it. eqb handle.index it.index)
+
+abbrev pub KnownAll : Numbered → List Handle → List ℕ → Type 0
+KnownAll numbered handles numbers = AllZip (λ handle n. known_number numbered handle ≡ some n) handles numbers
+
+abbrev pub Numbering : Numbered → Known → Type 0
+Numbering numbered types =
+    Indexed numbered.table × ((m : Meaning) → IsMeaningOf m types → full numbered.table ≡ false → OrderedShapes numbered.table)
+    × ((m : Meaning) → IsMeaningOf m types → full numbered.table ≡ false → KnownNumbers m numbered)
+
+abbrev pub OwnedItem : Known → Item → Type 0
+OwnedItem types (Item.Function callee) = Each (Owns types) callee.generic_args
+OwnedItem types (Item.Descriptor callee) = Each (Owns types) callee.generic_args
+OwnedItem types (Item.Table handle) = Owns types handle
+OwnedItem _ _ = Unit
+
+abbrev pub Refers : Table → Thing → Type 0
+Refers t (Thing.Function _ ns) = All (λ i. i < length t.shapes) ns
+Refers t (Thing.Descriptor _ ns) = All (λ i. i < length t.shapes) ns
+Refers t (Thing.Table n) = n < length t.shapes
+Refers _ _ = Unit
+
+abbrev pub IsNumber : Table → ℕ → I.Item → Type 0
+IsNumber t n it = (own : Thing) × (get_elem? t.things n ≡ some own) × (item t own ≡ it) × Refers t own
+
+
+abbrev pub read_term : Meaning → List Handle → Term → Option Concrete
+read_term m args term = concrete_term m.program.target (part_of m.program m.program.limits.max_type_depth)
+    (map some (map (value_of m) args)) (term_of term)
+
+abbrev pub related : Handles → List ℕ → List Handle → Type 0
+related own ns hs = AllZip (λ n h. lookup own.known (eqb n) ≡ some h) ns hs
+
+abbrev pub KnownHandles : Meaning → Handles → Table → Type 0
+KnownHandles m own table =
+    (n : ℕ) (handle : Handle) → lookup own.known (eqb n) ≡ some handle
+    → value_at (values table) n ≡ value_of m handle
+
+abbrev pub HasHandles : Handles → Table → Known → Type 0
+HasHandles own table types =
+    ((n : ℕ) (handle : Handle) → lookup own.known (eqb n) ≡ some handle → Owns types handle)
+    × ((m : Meaning) → IsMeaningOf m types → OrderedShapes table → KnownHandles m own table)
+
+abbrev pub Reads : Meaning → Table → List ℕ → List Handle → Type 0
+Reads m table ns hs = map (value_at (values table)) ns ≡ map (value_of m) hs
+
+abbrev pub Corresponds : Table → Table → List ℕ → Type 0
+Corresponds old new ns =
+    (i : ℕ) → i < length ns → Represents new (renumbered ns i) (value_at (values old) i)
+
+abbrev pub Reindexed : Table → Table → List ℕ → Type 0
+Reindexed other here ns =
+    (i : ℕ) (thing : Thing) → get_elem? other.things i ≡ some thing → Refers other thing
+    → IsNumber here (renumbered ns i) (item other thing)

@@ -4,6 +4,21 @@
 //! Types and items by number, for a whole program. `layout`'s handles mean something only to one table, and each
 //! thread has its own while it compiles. A number here stays the same from one build to the next.
 
+ghost { from Rattle.wasm32.specs.Interning use Extends, Indexed, full, renumbered, map_ref, Merged, OrderedShapes, earlier, KnownNumbers, Represents, RepresentsAll };
+ghost { from native.List use get_elem? };
+ghost { from std.List use map, [] };
+ghost { from std.Option use some };
+
+ghost { from Rattle.layout.specs.Handles use Meaning, value_of };
+ghost { from Rattle.wasm32.specs.Interning use Numbering, KnownAll, known_number, OwnedItem, IsNumber };
+ghost { from Rattle.wasm32.specs.Held use item_of };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from std.Bool use false };
+ghost { from Rattle.layout.specs.Interpreting use IsMeaningOf, ListsArguments, Owns };
+ghost { from RattleUsable.Conditions use Each };
+ghost { from Rattle.wasm32.specs.Interning use Reindexed, KnownHandles, HasHandles, related, read_term, value_at, values, Reads };
+ghost { from Rattle.layout.specs.Interpreting use Learns };
+ghost { from native.List use length };
 use crate::mini::words::{Callee, Item};
 use crate::{next_number, number_at};
 use base::ItemId;
@@ -93,7 +108,9 @@ pub struct Table {
 }
 
 impl Table {
-    pub fn new() -> Self {
+    pub fn new() -> Self
+        ensures { Indexed result × OrderedShapes result × (result.things ≡ []) × (result.shapes ≡ []) }
+    {
         Table {
             shapes: Vec::new(),
             mixes: Vec::new(),
@@ -104,24 +121,34 @@ impl Table {
         }
     }
 
-    pub fn shapes(&self) -> &[Shape] {
+    pub fn shapes(&self) -> &[Shape]
+        ensures { result.now ≡ self.now.shapes }
+    {
         &self.shapes
     }
 
-    pub fn things(&self) -> &[Thing] {
+    pub fn things(&self) -> &[Thing]
+        ensures { result.now ≡ self.now.things }
+    {
         &self.things
     }
 
-    pub fn shape(&self, number: u32) -> Option<&Shape> {
+    pub fn shape(&self, number: u32) -> Option<&Shape>
+        ensures { result ≡ map_ref (get_elem? self.now.shapes number) }
+    {
         self.shapes.get(number as usize)
     }
 
-    pub fn thing(&self, number: u32) -> Option<&Thing> {
+    pub fn thing(&self, number: u32) -> Option<&Thing>
+        ensures { result ≡ map_ref (get_elem? self.now.things number) }
+    {
         self.things.get(number as usize)
     }
 
     /// Whether a type or an item may be missing here, as there are too many.
-    pub fn is_full(&self) -> bool {
+    pub fn is_full(&self) -> bool
+        ensures { result ≡ full self.now }
+    {
         next_number(self.shapes.len()).is_none() || next_number(self.things.len()).is_none()
     }
 
@@ -142,7 +169,14 @@ impl Table {
         found
     }
 
-    fn add_shape(&mut self, shape: Shape) -> u32 {
+    fn add_shape(&mut self, shape: Shape) -> u32
+        ensures keeps { Extends self.old self.new }
+        ensures indexed { Indexed self.old → Indexed self.new }
+        ensures found { Indexed self.old → full self.new ≡ false → get_elem? self.new.shapes result ≡ some shape }
+        ensures ordered {
+            OrderedShapes self.old → earlier (length self.old.shapes) shape → OrderedShapes self.new
+        }
+    {
         if let Some(number) = self.shape_numbers.get(&shape) {
             return *number;
         }
@@ -162,7 +196,12 @@ impl Table {
         number
     }
 
-    pub fn add_thing(&mut self, thing: Thing) -> u32 {
+    pub fn add_thing(&mut self, thing: Thing) -> u32
+        ensures keeps { Extends self.old self.new }
+        ensures indexed { Indexed self.old → Indexed self.new }
+        ensures found { Indexed self.old → full self.new ≡ false → get_elem? self.new.things result ≡ some thing }
+        ensures shapes { self.new.shapes ≡ self.old.shapes }
+    {
         if let Some(number) = self.thing_numbers.get(&thing) {
             return *number;
         }
@@ -183,7 +222,16 @@ impl Table {
     }
 
     /// The numbers here of another table's things, by their numbers there.
-    pub fn take_in(&mut self, other: &Table) -> Vec<u32> {
+    pub fn take_in(&mut self, other: &Table) -> Vec<u32>
+        ensures keeps { Extends self.old self.new }
+        ensures indexed { Indexed self.old → Indexed self.new }
+        ensures length { length result ≡ length other.now.things }
+        ensures moved { Indexed self.old → full self.new ≡ false → Merged other.now self.new result }
+        ensures values {
+            Indexed self.old → OrderedShapes self.old → OrderedShapes other.now → full self.new ≡ false
+            → OrderedShapes self.new × Reindexed other.now self.new result
+        }
+    {
         let mut shapes: Vec<u32> = Vec::with_capacity(other.shapes.len());
         for shape in &other.shapes {
             let own = match shape {
@@ -211,11 +259,15 @@ impl Table {
     }
 }
 
-pub fn renumbered(numbers: &[u32], own: u32) -> u32 {
+pub fn renumbered(numbers: &[u32], own: u32) -> u32
+    ensures { result ≡ renumbered numbers.now own }
+{
     numbers.get(own as usize).copied().unwrap_or(u32::MAX)
 }
 
-fn all_renumbered(numbers: &[u32], all: &[u32]) -> Vec<u32> {
+fn all_renumbered(numbers: &[u32], all: &[u32]) -> Vec<u32>
+    ensures { result ≡ map (renumbered numbers.now) all.now }
+{
     let mut found = Vec::with_capacity(all.len());
     for it in all {
         found.push(renumbered(numbers, *it));
@@ -224,7 +276,13 @@ fn all_renumbered(numbers: &[u32], all: &[u32]) -> Vec<u32> {
 }
 
 /// A handle from another table has none.
-fn arguments_of(types: &Types<'_>, handle: Concrete) -> Vec<Concrete> {
+fn arguments_of(types: &Types<'_>, handle: Concrete) -> Vec<Concrete>
+    ensures {
+        (m : Meaning) → IsMeaningOf m types.now → Owns types.now handle
+        → ListsArguments m (value_of m handle) result
+    }
+    ensures owned { Owns types.now handle → Each (Owns types.now) result }
+{
     if types.owns(handle) { types.arguments_of(handle) } else { Vec::new() }
 }
 
@@ -236,11 +294,23 @@ pub struct Numbered {
 }
 
 impl Numbered {
-    pub fn new() -> Self {
+    pub fn new() -> Self
+        ensures { (types : _) → Numbering result types }
+    {
         Numbered { table: Table::new(), known: HashMap::new() }
     }
 
-    fn known_all(&self, all: &[Concrete], waiting: &mut Vec<Concrete>) -> Option<Vec<u32>> {
+    fn known_all(&self, all: &[Concrete], waiting: &mut Vec<Concrete>) -> Option<Vec<u32>>
+        ensures { IfSome result (KnownAll self.now all.now) }
+        ensures unchanged { IfSome result λ _. waiting.new ≡ waiting.old }
+        ensures waiting {
+            length waiting.old ≤ length waiting.new
+            × ((i : ℕ) → i < length waiting.old → get_elem? waiting.new i ≡ get_elem? waiting.old i)
+        }
+        ensures owned {
+            (types : _) → Each (Owns types) all.now → Each (Owns types) waiting.old → Each (Owns types) waiting.new
+        }
+    {
         let (mut found, before) = (Vec::with_capacity(all.len()), waiting.len());
         for it in all {
             match self.known.get(it) {
@@ -252,7 +322,16 @@ impl Numbered {
     }
 
     /// The type's number. Its parts get theirs first.
-    pub fn number(&mut self, types: &Types<'_>, ty: Concrete) -> u32 {
+    pub fn number(&mut self, types: &Types<'_>, ty: Concrete) -> u32
+        ensures keeps { Extends self.old.table self.new.table }
+        ensures numbered {
+            Numbering self.old types.now → Owns types.now ty → Numbering self.new types.now
+        }
+        ensures value {
+            Numbering self.old types.now → Owns types.now ty → full self.new.table ≡ false
+            → (m : Meaning) → IsMeaningOf m types.now → Represents self.new.table result (value_of m ty)
+        }
+    {
         if let Some(number) = self.known.get(&ty) {
             return *number;
         }
@@ -262,7 +341,8 @@ impl Numbered {
                 waiting.pop();
                 continue;
             }
-            let shape = match types.try_view(it) {
+            let view = if types.owns(it) { Some(types.view(it)) } else { None };
+            let shape = match view {
                 Some(View::Array(element, count)) => {
                     let Some(all) = self.known_all(&[element], &mut waiting) else { continue };
                     Shape::Array(renumbered(&all, 0), count)
@@ -295,7 +375,16 @@ impl Numbered {
         self.known.get(&ty).copied().unwrap_or(u32::MAX)
     }
 
-    fn number_all(&mut self, types: &Types<'_>, all: &[Concrete]) -> Vec<u32> {
+    fn number_all(&mut self, types: &Types<'_>, all: &[Concrete]) -> Vec<u32>
+        ensures keeps { Extends self.old.table self.new.table }
+        ensures numbered {
+            Numbering self.old types.now → Each (Owns types.now) all.now → Numbering self.new types.now
+        }
+        ensures value {
+            Numbering self.old types.now → Each (Owns types.now) all.now → full self.new.table ≡ false
+            → (m : Meaning) → IsMeaningOf m types.now → RepresentsAll self.new.table result (map (value_of m) all.now)
+        }
+    {
         let mut found = Vec::with_capacity(all.len());
         for it in all {
             found.push(self.number(types, *it));
@@ -303,7 +392,16 @@ impl Numbered {
         found
     }
 
-    pub fn thing(&mut self, types: &Types<'_>, item: &Item) -> u32 {
+    pub fn thing(&mut self, types: &Types<'_>, item: &Item) -> u32
+        ensures keeps { Extends self.old.table self.new.table }
+        ensures numbered {
+            Numbering self.old types.now → OwnedItem types.now item.now → Numbering self.new types.now
+        }
+        ensures value {
+            Numbering self.old types.now → OwnedItem types.now item.now → full self.new.table ≡ false
+            → (m : Meaning) → IsMeaningOf m types.now → IsNumber self.new.table result (item_of m item.now)
+        }
+    {
         let thing = match item {
             Item::Function(Callee { id, generic_args }) => {
                 Thing::Function(*id, self.number_all(types, generic_args))
@@ -326,7 +424,14 @@ pub struct Handles {
 }
 
 /// The value of this term, where the parameters before it are these.
-fn value_of(types: &mut Types<'_>, arguments: &[Concrete], term: &Term<'_>) -> Option<Concrete> {
+fn value_of(types: &mut Types<'_>, arguments: &[Concrete], term: &Term<'_>) -> Option<Concrete>
+    ensures owned { IfSome result (Owns types.new) }
+    ensures count { IfSome result λ _. length arguments.now < 2 ^ 32 - 1 }
+    ensures value {
+        Learns types.old types.new λ m. IfSome result λ handle.
+            read_term m arguments.now term.now ≡ some (value_of m handle)
+    }
+{
     let mut terms = TermBuf::new();
     terms.push(term);
     let count = next_number(arguments.len())?;
@@ -338,12 +443,16 @@ fn value_of(types: &mut Types<'_>, arguments: &[Concrete], term: &Term<'_>) -> O
 }
 
 impl Handles {
-    pub fn new() -> Self {
+    pub fn new() -> Self
+        ensures { (types : _) (table : _) → HasHandles result table types }
+    {
         Handles { known: HashMap::new() }
     }
 
     /// Those that aren't known yet go on `waiting`.
-    fn known_all(&self, all: &[u32], waiting: &mut Vec<u32>) -> Option<Vec<Concrete>> {
+    fn known_all(&self, all: &[u32], waiting: &mut Vec<u32>) -> Option<Vec<Concrete>>
+        ensures { IfSome result (related self.now all.now) }
+    {
         let (mut found, before) = (Vec::with_capacity(all.len()), waiting.len());
         for it in all {
             match self.known.get(it) {
@@ -354,7 +463,14 @@ impl Handles {
         if waiting.len() == before { Some(found) } else { None }
     }
 
-    pub fn handle(&mut self, table: &Table, types: &mut Types<'_>, number: u32) -> Option<Concrete> {
+    pub fn handle(&mut self, table: &Table, types: &mut Types<'_>, number: u32) -> Option<Concrete>
+        ensures owned { HasHandles self.old table.now types.old → IfSome result (Owns types.new) }
+        ensures known { HasHandles self.old table.now types.old → HasHandles self.new table.now types.new }
+        ensures value {
+            Learns types.old types.new λ m. HasHandles self.old table.now types.old → OrderedShapes table.now
+            → IfSome result λ handle. value_at (values table.now) number ≡ value_of m handle
+        }
+    {
         let mut waiting = vec![number];
         while let Some(it) = waiting.last().copied() {
             if self.known.contains_key(&it) {
@@ -404,7 +520,14 @@ impl Handles {
         self.known.get(&number).copied()
     }
 
-    pub fn handles(&mut self, table: &Table, types: &mut Types<'_>, all: &[u32]) -> Option<Vec<Concrete>> {
+    pub fn handles(&mut self, table: &Table, types: &mut Types<'_>, all: &[u32]) -> Option<Vec<Concrete>>
+        ensures owned { HasHandles self.old table.now types.old → IfSome result (Each (Owns types.new)) }
+        ensures known { HasHandles self.old table.now types.old → HasHandles self.new table.now types.new }
+        ensures value {
+            Learns types.old types.new λ m. HasHandles self.old table.now types.old → OrderedShapes table.now
+            → IfSome result (Reads m table.now all.now)
+        }
+    {
         let mut found = Vec::with_capacity(all.len());
         for it in all {
             found.push(self.handle(table, types, *it)?);

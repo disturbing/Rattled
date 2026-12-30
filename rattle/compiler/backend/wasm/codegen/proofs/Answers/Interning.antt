@@ -1,0 +1,901 @@
+-- Copyright 2026 d-rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Interning {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.wasm32.crate.proofs.Interning use correspondence, same_shape as moved_value, reindexed, recorded, read_all, still_known, read_one, arguments_at
+from Rattle.wasm32.specs.Interning use Corresponds, HasHandles, KnownHandles, Reads, related, map_ref
+from Rattle.wasm32.specs.Commands use learn, chain, stay
+from Rattle.wasm32.types use table-Handles as Handles
+from Rattle.layout.specs.Interpreting use Learns
+from RattleLemmas.Proofs.Options use IfSome_found
+from RattleGenerated.Prelude use Ok, Err, Result
+from Rattle.layout.types use error-Error as Error
+from RattleOwnership.References use RefValue
+from RattleLemmas.Options use IfSome
+from Rattle.layout.specs.Errors use Gives
+from Rattle.layout.specs.Handles use Agrees
+from RattleLanguage.Types use Environment, lookup as argument
+from RattleLanguage.Options use traverse
+from native.List use drop-length
+from Rattle.wasm32.specs.Interning use read_term
+from std.Path use refl
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_end, at_front
+from native.List use length-append, length-map, get_elem?
+from Rattle.core.contracts {𝓁} use cmp-scalars-impl-PartialEq-for-u32-members as u32_eq
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual, default_hasher, same_numbers, same_list
+from Rattle.core.specs.Lemmas.Text.Pattern use same_bytes
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_end
+from Rattle.wasm32.crate.proofs.Interning use
+    inserted, pointed, extends, keeps, small, next, ordered_push, unchanged, known_push, known_values,
+    kept_values, more_values, takes_number, kept_number, same_table, meaning_stays, values_prefix, shape_length
+from Rattle.wasm32.specs.Interning use
+    known_number, Numbering, KnownNumbers, KnownAll, Represents, RepresentsAll, earlier, meaning_of, values
+from Rattle.layout.specs.Lemmas.Functions use scalar_at_is_resolved
+from Rattle.layout.specs.Interpreting use Known, Owns, IsMeaningOf
+from Rattle.layout.specs.Handles use Meaning, value_of
+from Rattle.layout.types use concrete-Concrete as Handle
+from Rattle.layout.contracts {𝓁} use concrete-Concrete-impl-PartialEq-members as concrete
+from Rattle.layout.specs.Lemmas.Lists use each_with_last, each_of_none
+from RattleLanguage.Proofs.Usable.Lists use each_rest
+from RattleUsable.Conditions use Each
+from Rattle.std.specs.Collections.Hashed use lookup, Map
+from RattleLemmas.Proofs.Quantifiers use All-nil, All-head
+from native.Bool use eqb
+from std.Bool use Bool, false, cond
+from RattleFunction.Proofs.Blocks use by_test
+from native.Nat use zero-add
+from std.List use List, append_assoc, map, map-append
+from std.Option use none
+from std.Logic use ◌≢◌
+from Prim.Native.Nat use ℕ, ◌<◌, ◌-◌, ◌≤◌, ◌^◌
+from Rattle.wasm32.types use table-Numbered as Numbered, table-Table as Table, table-Thing as ThingValue
+from Rattle.wasm32.specs.Interning use full, Extends, item, Indexed, value_at, renumbered
+from Rattle.wasm32.specs.Held use item_of
+from Rattle.wasm32.specs.Interning use IsNumber, Refers
+from Rattle.wasm32.specs.Interning use OrderedShapes
+from Rattle.wasm32.crate.proofs.Interning use single, same_thing_of
+from Rattle.wasm32.crate.proofs.File use DistinctItems
+from Rattle.wasm32.specs.File use SoundTable
+from Rattle.layout.specs.Interpreting use IsViewOf, OwnsParts, ListsArguments
+from Rattle.layout.types use types-View as View
+from RattleLanguage.Types use Concrete, instance_of, witness_of, to_args
+from std.Path use ap, sym, ◌∙◌
+from Rattle.wasm32.types use table-Shape as Shape, table-Thing as Thing
+from Rattle.wasm32.contracts {𝓁} use
+    table-Shape-impl-PartialEq-members as shape, table-Thing-impl-PartialEq-members as thing
+use Rattle.wasm32.crate.needs {𝓁} as goal
+from std.Bool use true
+from std.Option use Option, some
+from native.List use length
+from std.List use [], append-nil, ◌∷◌, ◌++◌
+from std.Path use refl, sym, ◌≡◌
+from Rattle.wasm32.specs.Interning use moved_shape, moved_thing
+from native.List use get_elem?, get_elem?-eq-none, length-append, length-drop, drop, take
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_drop, drop_next, at_front, at_take, at_bound, same_elements
+from std.Logic use inl, inr, ◌⊎◌
+
+own_shape : (it : Shape) → shape.eq it it ≡ true
+own_shape (Shape.Instance _ xs) = grind (usual, (same_bytes xs xs).1 refl)
+own_shape (Shape.Witness _ xs) = grind (usual, (same_bytes xs xs).1 refl)
+own_shape it = grind usual
+
+same_shape : (a b : Shape) → shape.eq a b ≡ true → a ≡ b
+same_shape (Shape.Instance _ xs) (Shape.Instance _ ys) same = grind (usual, (same_bytes xs ys).0)
+same_shape (Shape.Witness _ xs) (Shape.Witness _ ys) same = grind (usual, (same_bytes xs ys).0)
+same_shape a b same = grind usual
+
+own_thing : (it : Thing) → thing.eq it it ≡ true
+own_thing (Thing.Function _ xs) = grind (usual, (same_bytes xs xs).1 refl)
+own_thing (Thing.Descriptor _ xs) = grind (usual, (same_bytes xs xs).1 refl)
+own_thing it = grind usual
+
+same_thing : (a b : Thing) → thing.eq a b ≡ true → a ≡ b
+same_thing (Thing.Function _ xs) (Thing.Function _ ys) same = grind (usual, (same_bytes xs ys).0)
+same_thing (Thing.Descriptor _ xs) (Thing.Descriptor _ ys) same = grind (usual, (same_bytes xs ys).0)
+same_thing a b same = grind usual
+
+pub table-impl-Table-add_shape-returns-in-Some-clause-keeps : goal.table-impl-Table-add_shape-returns-in-Some-clause-keeps-goal
+table-impl-Table-add_shape-returns-in-Some-clause-keeps k = (([], grind (usual, append-nil)), ([], grind (usual, append-nil)))
+
+pub table-impl-Table-add_shape-returns-else-next_number-clause-keeps : goal.table-impl-Table-add_shape-returns-else-next_number-clause-keeps-goal
+table-impl-Table-add_shape-returns-else-next_number-clause-keeps k = (([], grind (usual, append-nil)), ([], grind (usual, append-nil)))
+
+pub table-impl-Table-add_shape-returns-clause-keeps : goal.table-impl-Table-add_shape-returns-clause-keeps-goal
+table-impl-Table-add_shape-returns-clause-keeps k = (([ k.args.shape ], grind usual), ([], grind (usual, append-nil)))
+
+pub table-impl-Table-add_shape-returns-in-Some-clause-found : goal.table-impl-Table-add_shape-returns-in-Some-clause-found-goal
+table-impl-Table-add_shape-returns-in-Some-clause-found k = λ valid _. rw k.end-self
+    (pointed shape.eq same_shape k.args.self.old.shapes k.args.self.old.shape_numbers valid.0.0
+      k.args.shape k.in-Some.field-0.now (grind (usual, k.get.ensures.value default_hasher)))
+
+pub table-impl-Table-add_shape-returns-clause-indexed : goal.table-impl-Table-add_shape-returns-clause-indexed-goal
+table-impl-Table-add_shape-returns-clause-indexed k = λ valid.
+    let index : k.in-Some-next_number.field-0 ≡ length k.args.self.old.shapes = grind usual in
+    let added = inserted shape.eq own_shape same_shape k.args.self.old.shapes k.args.self.old.shape_numbers
+      k.borrow-insert.new k.args.shape valid.0 (grind (usual, k.get.ensures.value default_hasher)) (rw index at (k.insert.ensures.value default_hasher).1) in
+    rw k.end-self (grind (usual, added), valid.1)
+
+pub table-impl-Table-add_shape-returns-clause-found : goal.table-impl-Table-add_shape-returns-clause-found-goal
+table-impl-Table-add_shape-returns-clause-found k = λ _ _. grind (usual, at_end k.args.self.old.shapes k.args.shape)
+
+pub table-impl-Table-add_thing-returns-in-Some-clause-keeps : goal.table-impl-Table-add_thing-returns-in-Some-clause-keeps-goal
+table-impl-Table-add_thing-returns-in-Some-clause-keeps k = (([], grind (usual, append-nil)), ([], grind (usual, append-nil)))
+
+pub table-impl-Table-add_thing-returns-else-next_number-clause-keeps : goal.table-impl-Table-add_thing-returns-else-next_number-clause-keeps-goal
+table-impl-Table-add_thing-returns-else-next_number-clause-keeps k = (([], grind (usual, append-nil)), ([], grind (usual, append-nil)))
+
+pub table-impl-Table-add_thing-returns-clause-keeps : goal.table-impl-Table-add_thing-returns-clause-keeps-goal
+table-impl-Table-add_thing-returns-clause-keeps k = (([], grind (usual, append-nil)), ([ k.args.thing ], grind usual))
+
+pub table-impl-Table-add_thing-returns-in-Some-clause-found : goal.table-impl-Table-add_thing-returns-in-Some-clause-found-goal
+table-impl-Table-add_thing-returns-in-Some-clause-found k = λ valid _. rw k.end-self
+    (pointed thing.eq same_thing k.args.self.old.things k.args.self.old.thing_numbers valid.1.0
+      k.args.thing k.in-Some.field-0.now (grind (usual, k.get.ensures.value default_hasher)))
+
+pub table-impl-Table-add_thing-returns-clause-indexed : goal.table-impl-Table-add_thing-returns-clause-indexed-goal
+table-impl-Table-add_thing-returns-clause-indexed k = λ valid.
+    let index : k.in-Some-next_number.field-0 ≡ length k.args.self.old.things = grind usual in
+    let added = inserted thing.eq own_thing same_thing k.args.self.old.things k.args.self.old.thing_numbers
+      k.borrow-insert.new k.args.thing valid.1 (grind (usual, k.get.ensures.value default_hasher)) (rw index at (k.insert.ensures.value default_hasher).1) in
+    rw k.end-self (valid.0, grind (usual, added))
+
+pub table-impl-Table-add_thing-returns-clause-found : goal.table-impl-Table-add_thing-returns-clause-found-goal
+table-impl-Table-add_thing-returns-clause-found k = λ _ _. grind (usual, at_end k.args.self.old.things k.args.thing)
+
+
+pub table-impl-Table-take_in-loop-shape-init : goal.table-impl-Table-take_in-loop-shape-init-goal
+table-impl-Table-take_in-loop-shape-init k =
+    (( ([], sym (append-nil _)), ([], sym (append-nil _)) ), grind usual, grind usual, λ valid. valid,
+      λ _ _ _ _ impossible. absurd (grind (usual, impossible)),
+      λ _ ordered _ _. (ordered, λ _ impossible. absurd (grind (usual, impossible))))
+
+pub table-impl-Table-take_in-loop-shape-preserved : goal.table-impl-Table-take_in-loop-shape-preserved-goal
+table-impl-Table-take_in-loop-shape-preserved k =
+    let (prefix, remaining, count, indexed, moved, values) = k.loop-shape.invariant in
+    let grow = k.add_shape.ensures.keeps in
+    let before = k.loop-shape.shapes in
+    let old = k.args.other.now.shapes in
+    let shape = k.in-Some.field-0.now in
+    let at : get_elem? old (length before) ≡ some shape =
+      grind (usual, remaining, at_drop old (length before)) in
+    let same : k.match-shape.own ≡ moved_shape before shape = elim k.match-shape.branch [
+      | inl scalar ↦ grind usual
+      | inr rest ↦ elim rest [
+        | inl array ↦ grind usual
+        | inr rest ↦ elim rest [
+          | inl simd ↦ grind usual
+          | inr rest ↦ elim rest [
+            | inl maybe ↦ grind usual
+            | inr rest ↦ elim rest [
+              | inl constant ↦ grind usual
+              | inr rest ↦ elim rest [ inl instance ↦ grind usual | inr witness ↦ grind usual ]
+            ]
+          ]
+        ]
+      ]
+    ] in
+    (extends {a = k.args.self.old} {b = k.loop-shape.self} {c = k.borrow-add_shape.new} prefix grow, grind (usual, remaining, length-append, drop_next old (length before) at), grind (usual, count, length-append), λ valid. k.add_shape.ensures.indexed (indexed valid),
+      λ valid ok. rw k.push.ensures.value
+        (next old k.loop-shape.self.shapes k.borrow-add_shape.new.shapes before k.add_shape.result shape
+          moved_shape grow.0 (moved valid (small k.loop-shape.self k.borrow-add_shape.new grow ok)) at
+          (rw (← same) (k.add_shape.ensures.found (indexed valid) ok))),
+      λ valid ordered other ok.
+        let source = k.args.other.now in
+        let current = k.loop-shape.self in
+        let (prev, mapped) = values valid ordered other (small current k.borrow-add_shape.new grow ok) in
+        let early = moved_value source current before mapped shape (other (length before) shape at) in
+        let sorted = k.add_shape.ensures.ordered prev (rw same early.0) in
+        let found = rw same at (k.add_shape.ensures.found (indexed valid) ok) in
+        (sorted, rw k.push.ensures.value
+          (correspondence source k.borrow-add_shape.new before shape k.add_shape.result other sorted
+            at found current grow mapped)))
+
+pub table-impl-Table-take_in-loop-thing-preserved : goal.table-impl-Table-take_in-loop-thing-preserved-goal
+table-impl-Table-take_in-loop-thing-preserved k =
+    let (prefix, remaining, count, shapes, indexed, moved, values) = k.loop-thing.invariant in
+    let grow = k.add_thing.ensures.keeps in
+    let before = k.loop-thing.things in
+    let old = k.args.other.now.things in
+    let thing = k.in-Some-next.field-0.now in
+    let at : get_elem? old (length before) ≡ some thing =
+        grind (usual, remaining, at_drop old (length before)) in
+    let same : k.match-thing.value ≡ moved_thing k.loop-shape.shapes thing = elim k.match-thing.branch [
+      | inl function ↦ grind usual
+      | inr rest ↦ elim rest [
+        | inl descriptor ↦ grind usual
+        | inr rest ↦ elim rest [
+          | inl table ↦ grind usual
+          | inr rest ↦ elim rest [ inl static ↦ grind usual | inr local ↦ grind usual ]
+        ]
+      ]
+    ] in
+    (extends {a = k.args.self.old} {b = k.loop-thing.self} {c = k.borrow-add_thing.new} prefix grow, grind (usual, remaining, length-append, drop_next old (length before) at), grind (usual, count, length-append), shapes,
+      λ valid. k.add_thing.ensures.indexed (indexed valid),
+      λ valid ok.
+        let (types, items) = moved valid (small k.loop-thing.self k.borrow-add_thing.new grow ok) in
+        (λ i x lt found. keeps _ _ grow.0 _ _ (types i x lt found),
+          rw k.push-2.ensures.value
+            (next old k.loop-thing.self.things k.borrow-add_thing.new.things before k.add_thing.result thing
+              (λ _. moved_thing k.loop-shape.shapes) grow.1 items at
+              (rw (← same) (k.add_thing.ensures.found (indexed valid) ok)))),
+      λ valid ordered other ok.
+        let old = k.loop-thing.self in
+        let new = k.borrow-add_thing.new in
+        let (sorted, mapped) = values valid ordered other (small old new grow ok) in
+        (same_table old new grow (grind usual) sorted, λ n inside.
+          kept_number old new grow _ _ (mapped n inside)))
+
+pub table-impl-Table-take_in-returns-clause-values : goal.table-impl-Table-take_in-returns-clause-values-goal
+table-impl-Table-take_in-returns-clause-values k valid sorted other small =
+    let state = k.loop-thing.invariant in
+    let (ready, mapped) = state.6 valid sorted other (grind usual) in
+    let moved = (state.5 valid (grind usual)).1 in
+    rw k.end-self (ready, reindexed k.args.other.now k.loop-thing.self k.loop-shape.shapes
+      k.loop-thing.things state.3 (grind (usual, state.2)) mapped moved)
+
+pub table-impl-Table-add_shape-returns-clause-ordered : goal.table-impl-Table-add_shape-returns-clause-ordered-goal
+table-impl-Table-add_shape-returns-clause-ordered k =
+    λ ok earlier. ordered_push k.args.self.old k.args.self.new k.args.shape ok earlier (grind usual)
+
+same_handle : (xs : Map Handle ℕ) (key : Handle)
+    → lookup xs (concrete.eq key) ≡ lookup xs (λ x. eqb key.index x.index)
+same_handle [] _ = refl
+same_handle (first ∷ rest) key = grind (usual, same_handle rest key)
+
+pub table-impl-Numbered-known_all-loop-it-preserved : goal.table-impl-Numbered-known_all-loop-it-preserved-goal
+table-impl-Numbered-known_all-loop-it-preserved k =
+    let (owned, mapped, count, stays) = k.loop-it.invariant in
+    let key = k.in-Some.field-0.now in
+    let rest = k.borrow-next.new in
+    let original : k.loop-it.it-iterator ≡ key ∷ rest = grind usual in
+    elim k.match-get.branch [
+      | inl way ↦
+          (λ types all initial.
+            let (waiting, each) = owned types all initial in
+            (rw way.waiting-is waiting, each_rest _ key rest (rw original at each)),
+           λ same.
+            let (done, order, facts) = mapped (grind (usual, same)) in
+            let at : known_number k.args.self.now key ≡ some way.in-Some-get.field-0.now =
+                grind (usual, k.get.ensures.value default_hasher, same_handle k.args.self.now.known key) in
+            (done ++ [ key ], grind (usual, order, append_assoc done [ key ] rest),
+              rw (way.found-is, way.push.ensures.value)
+                (known_push k.args.self.now done k.loop-it.found facts key way.in-Some-get.field-0.now at)),
+           grind (usual, count), λ i lt. rw way.waiting-is (stays i lt))
+      | inr way ↦
+          (λ types all initial.
+            let (waiting, each) = owned types all initial in
+            let items = rw original at each in
+            (rw (way.waiting-is, way.push-in-None.ensures.value)
+              (each_with_last _ _ key waiting (items key (0, refl))), each_rest _ key rest items),
+           λ same. absurd (grind (usual, same, count, length-append)), grind (usual, count, length-append),
+           λ i lt. rw (way.waiting-is, way.push-in-None.ensures.value)
+             (at_front k.loop-it.waiting [ key ] i (omega only (count, lt)) ∙ stays i lt))
+    ]
+
+pub table-impl-Numbered-known_all-returns : goal.table-impl-Numbered-known_all-returns-goal
+table-impl-Numbered-known_all-returns k =
+    elim k.if-len-before.branch [
+      | inl way ↦
+          let (done, order, facts) = k.loop-it.invariant.1 (grind usual) in
+          let all : done ≡ k.args.all.now = grind (usual, order, append-nil done) in
+          rw (way.value-is, ← all) facts
+      | inr way ↦ rw way.value-is tt
+    ]
+
+pub table-impl-Numbered-number_all-loop-it-init : goal.table-impl-Numbered-number_all-loop-it-init-goal
+table-impl-Numbered-number_all-loop-it-init k =
+    (unchanged k.args.self.old.table, λ valid owns. (valid, rw k.into_iter.ensures.value owns),
+      λ _ _ _ _ _. ([], grind usual, rw k.with_capacity-found.ensures.value (All-nil _, refl)))
+
+pub table-impl-Numbered-number_all-loop-it-preserved : goal.table-impl-Numbered-number_all-loop-it-preserved-goal
+table-impl-Numbered-number_all-loop-it-preserved k =
+    let (prefix, valid, numbered) = k.loop-it.invariant in
+    let key = k.in-Some.field-0.now in
+    let rest = k.borrow-next.new in
+    let original : k.loop-it.it-iterator ≡ key ∷ rest = grind usual in
+    let grows = k.number.ensures.keeps in
+    (extends {a = k.args.self.old.table} {b = k.loop-it.self.table} {c = k.borrow-number.new.table} prefix grows,
+      λ ready owned.
+        let (good, all) = valid ready owned in
+        let each = rw original at all in
+        (k.number.ensures.numbered good (each key (0, refl)), each_rest _ key rest each),
+      λ ready owned small_now m meaning.
+        let (good, all) = valid ready owned in
+        let each = rw original at all in
+        let (done, order, values) = numbered ready owned
+          (small k.loop-it.self.table k.borrow-number.new.table grows small_now) m meaning in
+        let value = k.number.ensures.value good (each key (0, refl)) small_now m meaning in
+        (done ++ [ key ], grind (usual, order, append_assoc done [ key ] rest),
+          rw (k.push.ensures.value, map-append (value_of m) done [ key ])
+            (more_values k.loop-it.self.table k.borrow-number.new.table grows k.loop-it.found
+              (map (value_of m) done) values k.number.result (value_of m key) value)))
+
+pub table-impl-Numbered-number_all-returns : goal.table-impl-Numbered-number_all-returns-goal
+table-impl-Numbered-number_all-returns k ready owned small_now m meaning =
+    let (done, order, numbers) = k.loop-it.invariant.2 ready owned (grind usual) m meaning in
+    let all : done ≡ k.args.all.now = grind (usual, order, append-nil done) in
+    rw (k.end-self, ← all) numbers
+
+pub table-impl-Numbered-number-returns-in-Some-clause-keeps :
+    goal.table-impl-Numbered-number-returns-in-Some-clause-keeps-goal
+table-impl-Numbered-number-returns-in-Some-clause-keeps k = rw k.end-self (unchanged k.args.self.old.table)
+
+pub table-impl-Numbered-number-returns-in-Some : goal.table-impl-Numbered-number-returns-in-Some-goal
+table-impl-Numbered-number-returns-in-Some k ready _ not_full m meaning =
+    rw k.end-self (ready.2 m meaning (grind usual) k.args.ty k.in-Some.field-0.now
+        (grind (usual, k.get.ensures.value default_hasher, same_handle k.args.self.old.known k.args.ty)))
+
+pub table-impl-Numbered-number-loop-waiting-init : goal.table-impl-Numbered-number-loop-waiting-init-goal
+table-impl-Numbered-number-loop-waiting-init k =
+    (unchanged k.args.self.old.table, λ ready owned.
+        (ready, rw k.vec!from_array-waiting.ensures.value (each_with_last _ [] k.args.ty (each_of_none _) owned)), λ _. grind usual)
+
+pub table-impl-Numbered-number-returns : goal.table-impl-Numbered-number-returns-goal
+table-impl-Numbered-number-returns k ready owned not_full m meaning =
+    let state = k.loop-waiting.invariant in
+    let current = (state.1 ready owned).0 in
+    let number = k.unwrap_or.result in
+    let at : lookup k.loop-waiting.self-known (concrete.eq k.args.ty) ≡ some number =
+      grind (usual, k.get-2.ensures.value default_hasher, same_handle k.loop-waiting.self-known k.args.ty, state.2) in
+    rw k.end-self (current.2 m meaning (grind usual) k.args.ty number
+        (sym (same_handle k.loop-waiting.self-known k.args.ty) ∙ at))
+
+pub table-impl-Numbered-number-loop-waiting-preserved : goal.table-impl-Numbered-number-loop-waiting-preserved-goal
+table-impl-Numbered-number-loop-waiting-preserved k =
+    let (prefix, all, root) = k.loop-waiting.invariant in
+    let old = k.loop-waiting.waiting in
+    let key = k.in-Some-copied.field-0 in
+    let next = length old - 1 in
+    let last : get_elem? old next ≡ some key = grind usual in
+    let found : known_number (record { table = k.loop-waiting.self-table; known = k.loop-waiting.self-known }) key ≢ none =
+      grind (usual, k.contains_key.ensures.value default_hasher, same_handle k.loop-waiting.self-known key) in
+    (prefix, λ valid owns.
+        let (ready, owned) = all valid owns in
+        (ready, λ x (i, at). owned x (i, grind (usual, at_take old next i))),
+      λ missing.
+        let first = root missing in
+        let many : 0 < next = grind (usual, first, last, found, missing) in
+        rw k.pop.ensures.rest (at_take old next 0 many ∙ first))
+
+pub table-impl-Numbered-number-loop-waiting-preserved-2 : goal.table-impl-Numbered-number-loop-waiting-preserved-2-goal
+table-impl-Numbered-number-loop-waiting-preserved-2 k =
+    let (prefix, all, root) = k.loop-waiting.invariant in
+    (prefix, λ ready owned.
+        let (good, waiting) = all ready owned in
+        (good, k.known_all-all.ensures.owned k.args.types.now
+            (each_with_last _ [] k.in-Array.field-0 (each_of_none _) (grind usual)) waiting),
+      λ missing.
+        let first = root missing in
+        k.known_all-all.ensures.waiting.1 0 (at_bound _ _ first) ∙ first)
+
+pub table-impl-Numbered-number-loop-waiting-preserved-3 : goal.table-impl-Numbered-number-loop-waiting-preserved-3-goal
+table-impl-Numbered-number-loop-waiting-preserved-3 k =
+    let (prefix, all, root) = k.loop-waiting.invariant in
+    (prefix, λ ready owned.
+        let (good, waiting) = all ready owned in
+        (good, k.known_all-all-in-Simd.ensures.owned k.args.types.now
+            (each_with_last _ [] k.in-Simd.field-0 (each_of_none _) (grind usual)) waiting),
+      λ missing.
+        let first = root missing in
+        k.known_all-all-in-Simd.ensures.waiting.1 0 (at_bound _ _ first) ∙ first)
+
+pub table-impl-Numbered-number-loop-waiting-preserved-4 : goal.table-impl-Numbered-number-loop-waiting-preserved-4-goal
+table-impl-Numbered-number-loop-waiting-preserved-4 k =
+    let (prefix, all, root) = k.loop-waiting.invariant in
+    (prefix, λ ready owned.
+        let (good, waiting) = all ready owned in
+        (good, k.known_all-all-in-MaybeUninit.ensures.owned k.args.types.now
+            (each_with_last _ [] k.in-MaybeUninit.field-0 (each_of_none _) (grind usual)) waiting),
+      λ missing.
+        let first = root missing in
+        k.known_all-all-in-MaybeUninit.ensures.waiting.1 0 (at_bound _ _ first) ∙ first)
+
+pub table-impl-Numbered-number-loop-waiting-preserved-5 : goal.table-impl-Numbered-number-loop-waiting-preserved-5-goal
+table-impl-Numbered-number-loop-waiting-preserved-5 k =
+    let (prefix, all, root) = k.loop-waiting.invariant in
+    (prefix, λ ready owned.
+        let (good, waiting) = all ready owned in
+        (good, k.known_all-all-in-Instance.ensures.owned k.args.types.now
+            (rw k.deref-in-Instance.ensures.value (k.arguments_of.ensures.owned
+              (waiting k.in-Some-copied.field-0 (length k.loop-waiting.waiting - 1, grind usual)))) waiting),
+      λ missing.
+        let first = root missing in
+        k.known_all-all-in-Instance.ensures.waiting.1 0 (at_bound _ _ first) ∙ first)
+
+pub table-impl-Numbered-number-loop-waiting-preserved-6 : goal.table-impl-Numbered-number-loop-waiting-preserved-6-goal
+table-impl-Numbered-number-loop-waiting-preserved-6 k =
+    let (prefix, all, root) = k.loop-waiting.invariant in
+    (prefix, λ ready owned.
+        let (good, waiting) = all ready owned in
+        (good, k.known_all-all-in-Witness.ensures.owned k.args.types.now
+            (rw k.deref-in-Witness.ensures.value (k.arguments_of-in-Witness.ensures.owned
+              (waiting k.in-Some-copied.field-0 (length k.loop-waiting.waiting - 1, grind usual)))) waiting),
+      λ missing.
+        let first = root missing in
+        k.known_all-all-in-Witness.ensures.waiting.1 0 (at_bound _ _ first) ∙ first)
+
+pub table-impl-Numbered-thing-returns-clause-keeps : goal.table-impl-Numbered-thing-returns-clause-keeps-goal
+table-impl-Numbered-thing-returns-clause-keeps k =
+    let prefix : Extends k.args.self.old.table k.match-item.self.table = elim k.match-item.branch [
+      | inl function ↦ grind (usual, function.number_all.ensures.keeps)
+      | inr other ↦ elim other [
+        | inl descriptor ↦ grind (usual, descriptor.number_all-in-Descriptor.ensures.keeps)
+        | inr other ↦ elim other [
+          | inl table ↦ grind (usual, table.number.ensures.keeps)
+          | inr other ↦ elim other [
+            | inl static ↦ rw static.self-is (unchanged k.args.self.old.table)
+            | inr local ↦ rw local.self-is (unchanged k.args.self.old.table)
+          ]
+        ]
+      ]
+    ] in
+    rw k.end-self (extends {a = k.args.self.old.table} {b = k.match-item.self.table}
+        {c = k.borrow-add_thing.new} prefix k.add_thing.ensures.keeps)
+
+pub table-impl-Numbered-thing-returns-clause-numbered : goal.table-impl-Numbered-thing-returns-clause-numbered-goal
+table-impl-Numbered-thing-returns-clause-numbered k ready owned =
+    let before : Numbering k.match-item.self k.args.types.now = elim k.match-item.branch [
+      | inl function ↦ grind (usual, function.number_all.ensures.numbered ready (grind usual))
+      | inr other ↦ elim other [
+        | inl descriptor ↦ grind (usual, descriptor.number_all-in-Descriptor.ensures.numbered ready (grind usual))
+        | inr other ↦ elim other [
+          | inl table ↦ grind (usual, table.number.ensures.numbered ready (grind usual))
+          | inr other ↦ elim other [
+            | inl static ↦ rw static.self-is ready
+            | inr local ↦ rw local.self-is ready
+          ]
+        ]
+      ]
+    ] in
+    let grows = k.add_thing.ensures.keeps in
+    let shapes = sym k.add_thing.ensures.shapes in
+    rw k.end-self
+        (k.add_thing.ensures.indexed before.0,
+         λ m is short. same_table k.match-item.self.table k.borrow-add_thing.new grows shapes
+           (before.1 m is (small k.match-item.self.table k.borrow-add_thing.new grows short)),
+         λ m is short handle n found. kept_number k.match-item.self.table k.borrow-add_thing.new grows n _
+           (before.2 m is (small k.match-item.self.table k.borrow-add_thing.new grows short) handle n found))
+
+pub table-impl-Numbered-thing-returns : goal.table-impl-Numbered-thing-returns-goal
+table-impl-Numbered-thing-returns k ready owned short m is =
+    let old = k.match-item.self.table in
+    let new = k.borrow-add_thing.new in
+    let grows = k.add_thing.ensures.keeps in
+    let good = small old new grows (grind usual) in
+    let before : Indexed old = elim k.match-item.branch [
+      | inl function ↦ grind (usual, function.number_all.ensures.numbered ready (grind usual))
+      | inr other ↦ elim other [
+        | inl descriptor ↦ grind (usual, descriptor.number_all-in-Descriptor.ensures.numbered ready (grind usual))
+        | inr other ↦ elim other [
+          | inl table ↦ grind (usual, table.number.ensures.numbered ready (grind usual))
+          | inr other ↦ elim other [ inl static ↦ grind usual | inr local ↦ grind usual ]
+        ]
+      ]
+    ] in
+    let same : (item new k.match-item.thing ≡ item_of m k.args.item.now) × Refers new k.match-item.thing = elim k.match-item.branch [
+      | inl function ↦
+          let found = function.number_all.ensures.value ready (grind usual) (grind usual) m is in
+          let values = kept_values old new grows function.number_all.result
+              (map (value_of m) function.in-Function.field-0.generic_args) (grind (usual, found)) in
+          (grind (usual, values.1), grind (usual, values.0))
+      | inr other ↦ elim other [
+        | inl descriptor ↦
+          let found = descriptor.number_all-in-Descriptor.ensures.value ready (grind usual) (grind usual) m is in
+          let values = kept_values old new grows descriptor.number_all-in-Descriptor.result
+              (map (value_of m) descriptor.in-Descriptor.field-0.generic_args) (grind (usual, found)) in
+          (grind (usual, values.1), grind (usual, values.0))
+        | inr other ↦ elim other [
+          | inl table ↦
+            let found = table.number.ensures.value ready (grind usual) (grind usual) m is in
+            let value = kept_number old new grows table.number.result (value_of m table.in-Table.field-0)
+                (grind (usual, found)) in
+            (grind (usual, value.1), grind (usual, value.0))
+          | inr other ↦ elim other [ inl static ↦ grind usual | inr local ↦ grind usual ]
+        ]
+      ]
+    ] in
+    rw k.end-self (k.match-item.thing, k.add_thing.ensures.found before (grind usual), same.0, same.1)
+
+single_handle : (m : Meaning) (own : Numbered) (x : Handle) (ns : List ℕ)
+    → KnownNumbers m own → KnownAll own [ x ] ns
+    → Represents own.table (renumbered ns 0) (value_of m x)
+single_handle _ _ _ [] _ never = absurd never
+single_handle m own x (n ∷ ns) known (here, _) = known x n here
+
+pub table-impl-Numbered-number-loop-waiting-preserved-7 :
+    goal.table-impl-Numbered-number-loop-waiting-preserved-7-goal
+table-impl-Numbered-number-loop-waiting-preserved-7 k =
+    let (prefix, all, root) = k.loop-waiting.invariant in
+    let before : Numbered = record { table = k.loop-waiting.self-table; known = k.loop-waiting.self-known } in
+    let after : Numbered = record { table = k.borrow-add_shape.new; known = k.borrow-insert.new } in
+    let grows = k.add_shape-number.ensures.keeps in
+    let key = k.in-Some-copied.field-0 in
+    let n = k.add_shape-number.result in
+    let assigned = (k.insert.ensures.value default_hasher).1 in
+    let change : (x : Handle) → known_number after x ≡
+        cond (eqb key.index x.index) (some n) (known_number before x) = λ x.
+        sym (same_handle after.known x) ∙ assigned.lookups x ∙
+          grind (usual, same_handle before.known x) in
+    let waiting = k.match-view.waiting in
+    let next = length waiting - 1 in
+    let last : get_elem? k.loop-waiting.waiting (length k.loop-waiting.waiting - 1) ≡ some key = grind usual in
+    let named : (ready : Numbering before k.args.types.now) → Owns k.args.types.now key
+        → full before.table ≡ false → (m : Meaning) → IsMeaningOf m k.args.types.now
+        → earlier (length before.table.shapes) k.match-view.shape
+          × (meaning_of (values before.table) k.match-view.shape ≡ value_of m key) =
+        λ ready owned short m is.
+          let known = ready.2 m is short in
+          elim k.if-owns.branch [
+            | inr bad ↦ absurd (grind (usual, k.owns.ensures.foreign owned))
+            | inl good ↦
+              let value = good.view.ensures.value m is in
+              elim k.match-view.branch [
+                | inr bad ↦ absurd (grind usual)
+                | inl some_view ↦ elim some_view.match-view-in-Some.branch [
+                  | inl way ↦
+                    let known_all = rw way.in-Some-known_all.is at way.known_all-all.ensures.value in
+                    let represented = single_handle m before way.in-Array.field-0 way.in-Some-known_all.field-0 known known_all in
+                    (grind (usual, represented.0), grind (usual, value, represented.1))
+                  | inr (inl way) ↦
+                    let known_all = rw way.in-Some-known_all-2.is at way.known_all-all-in-Simd.ensures.value in
+                    let represented = single_handle m before way.in-Simd.field-0 way.in-Some-known_all-2.field-0 known known_all in
+                    (grind (usual, represented.0), grind (usual, value, represented.1))
+                  | inr (inr (inl way)) ↦
+                    let known_all = rw way.in-Some-known_all-3.is at way.known_all-all-in-MaybeUninit.ensures.value in
+                    let represented = single_handle m before way.in-MaybeUninit.field-0 way.in-Some-known_all-3.field-0 known known_all in
+                    (grind (usual, represented.0), grind (usual, value, represented.1))
+                  | inr (inr (inr (inl way))) ↦
+                    (grind usual, grind (usual, value))
+                  | inr (inr (inr (inr (inl way)))) ↦
+                    let known_all = rw way.in-Some-known_all-4.is at way.known_all-all-in-Instance.ensures.value in
+                    let represented = known_values m before way.arguments_of.result way.in-Some-known_all-4.field-0
+                        known (rw way.deref-in-Instance.ensures.value at known_all) in
+                    let arguments = way.arguments_of.ensures.value m is owned in
+                    (grind (usual, represented.0), grind (usual, value, arguments, represented.1))
+                  | inr (inr (inr (inr (inr (inl way))))) ↦
+                    let known_all = rw way.in-Some-known_all-5.is at way.known_all-all-in-Witness.ensures.value in
+                    let represented = known_values m before way.arguments_of-in-Witness.result way.in-Some-known_all-5.field-0
+                        known (rw way.deref-in-Witness.ensures.value at known_all) in
+                    let arguments = way.arguments_of-in-Witness.ensures.value m is owned in
+                    (grind (usual, represented.0), grind (usual, value, arguments, represented.1))
+                  | inr (inr (inr (inr (inr (inr (way)))))) ↦
+                    (grind (usual, scalar_at_is_resolved key way.in-Scalar.field-0 (grind usual)), grind (usual, value))
+
+              ]
+              ]
+          ] in
+    let unchanged_waiting : waiting ≡ k.loop-waiting.waiting =
+      elim k.match-view.branch [
+        | inr way ↦ grind usual
+        | inl branch ↦ elim branch.match-view-in-Some.branch [
+          | inl way ↦ grind (usual, rw way.in-Some-known_all.is at way.known_all-all.ensures.unchanged)
+          | inr (inl way) ↦ grind (usual, rw way.in-Some-known_all-2.is at way.known_all-all-in-Simd.ensures.unchanged)
+          | inr (inr (inl way)) ↦ grind (usual, rw way.in-Some-known_all-3.is at way.known_all-all-in-MaybeUninit.ensures.unchanged)
+          | inr (inr (inr (inl way))) ↦ grind usual
+          | inr (inr (inr (inr (inl way)))) ↦ grind (usual, rw way.in-Some-known_all-4.is at way.known_all-all-in-Instance.ensures.unchanged)
+          | inr (inr (inr (inr (inr (inl way))))) ↦ grind (usual, rw way.in-Some-known_all-5.is at way.known_all-all-in-Witness.ensures.unchanged)
+          | inr (inr (inr (inr (inr (inr way))))) ↦ grind usual
+        ]
+      ] in
+    (extends {a = k.args.self.old.table} {b = before.table} {c = after.table} prefix grows,
+     λ valid owned.
+       let (ready, each) = all valid owned in
+       let have = each key (length k.loop-waiting.waiting - 1, last) in
+       let good : Each (Owns k.args.types.now) waiting = rw unchanged_waiting each in
+       ( (k.add_shape-number.ensures.indexed ready.0,
+          λ m is short.
+            let old_short = small before.table after.table grows short in
+            let (early, _) = named ready have old_short m is in
+            k.add_shape-number.ensures.ordered (ready.1 m is old_short) early,
+          λ m is short x number found.
+            let old_short = small before.table after.table grows short in
+            let (early, value) = named ready have old_short m is in
+            let ordered = k.add_shape-number.ensures.ordered (ready.1 m is old_short) early in
+            let same = takes_number after.table n k.match-view.shape ordered
+                (k.add_shape-number.ensures.found ready.0 short) in
+            let named_value = meaning_stays (values before.table) (values after.table)
+                (values_prefix before.table after.table grows) k.match-view.shape
+                (rw (shape_length [] before.table.shapes, zero-add (length before.table.shapes)) early) in
+            by_test (eqb key.index x.index)
+              (λ yes. grind (usual, change x, same, value, named_value, yes))
+              λ no. kept_number before.table after.table grows number _
+                (ready.2 m is old_short x number (rw (change x, no) at found))),
+         λ x (i, at). good x (i, grind (usual, at_take waiting next i))),
+     λ missing.
+       let first = root (grind (usual, change k.args.ty, missing)) in
+       let many : 0 < next = grind (usual, first, last, unchanged_waiting, change k.args.ty, missing) in
+       rw k.pop-in-Some.ensures.rest (at_take waiting next 0 many ∙ rw unchanged_waiting first))
+
+pub table-impl-Numbered-known_all-returns-clause-unchanged :
+    goal.table-impl-Numbered-known_all-returns-clause-unchanged-goal
+table-impl-Numbered-known_all-returns-clause-unchanged k =
+    elim k.if-len-before.branch [
+      | inl way ↦
+          let old = k.args.waiting.old in
+          let new = k.loop-it.waiting in
+          let count : length new ≡ length old = grind usual in
+          rw (way.value-is, k.end-waiting)
+            (same_elements new old λ i.
+              let cases : (i < length old) ⊎ (length old ≤ i) = omega in
+              elim cases [
+                | inl inside ↦ k.loop-it.invariant.3 i inside
+                | inr beyond ↦ get_elem?-eq-none new (omega only (count, beyond)) ∙
+                    sym (get_elem?-eq-none old beyond)
+              ])
+      | inr way ↦ rw way.value-is tt
+    ]
+
+pub table-impl-Handles-known_all-loop-it-preserved : goal.table-impl-Handles-known_all-loop-it-preserved-goal
+table-impl-Handles-known_all-loop-it-preserved k =
+    let key = k.in-Some.field-0.now in
+    let rest = k.borrow-next.new in
+    let (mapped, count) = k.loop-it.invariant in
+    elim k.match-get.branch [
+      | inl way ↦
+          (λ same.
+            let (done, order, facts) = mapped (grind (usual, same)) in
+            (done ++ [ key ], grind (usual, order, append_assoc done [ key ] rest),
+              rw (way.found-is, way.push.ensures.value)
+                (recorded k.args.self.now done k.loop-it.found facts key way.in-Some-get.field-0.now
+                    (grind (usual, k.get.ensures.value default_hasher)))),
+           grind (usual, count))
+      | inr way ↦
+          (λ same. absurd (grind (usual, same, count, length-append)), grind (usual, count, length-append))
+    ]
+
+pub table-impl-Handles-known_all-returns : goal.table-impl-Handles-known_all-returns-goal
+table-impl-Handles-known_all-returns k =
+    elim k.if-len-before.branch [
+      | inl way ↦
+          let (done, order, facts) = k.loop-it.invariant.0 (grind usual) in
+          let all : done ≡ k.args.all.now = grind (usual, order, append-nil done) in
+          rw (way.value-is, ← all) facts
+      | inr way ↦ rw way.value-is tt
+    ]
+
+pub table-impl-Handles-handle-loop-index-preserved : goal.table-impl-Handles-handle-loop-index-preserved-goal
+table-impl-Handles-handle-loop-index-preserved k =
+    let before = k.loop-index.indices in
+    let (size, bound, at) = k.loop-index.invariant in
+    (grind (usual, size, length-append), omega (k.loop-index-test.is),
+      λ i short inside. let split : (i < length before) ⊎ (i ≡ length before) = omega only (size, inside) in
+        elim split [
+          | inl earlier ↦ rw (k.push.ensures.value, at_front before _ i earlier) (at i short (omega only (earlier, size)))
+          | inr last ↦ let small : k.loop-index.index < 2 ^ 32 - 1 = omega (k.loop-index-test.is) in
+            grind (usual, last, size, k.number_at.ensures.value small, at_end before k.number_at.result)
+        ])
+
+pub table-impl-Handles-handle-loop-waiting-preserved : goal.table-impl-Handles-handle-loop-waiting-preserved-goal
+table-impl-Handles-handle-loop-waiting-preserved k = k.loop-waiting.invariant
+
+pub table-impl-Handles-handle-loop-waiting-preserved-2 : goal.table-impl-Handles-handle-loop-waiting-preserved-2-goal
+table-impl-Handles-handle-loop-waiting-preserved-2 k = k.loop-waiting.invariant
+
+pub table-impl-Handles-handle-returns-clause-known : goal.table-impl-Handles-handle-returns-clause-known-goal
+table-impl-Handles-handle-returns-clause-known k valid =
+    rw (k.end-self, k.end-types) (k.loop-waiting.invariant.1 valid)
+
+pub table-impl-Handles-handle-loop-waiting-init : goal.table-impl-Handles-handle-loop-waiting-init-goal
+table-impl-Handles-handle-loop-waiting-init k =
+    (stay (λ _ _. tt), λ valid. valid)
+
+same_index : (xs : Map ℕ Handle) (n : ℕ) → lookup xs (u32_eq.eq n) ≡ lookup xs (eqb n)
+same_index [] _ = refl
+same_index (x ∷ xs) n = grind (usual, same_index xs n)
+
+get_handle : (table : Table) (types : Known) (own : Handles) (n : ℕ) (raw : Option (RefValue Handle))
+    → raw ≡ map_ref (lookup own.known (eqb n)) → HasHandles own table types →
+      IfSome (elim raw [ some h ↦ some h.now | none ↦ none ]) (Owns types)
+      × ((m : Meaning) → IsMeaningOf m types → OrderedShapes table →
+          IfSome (elim raw [ some h ↦ some h.now | none ↦ none ]) λ h. value_at (values table) n ≡ value_of m h)
+get_handle table types own n raw equal known =
+    let saved = lookup own.known (eqb n) in
+    let result = λ (r : Option Handle). IfSome (elim (map_ref r) [ some h ↦ some h.now | none ↦ none ]) (Owns types)
+        × ((m : Meaning) → IsMeaningOf m types → OrderedShapes table →
+            IfSome (elim (map_ref r) [ some h ↦ some h.now | none ↦ none ]) λ h. value_at (values table) n ≡ value_of m h) in
+    let proof : (r : Option Handle) → saved ≡ r → result r =
+      elim [
+        | none ↦ λ _. (tt, λ _ _ _. tt)
+        | some h ↦ λ found. (known.0 n h found, λ m is ordered. known.1 m is ordered n h found)
+      ] in
+    rw equal (proof saved refl)
+
+pub table-impl-Handles-handle-returns : goal.table-impl-Handles-handle-returns-goal
+table-impl-Handles-handle-returns k =
+    rw k.end-types (learn k.loop-waiting.invariant.0 λ m is _ valid ordered.
+      let known = k.loop-waiting.invariant.1 valid in
+      let found = get_handle k.args.table.now k.loop-waiting.types
+          record { known = k.loop-waiting.self-known } k.args.number k.get.result
+          (grind (usual, k.get.ensures.value default_hasher)) known in
+      rw k.copied-2.ensures.value (found.1 m is ordered))
+
+pub table-impl-Handles-handle-returns-clause-owned : goal.table-impl-Handles-handle-returns-clause-owned-goal
+table-impl-Handles-handle-returns-clause-owned k valid =
+    let known = k.loop-waiting.invariant.1 valid in
+    let found = get_handle k.args.table.now k.loop-waiting.types
+        record { known = k.loop-waiting.self-known } k.args.number k.get.result
+        (grind (usual, k.get.ensures.value default_hasher)) known in
+    rw (k.end-types, k.copied-2.ensures.value) found.0
+
+pub table-value_of-returns : goal.table-value_of-returns-goal
+table-value_of-returns k =
+    learn k.instantiate.ensures.value λ m _ values.
+      let success : k.instantiate.result ≡ Ok k.in_ok-ok.field-0 = grind usual in
+      let fact = λ (r : Result Handle Error). IfSome (elim r [ Ok x ↦ some x | Err _ ↦ none ])
+          λ h. read_term m k.args.arguments.now k.args.term.now ≡ some (value_of m h) in
+      let done : (r : Result Handle Error) → k.lookup.result ≡ r → fact r =
+        elim [
+        | Ok h ↦ λ eq.
+          let count : k.in_ok-count.field-0 ≡ length k.args.arguments.now = grind usual in
+          let found = read_one m k.args.arguments.now k.args.term.now
+            record { parameter_count = k.in_ok-count.field-0; terms = k.as_list.result }
+            k.in_ok-ok.field-0 h count (grind usual) (rw success at values)
+            (λ env agrees. rw eq at (k.lookup.ensures.agrees m env agrees)) in
+          found
+        | Err _ ↦ λ _. tt
+      ] in rw k.ok-2.ensures.value (done k.lookup.result refl)
+
+pub table-impl-Handles-handles-loop-it-preserved : goal.table-impl-Handles-handles-loop-it-preserved-goal
+table-impl-Handles-handles-loop-it-preserved k =
+    let (have, prior) = k.loop-it.invariant in
+    let step = k.handle.ensures.value in
+    let number = k.in-Some.field-0.now in
+    let h = k.in_ok-handle.field-0 in
+    (λ valid.
+      let (known, each) = have valid in
+      let owned = rw k.in_ok-handle.is at (k.handle.ensures.owned known) in
+      (k.handle.ensures.known known, rw k.push.ensures.value
+        (each_with_last _ _ h (λ it at. step.owns it (each it at)) owned)),
+     chain prior step λ m is old new valid ordered.
+       let (done, order, found) = old valid ordered in
+       let value = rw k.in_ok-handle.is at (new (have valid).0 ordered) in
+       (done ++ [ number ], grind (usual, order, append_assoc done [ number ] k.borrow-next.new),
+         rw (k.push.ensures.value, map-append, map-append, found, value) refl))
+
+pub table-impl-Handles-handles-returns : goal.table-impl-Handles-handles-returns-goal
+table-impl-Handles-handles-returns k =
+    rw k.end-types (learn k.loop-it.invariant.1 λ m _ old valid ordered.
+      let (done, order, found) = old valid ordered in
+      let all : done ≡ k.args.all.now = grind (usual, order, append-nil done) in
+      rw (← all) found)
+
+pub table-impl-Handles-handle-returns-in_err-shape-clause-known : goal.table-impl-Handles-handle-returns-in_err-shape-clause-known-goal
+table-impl-Handles-handle-returns-in_err-shape-clause-known k valid =
+    let known = k.loop-waiting.invariant.1 valid in
+    rw (k.end-self, k.end-types) known
+
+pub table-impl-Handles-handle-returns-then-any-clause-known : goal.table-impl-Handles-handle-returns-then-any-clause-known-goal
+table-impl-Handles-handle-returns-then-any-clause-known k valid =
+    let known = k.loop-waiting.invariant.1 valid in
+    rw (k.end-self, k.end-types) known
+
+pub table-impl-Handles-handle-returns-then-not-owns-clause-known : goal.table-impl-Handles-handle-returns-then-not-owns-clause-known-goal
+table-impl-Handles-handle-returns-then-not-owns-clause-known k valid =
+    let known = k.loop-waiting.invariant.1 valid in
+    rw (k.end-self, k.end-types) known
+
+pub table-impl-Handles-handle-returns-then-not-owns-2-clause-known : goal.table-impl-Handles-handle-returns-then-not-owns-2-clause-known-goal
+table-impl-Handles-handle-returns-then-not-owns-2-clause-known k valid =
+    let known = k.loop-waiting.invariant.1 valid in
+    rw (k.end-self, k.end-types) known
+
+pub table-impl-Handles-handle-returns-in_err-found-clause-known : goal.table-impl-Handles-handle-returns-in_err-found-clause-known-goal
+table-impl-Handles-handle-returns-in_err-found-clause-known k valid =
+    let known = k.loop-waiting.invariant.1 valid in
+    rw (k.end-self, k.end-types) (still_known (record { known = k.loop-waiting.self-known }) k.args.table.now k.value_of-found.ensures.value known)
+
+pub table-impl-Handles-handle-returns-in_err-found-2-clause-known : goal.table-impl-Handles-handle-returns-in_err-found-2-clause-known-goal
+table-impl-Handles-handle-returns-in_err-found-2-clause-known k valid =
+    let known = k.loop-waiting.invariant.1 valid in
+    rw (k.end-self, k.end-types) (still_known (record { known = k.loop-waiting.self-known }) k.args.table.now k.value_of-found-in-MaybeUninit.ensures.value known)
+
+pub table-impl-Handles-handle-returns-in_err-found-3-clause-known : goal.table-impl-Handles-handle-returns-in_err-found-3-clause-known-goal
+table-impl-Handles-handle-returns-in_err-found-3-clause-known k valid =
+    let known = k.loop-waiting.invariant.1 valid in
+    rw (k.end-self, k.end-types) (still_known (record { known = k.loop-waiting.self-known }) k.args.table.now k.value_of-found-in-Const.ensures.value known)
+
+pub table-impl-Handles-handle-returns-in_err-found-4-clause-known : goal.table-impl-Handles-handle-returns-in_err-found-4-clause-known-goal
+table-impl-Handles-handle-returns-in_err-found-4-clause-known k valid =
+    let known = k.loop-waiting.invariant.1 valid in
+    rw (k.end-self, k.end-types) (still_known (record { known = k.loop-waiting.self-known }) k.args.table.now k.value_of-found-in-Instance.ensures.value known)
+
+pub table-impl-Handles-handle-returns-in_err-found-5-clause-known : goal.table-impl-Handles-handle-returns-in_err-found-5-clause-known-goal
+table-impl-Handles-handle-returns-in_err-found-5-clause-known k valid =
+    let known = k.loop-waiting.invariant.1 valid in
+    rw (k.end-self, k.end-types) (still_known (record { known = k.loop-waiting.self-known }) k.args.table.now k.value_of-found-in-Witness.ensures.value known)
+
+pub table-impl-Handles-handle-loop-waiting-preserved-3 : goal.table-impl-Handles-handle-loop-waiting-preserved-3-goal
+table-impl-Handles-handle-loop-waiting-preserved-3 k =
+    let before : Handles = record { known = k.loop-waiting.self-known } in
+    let table = k.args.table.now in
+    let number = k.in-Some.field-0 in
+    let old = k.loop-waiting.types in
+    let after = k.match-shape-in-Some.types in
+    let h = k.match-shape-in-Some.found in
+    let shape = k.in_ok-shape.field-0.now in
+    let ns = k.after-match-shape.value-2.now in
+    let hs = k.in-Some-known_all.field-0 in
+    let earlier = k.loop-waiting.invariant.0 in
+    let has_shape : get_elem? table.shapes number ≡ some shape = grind usual in
+    let related = rw k.in-Some-known_all.is at k.known_all-all.ensures.value in
+    let indices = k.loop-index.invariant in
+    let own = k.new-own.result in
+    let count : length own ≡ length hs = grind (usual, indices.0, k.loop-index.is-between) in
+    let all : length hs < 2 ^ 32 - 1 → (m : Meaning) → traverse (argument (map some (map (value_of m) hs))) own ≡ some (map (value_of m) hs) =
+      λ short m. let xs = map (value_of m) hs in
+       let size : length own ≡ length xs = count ∙ sym (length-map hs (value_of m)) in
+       let entries = arguments_at xs own 0 (rw (zero-add (length own)) size) λ i inside.
+          grind (usual, indices.0, indices.2 i (grind (usual, short)) (grind (usual, inside, indices.0)), zero-add i) in
+       entries in
+    let step : Owns after h × Learns old after (λ m. HasHandles before table old → OrderedShapes table
+        → meaning_of (values table) shape ≡ value_of m h) =
+      elim k.match-shape-in-Some.branch [
+        | inl way ↦
+          (rw (way.types-is, way.found-is) (rw way.in_ok-found.is at way.value_of-found.ensures.owned),
+            rw (way.types-is, way.found-is) (learn way.value_of-found.ensures.value λ m is result known ordered.
+              let current = rw way.in_ok-found.is at result in
+              let resolved = ordered number shape has_shape in
+              grind (usual, current, resolved, m.is_x86_64)))
+        | inr (inl way) ↦
+          (rw (way.types-is, way.found-is) (way.array-found.ensures.owned),
+            rw (way.types-is, way.found-is) (learn way.array-found.ensures.value λ m is result known ordered.
+              let current = result in
+              let found = (read_all before table old ns hs known related).1 m (way.array-found.ensures.value.at m is).0 ordered in
+              grind (usual, current, found)))
+        | inr (inr (inl way)) ↦
+          (rw (way.types-is, way.found-is) (way.simd-found.ensures.owned),
+            rw (way.types-is, way.found-is) (learn way.simd-found.ensures.value λ m is result known ordered.
+              let current = result in
+              let found = (read_all before table old ns hs known related).1 m (way.simd-found.ensures.value.at m is).0 ordered in
+              grind (usual, current, found)))
+        | inr (inr (inr (inl way))) ↦
+          (rw (way.types-is, way.found-is) (rw way.in_ok-found-2.is at way.value_of-found-in-MaybeUninit.ensures.owned),
+            rw (way.types-is, way.found-is) (learn way.value_of-found-in-MaybeUninit.ensures.value λ m is result known ordered.
+              let current = rw way.in_ok-found-2.is at result in
+              let found = (read_all before table old ns hs known related).1 m (way.value_of-found-in-MaybeUninit.ensures.value.at m is).0 ordered in
+              grind (usual, current, found)))
+        | inr (inr (inr (inr (inl way)))) ↦
+          (rw (way.types-is, way.found-is) (rw way.in_ok-found-3.is at way.value_of-found-in-Const.ensures.owned),
+            rw (way.types-is, way.found-is) (learn way.value_of-found-in-Const.ensures.value λ m is result known ordered.
+              let current = rw way.in_ok-found-3.is at result in
+              grind (usual, current)))
+        | inr (inr (inr (inr (inr (inl way))))) ↦
+          (rw (way.types-is, way.found-is) (rw way.in_ok-found-4.is at way.value_of-found-in-Instance.ensures.owned),
+            rw (way.types-is, way.found-is) (learn way.value_of-found-in-Instance.ensures.value λ m is result known ordered.
+              let current = rw way.in_ok-found-4.is at result in
+              let found = (read_all before table old ns hs known related).1 m (way.value_of-found-in-Instance.ensures.value.at m is).0 ordered in
+              let short = rw way.in_ok-found-4.is at way.value_of-found-in-Instance.ensures.count in
+              grind (usual, current, found, all (grind (usual, short)) m)))
+        | inr (inr (inr (inr (inr (inr (way)))))) ↦
+          (rw (way.types-is, way.found-is) (rw way.in_ok-found-5.is at way.value_of-found-in-Witness.ensures.owned),
+            rw (way.types-is, way.found-is) (learn way.value_of-found-in-Witness.ensures.value λ m is result known ordered.
+              let current = rw way.in_ok-found-5.is at result in
+              let found = (read_all before table old ns hs known related).1 m (way.value_of-found-in-Witness.ensures.value.at m is).0 ordered in
+              let short = rw way.in_ok-found-5.is at way.value_of-found-in-Witness.ensures.count in
+              grind (usual, current, found, all (grind (usual, short)) m)))
+
+      ] in
+    let assignment = (k.insert.ensures.value default_hasher).1 in
+    let learned = step.1 in
+    let change : (n : ℕ) → lookup k.borrow-insert.new (eqb n) ≡
+        cond (eqb number n) (some h) (lookup before.known (eqb n)) = λ n.
+          grind (usual, assignment.lookups n, same_index k.borrow-insert.new n, same_index before.known n) in
+    (chain earlier learned λ _ _ _ _. tt, λ valid.
+      let known = k.loop-waiting.invariant.1 valid in
+      let still = still_known before table learned known in
+      (λ n key found. by_test (eqb number n)
+          (λ yes. grind (usual, change n, found, yes, step.0))
+          λ no. still.0 n key (grind (usual, change n, found, no)),
+       λ m is ordered n key found. by_test (eqb number n)
+          (λ yes. let correct = (learned.at m is).1 known ordered in
+            let same = takes_number table number shape ordered has_shape in
+            grind (usual, change n, found, yes, correct, same.1))
+          λ no. still.1 m is ordered n key (grind (usual, change n, found, no))))
+
+pub distinct_items : (table : Table) → SoundTable table → DistinctItems table
+distinct_items t valid n m it (a, first, same, left) (b, other, eq, right) =
+    let shapes = single t.shapes t.shape_numbers valid.0.0 shape.eq own_shape same_shape in
+    let things = single t.things t.thing_numbers valid.0.1 thing.eq own_thing same_thing in
+    let key = same_thing_of t valid.1 shapes a b left right (same ∙ sym eq) in
+    things n m a first (rw (← key) at other)

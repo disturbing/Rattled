@@ -361,7 +361,7 @@ pub struct Encoded {
     /// Each hole, and how many of the bytes come before it.
     holes: Vec<(usize, Hole)>,
     /// Those that the code names, each once, in the order of their first uses.
-    types: Vec<FunctionType>,
+    pub(crate) types: Vec<FunctionType>,
 }
 
 /// How many locals in a row have one type, and the type, in runs that are as long as possible.

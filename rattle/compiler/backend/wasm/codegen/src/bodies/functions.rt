@@ -240,6 +240,12 @@ impl<'a> Program<'a> {
     }
 }
 
-pub fn or_stub(found: Option<Function>) -> Function {
+pub fn or_stub(found: Option<Function>) -> Function
+    ensures found { IfSome found λ it. result ≡ it }
+    ensures missing {
+        found ≡ None → (names : Names) (frame : W.Frame) (limit count : ℕ)
+        → names.own 0 ≡ 0 → IsSame names result (B.stub frame limit count)
+    }
+{
     found.unwrap_or_else(|| stub())
 }

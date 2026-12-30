@@ -3,6 +3,77 @@
 
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.wasm32.crate.given use survey-owns-given, program-fits-given, laid_out-given, program-module_of-given, survey-impl-Things-make-given, survey-impl-Things-survey-given, survey-batch_of-given, survey-items_of-given
+from Rattle.wasm32.specs.Encoded use Fits
+from RattleLanguage.Syntax use Static
+from Rattle.wasm32.specs.File use lookup_static, Base, Roots, Unique, Waves, Seen, ContainsAll, Links, PendingBatch, PendingWork, UnchangedOutside, Groups, Wanted, Remaining, rewritten_source, Before, Helper, Pieces, at_number, Fresh, SoundTable, ready_source, ReadyAt, Valid, BuiltAt, Built, BatchOK, GoodBatch, marked
+use Rattle.wasm_theory.specs.Mini.Item as I
+from Rattle.wasm32.specs.Interning use item, Refers, OrderedShapes, HasHandles, Reindexed, IsNumber
+from Rattle.layout.specs.Internal.Memos use Includes
+from Rattle.layout.specs.Interpreting use IsMeaningOf as Explains
+from Rattle.wasm32.types use survey-Things as Things, survey-Made as Made, survey-Batch as Batch
+from RattleUsable.Conditions use In, Each
+from RattleLemmas.Options use IfSome
+from std.Bool use false
+from std.List use map
+from Rattle.std.specs.Collections.Hashed use has
+from Rattle.wasm32.crate.given use program-function_places-given, program-function_table-given
+from Rattle.wasm32.specs.File use numbered_from
+from native.List use replicate
+from Rattle.wasm32.crate.given use program-size_of-given, program-pieces_of-given,
+    program-laid-given, program-data_bytes-given, program-write_parts-given
+from Rattle.wasm32.specs.File use layout_from, Aligned, Ordered, write_parts, write_data
+from std.Option use some
+from Rattle.wasm32.specs.File use pending, size
+from Rattle.wasm32.specs.Whole use segment_of
+from Rattle.wasm_theory.specs.Backend.Helpers use helpers
+from Rattle.wasm32.specs.Same use IsSame
+from Rattle.wasm32.specs.Emitted use Names
+from Rattle.wasm32.types use encoder-Encoded as Encoded, encoder-Piece as Piece
+use Rattle.wasm_theory.specs.Backend.Program as P
+from Prim.Native.Nat use min, ◌+◌, ◌-◌, ◌^◌, ◌<◌, ◌≤◌
+from Rattle.wasm32.crate.given use table-all_renumbered-given, table-impl-Table-take_in-given
+from Rattle.wasm32.specs.Interning use
+    renumbered, Indexed, Extends, full, RebasedShapes, RebasedThings, Numbering, KnownAll,
+    known_number, RepresentsAll
+from Rattle.wasm32.crate.given use
+    table-impl-Numbered-number-given, table-impl-Numbered-number_all-given,
+    table-impl-Numbered-known_all-given
+from Rattle.layout.specs.Handles use Meaning, value_of
+from Rattle.layout.specs.Interpreting use IsMeaningOf, Owns, Known
+from Rattle.layout.types use concrete-Concrete as Handle
+from std.Logic use ◌⊎◌
+from std.Option use none
+from Rattle.wasm32.crate.given use survey-names_of-given
+from Rattle.wasm32.specs.File use NumberedItems
+from Rattle.wasm32.specs.Interning use OwnedItem
+from Rattle.wasm32.types use mini-words-Item as Item
+from Rattle.wasm32.crate.given use survey-datum_made-given
+from Rattle.wasm32.specs.File use OwnedChunk, points, PartOf
+from Rattle.wasm32.specs.Data use chunk_of
+from Rattle.wasm32.types use mini-data-Chunk as Chunk
+from RattleLemmas.Quantifiers use AllZip
+from Rattle.wasm32.crate.given use functions_of-given
+from RattleGuarantees.Crates use with_id
+from Rattle.std.specs.Collections.Hashed use lookup
+from Rattle.wasm32.crate.given use crate_statics-given
+from Rattle.wasm32.specs.File use
+    ReadyStatics, at_number, move_part, Loaded, ids_of, entries, lookup_static, find_static
+from Rattle.wasm32.crate.given use all_statics-given
+from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
+from std.Bool use true
+from Rattle.wasm_theory.specs.Mini.Program use is_among
+from Rattle.std.specs.Collections.Hashed use has
+from native.Bool use eqb
+from Rattle.wasm32.types use survey-Part as Part, survey-Contents as Contents
+from Rattle.wasm32.crate.given use survey-impl-Things-put-given, survey-renumber-given, survey-renumber_parts-given
+from Prim.Native.Nat use ℕ
+
+from Rattle.wasm32.crate.given use table-impl-Handles-known_all-given, table-impl-Handles-handle-given, table-impl-Handles-handles-given
+from Rattle.wasm32.specs.Interning use HasHandles, related, Reads, OrderedShapes, Corresponds
+from Rattle.layout.specs.Interpreting use Learns
+from std.Path use ◌≡◌
+
 pub mod HeldConstants
 pub from Rattle.wasm32.crate.invariants.HeldConstants use
     mini-simple-constant_at, mini-simple-impl-Program-a-constant_of
@@ -129,8 +200,8 @@ use Wasm.Encoder as E
 use Wasm.Leb as L
 use Wasm.Syntax as W
 from native.Bool use leb
-from std.Bool use Bool, ◌&&◌, ◌||◌
-from native.List use drop, length
+from std.Bool use Bool, false, ◌&&◌, ◌||◌
+from native.List use drop, length, get_elem?
 from std.List use List, [], map, reverse, ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Option use some
@@ -657,4 +728,414 @@ checks-check_function = record {
       ≡ map is_usize (map ty_of at.args.packed.now.parameters)
         ++ map is_usize (map ty_of at.args.packed.now.variables);
   loop-ty-2-measure = λ at. length at.ty-iterator;
+}
+
+abbrev pub crate_statics {𝓁} : crate_statics-given {𝓁, _}
+crate_statics = record {
+  loop-entry = λ now. (done : _) × (now.args.source.now.declarations ≡ done ++ now.entry-iterator)
+      × ReadyStatics done now.statics now.listed;
+}
+
+
+abbrev pub program-size_of {𝓁} : program-size_of-given {𝓁, 0}
+program-size_of = record {
+  loop-it = λ now. min (now.size + size now.it-iterator) (2 ^ 64 - 1)
+      ≡ min (size now.args.parts.now) (2 ^ 64 - 1);
+}
+
+abbrev pub program-pieces_of {𝓁} : program-pieces_of-given {𝓁, 0}
+program-pieces_of = record {
+  loop-byte = λ now. now.args.start + length now.args.bytes.now < 2 ^ 64 →
+      (now.at + length now.byte-iterator ≡ now.args.start + length now.args.bytes.now)
+      × (0 < length now.contents → now.from + length now.contents + now.zeros ≡ now.at)
+      × (map segment_of now.found ++ pending now.from now.contents (P.pieces_of now.at now.byte-iterator)
+          ≡ P.pieces_of now.args.start now.args.bytes.now);
+}
+
+
+abbrev pub table-all_renumbered {𝓁} : table-all_renumbered-given {𝓁, 0}
+table-all_renumbered = record {
+  loop-it = λ now. now.found ++ map (renumbered now.args.numbers.now) now.it-iterator
+      ≡ map (renumbered now.args.numbers.now) now.args.all.now;
+}
+
+abbrev pub table-impl-Table-take_in {𝓁} : table-impl-Table-take_in-given {𝓁, 0}
+table-impl-Table-take_in = record {
+  loop-shape = λ now.
+      (Extends now.args.self.old now.self.old)
+      × (now.shape-iterator ≡ drop (length now.shapes) now.args.other.now.shapes)
+      × (length now.shapes + length now.shape-iterator ≡ length now.args.other.now.shapes)
+      × (Indexed now.args.self.old → Indexed now.self.old)
+      × (Indexed now.args.self.old → full now.self.old ≡ false → RebasedShapes now.args.other.now now.self.old now.shapes)
+      × (Indexed now.args.self.old → OrderedShapes now.args.self.old → OrderedShapes now.args.other.now
+        → full now.self.old ≡ false → OrderedShapes now.self.old × Corresponds now.args.other.now now.self.old now.shapes);
+  loop-thing = λ now.
+      (Extends now.args.self.old now.self.old)
+      × (now.thing-iterator ≡ drop (length now.things) now.args.other.now.things)
+      × (length now.things + length now.thing-iterator ≡ length now.args.other.now.things)
+      × (length now.shapes ≡ length now.args.other.now.shapes)
+      × (Indexed now.args.self.old → Indexed now.self.old)
+      × (Indexed now.args.self.old → full now.self.old ≡ false →
+          RebasedShapes now.args.other.now now.self.old now.shapes
+          × RebasedThings now.args.other.now now.self.old now.shapes now.things)
+      × (Indexed now.args.self.old → OrderedShapes now.args.self.old → OrderedShapes now.args.other.now
+        → full now.self.old ≡ false → OrderedShapes now.self.old × Corresponds now.args.other.now now.self.old now.shapes);
+}
+
+abbrev pub survey-impl-Things-put {𝓁} : survey-impl-Things-put-given {𝓁, 0}
+survey-impl-Things-put = record {
+  loop-self = λ now.
+      (now.self.old.table ≡ now.args.self.old.table)
+      × (now.self.old.sources ≡ now.args.self.old.sources)
+      × ((n : ℕ) → at_number now.self.old.made n ≡ at_number now.args.self.old.made n);
+}
+
+abbrev pub survey-renumber {𝓁} : survey-renumber-given {𝓁, 0}
+survey-renumber = record {
+  loop-it = λ now. (done : List ℕ)
+      × (now.args.made.old.names ≡ done ++ now.it-iterator.rest.old)
+      × (now.made.old.names ≡ map (renumbered now.args.numbers.now) done ++ now.it-iterator.rest.new);
+  loop-name = λ now.
+      ((n : ℕ) → has now.seen (eqb n) ≡ is_among now.kept n)
+      × ((n : ℕ) → is_among now.kept n || is_among now.name-iterator n ≡ is_among now.made.old.names n);
+}
+
+abbrev pub survey-renumber_parts {𝓁} : survey-renumber_parts-given {𝓁, 0}
+survey-renumber_parts = record {
+  loop-part = λ now. (done : List Part)
+      × (now.args.parts.old ≡ done ++ now.part-iterator.rest.old)
+      × (now.args.parts.new ≡ map (move_part now.args.numbers.now) done ++ now.part-iterator.rest.new);
+}
+
+abbrev pub all_statics {𝓁} : all_statics-given {𝓁, 0}
+all_statics = record {
+  loop-entry = λ now.
+      let ds = now.args.source.now.declarations in
+      let ids = ids_of (entries ds) in
+      (done : List (ℕ × Declaration)) × (now.args.inputs.now ≡ done ++ now.entry-iterator)
+      × Loaded done now.statics now.listed ids
+      × ((n : ℕ) → is_among ids n ≡ true → lookup_static now.statics n ≡ find_static (entries ds) n);
+}
+
+abbrev pub program-laid {𝓁} : program-laid-given {𝓁, 0}
+program-laid = record {
+  loop-thing = λ now.
+      ((end : ℕ) (places : List ℕ) → end < 2 ^ 31
+      → layout_from now.args.things.now now.offset now.thing-iterator now.places.old ≡ some (places, end)
+      → layout_from now.args.things.now 0 now.args.layout.now.datums now.args.places.old ≡ some (places, end));
+}
+
+abbrev pub program-write_parts {𝓁} : program-write_parts-given {𝓁, 0}
+program-write_parts = record {
+  loop-part = λ now. length now.args.found.old + size now.args.parts.now < 2 ^ 64 →
+      (length now.found.old + size now.part-iterator ≡ length now.args.found.old + size now.args.parts.now)
+      × (now.found.old ++ write_parts now.args.places.now now.args.image now.part-iterator
+        ≡ now.args.found.old ++ write_parts now.args.places.now now.args.image now.args.parts.now);
+}
+
+abbrev pub program-data_bytes {𝓁} : program-data_bytes-given {𝓁, 0}
+program-data_bytes = record {
+  loop-thing = λ now. (end : ℕ) → end < 2 ^ 31
+      → Ordered now.args.things.now now.args.places.now 0 end now.args.layout.now.datums
+      → Ordered now.args.things.now now.args.places.now (length now.found) end now.thing-iterator
+        × ((later : List ℕ) → write_data now.args.things.now now.args.places.now now.args.image
+             (length now.found) now.thing-iterator ≡ some later
+           → write_data now.args.things.now now.args.places.now now.args.image 0 now.args.layout.now.datums
+             ≡ some (now.found ++ later))
+        × (now.args.image + end < 2 ^ 64
+          → Aligned now.args.things.now now.args.places.now now.args.image now.thing-iterator
+          → Aligned now.args.things.now now.args.places.now now.args.image now.args.layout.now.datums);
+}
+
+abbrev pub table-impl-Numbered-known_all {𝓁} : table-impl-Numbered-known_all-given {𝓁, 0}
+table-impl-Numbered-known_all = record {
+  loop-it = λ now.
+      ((types : Known) → Each (Owns types) now.args.all.now → Each (Owns types) now.args.waiting.old
+        → Each (Owns types) now.waiting.old × Each (Owns types) now.it-iterator)
+      × (length now.waiting.old ≡ length now.args.waiting.old →
+         (done : List Handle) × (now.args.all.now ≡ done ++ now.it-iterator)
+           × KnownAll now.args.self.now done now.found)
+      × (length now.args.waiting.old ≤ length now.waiting.old)
+      × ((i : ℕ) → i < length now.args.waiting.old
+          → get_elem? now.waiting.old i ≡ get_elem? now.args.waiting.old i);
+}
+
+abbrev pub table-impl-Numbered-number {𝓁} : table-impl-Numbered-number-given {𝓁, 0}
+table-impl-Numbered-number = record {
+  loop-waiting = λ now.
+      Extends now.args.self.old.table now.self.old.table
+      × (Numbering now.args.self.old now.args.types.now → Owns now.args.types.now now.args.ty →
+          Numbering now.self.old now.args.types.now × Each (Owns now.args.types.now) now.waiting)
+      × (known_number now.self.old now.args.ty ≡ none → get_elem? now.waiting 0 ≡ some now.args.ty);
+}
+
+abbrev pub table-impl-Numbered-number_all {𝓁} : table-impl-Numbered-number_all-given {𝓁, 0}
+table-impl-Numbered-number_all = record {
+  loop-it = λ now.
+      Extends now.args.self.old.table now.self.old.table
+      × (Numbering now.args.self.old now.args.types.now → Each (Owns now.args.types.now) now.args.all.now →
+          Numbering now.self.old now.args.types.now × Each (Owns now.args.types.now) now.it-iterator)
+      × (Numbering now.args.self.old now.args.types.now → Each (Owns now.args.types.now) now.args.all.now →
+          full now.self.old.table ≡ false → (m : Meaning) → IsMeaningOf m now.args.types.now →
+          (done : List Handle) × (now.args.all.now ≡ done ++ now.it-iterator)
+            × RepresentsAll now.self.old.table now.found (map (value_of m) done));
+}
+
+
+abbrev pub table-impl-Handles-known_all {𝓁} : table-impl-Handles-known_all-given {𝓁, 0}
+table-impl-Handles-known_all = record {
+  loop-it = λ now.
+      (length now.waiting.old ≡ length now.args.waiting.old →
+        (done : List ℕ) × (now.args.all.now ≡ done ++ now.it-iterator)
+        × related now.args.self.now done now.found)
+      × (length now.args.waiting.old ≤ length now.waiting.old);
+}
+
+abbrev pub table-impl-Handles-handle {𝓁} : table-impl-Handles-handle-given {𝓁, 0}
+table-impl-Handles-handle = record {
+  loop-waiting = λ now.
+      (Learns now.args.types.old now.types.old λ _. Unit)
+      × (HasHandles now.args.self.old now.args.table.now now.args.types.old →
+          HasHandles now.self.old now.args.table.now now.types.old);
+  loop-index = λ now.
+      (length now.indices ≡ now.index)
+      × (now.index ≤ now.index-end)
+      × ((i : ℕ) → now.index-end < 2 ^ 32 - 1 → i < now.index → get_elem? now.indices i ≡ some i);
+}
+
+abbrev pub table-impl-Handles-handles {𝓁} : table-impl-Handles-handles-given {𝓁, 0}
+table-impl-Handles-handles = record {
+  loop-it = λ now.
+      (HasHandles now.args.self.old now.args.table.now now.args.types.old →
+          HasHandles now.self.old now.args.table.now now.types.old × Each (Owns now.types.old) now.found)
+      × Learns now.args.types.old now.types.old λ m.
+          HasHandles now.args.self.old now.args.table.now now.args.types.old → OrderedShapes now.args.table.now →
+          (done : List ℕ) × (now.args.all.now ≡ done ++ now.it-iterator)
+          × Reads m now.args.table.now done now.found;
+}
+
+abbrev pub functions_of {𝓁} : functions_of-given {𝓁, 0}
+functions_of = record {
+  loop-id = λ now.
+      (done : _) × (now.args.source.now.functions ≡ now.id-iterator ++ done)
+      × ((id : ℕ) → lookup now.functions (eqb id) ≡ with_id done id);
+}
+
+abbrev pub survey-datum_made {𝓁} : survey-datum_made-given {𝓁, 0}
+survey-datum_made = record {
+  loop-chunk = λ now.
+    (done : List Chunk) × (now.it.chunks ≡ done ++ now.chunk-iterator)
+      × Each (OwnedChunk now.program.now.types) done;
+  loop-chunk-2 = λ now.
+      let types = now.args.program.now.types in
+      (Extends now.args.numbered.old.table now.numbered.old.table)
+      × (now.names ≡ points now.parts)
+      × (Numbering now.args.numbered.old types → Each (OwnedChunk types) now.it.chunks
+        → Numbering now.numbered.old types × Each (OwnedChunk types) now.chunk-iterator)
+      × (Numbering now.args.numbered.old types → Each (OwnedChunk types) now.it.chunks
+        → full now.numbered.old.table ≡ false → (m : Meaning) → IsMeaningOf m types
+        → (done : List Chunk) × (now.it.chunks ≡ done ++ now.chunk-iterator)
+          × AllZip (PartOf now.numbered.old.table) now.parts (map (chunk_of m) done));
+}
+
+abbrev pub program-function_places {𝓁} : program-function_places-given {𝓁, 0}
+program-function_places = record {
+  loop-callee = λ now.
+      (now.index + length now.callee-iterator ≡ length now.args.callees.now)
+      × (numbered_from now.index now.callee-iterator now.places
+          ≡ numbered_from 0 now.args.callees.now (replicate now.args.count 0));
+}
+
+abbrev pub program-function_table {𝓁} : program-function_table-given {𝓁, 0}
+program-function_table = record {
+  loop-i = λ now.
+      (length now.table ≡ now.i)
+      × (now.args.count < 2 ^ 31 → map some now.table ++ P.table_of now.i (now.args.count - now.i)
+          ≡ P.table_of 0 now.args.count);
+}
+
+abbrev pub survey-names_of {𝓁} : survey-names_of-given {𝓁, 0}
+survey-names_of = record {
+  loop-item = λ now.
+      let types = now.args.program.now.types in
+      (Extends now.args.numbered.old.table now.numbered.old.table)
+      × (Numbering now.args.numbered.old types → Each (OwnedItem types) now.args.items.now
+          → Numbering now.numbered.old types × Each (OwnedItem types) now.item-iterator)
+      × (Numbering now.args.numbered.old types → Each (OwnedItem types) now.args.items.now
+          → full now.numbered.old.table ≡ false → (m : Meaning) → IsMeaningOf m types
+          → (done : List Item) × (now.args.items.now ≡ done ++ now.item-iterator)
+            × NumberedItems now.numbered.old.table m done now.names);
+}
+
+abbrev pub laid_out {𝓁} : laid_out-given {𝓁, 0}
+laid_out = record {
+  loop-id = λ now.
+    (done : List ℕ) × (now.listed ≡ done ++ now.id-iterator)
+    × ((id : ℕ) → has now.ids (eqb id) ≡ is_among done id);
+}
+
+abbrev pub program-module_of {𝓁} : program-module_of-given {𝓁, 0}
+program-module_of = record {
+  loop-id = λ now.
+      (done : List ℕ) × (now.args.layout.now.statics ≡ done ++ now.id-iterator)
+        × Each (λ id. (it : Static) × (lookup_static now.args.shared.now.statics id ≡ some it)
+          × (it.id ≡ id)) done;
+  loop-it = λ now.
+      (done : List W.Function) × (later : List W.Function) × (helpers ≡ done ++ later)
+      × ((names : Names) → AllZip (IsSame names) now.it-iterator later)
+      × AllZip Helper now.before done;
+  loop-code = λ now.
+      (done : List Encoded) × (now.before ≡ done ++ now.code-iterator)
+      × AllZip (λ code piece. piece.code.now ≡ code) done now.functions;
+  loop-callee = λ now.
+      Before now.before
+      × ((done : List ℕ) × (now.layout.now.callees ≡ done ++ now.callee-iterator)
+        × (first : List Piece) × (last : List Piece) × (now.functions ≡ first ++ last)
+        × AllZip (λ code piece. piece.code.now ≡ code) now.before first
+        × Pieces now.things.now done last);
+}
+
+abbrev pub program-fits {𝓁} : program-fits-given {𝓁, 0}
+program-fits = record {
+  loop-instruction = λ now.
+      (done : _) × (now.code.now.body ≡ done ++ now.instruction-iterator) × All Fits done
+      × (length now.encoded.now.types < 2 ^ 32);
+}
+
+abbrev pub survey-items_of {𝓁} : survey-items_of-given {𝓁, 0}
+survey-items_of = record {
+  loop-id = λ now.
+      ((r : _) → Includes (rewritten_source now.args.source.now r).declarations now.items)
+      × Remaining now.args.source.now.declarations now.id-iterator now.seen;
+}
+
+abbrev pub survey-owns {𝓁} : survey-owns-given {𝓁, 0}
+survey-owns = record {
+  loop-item = λ now.
+    (done : List Item) × (now.args.items.now ≡ done ++ now.item-iterator)
+    × Each (OwnedItem now.types.now) done;
+}
+
+abbrev pub survey-batch_of {𝓁} : survey-batch_of-given {𝓁, 0}
+survey-batch_of = record {
+  loop-number = λ now.
+      let table = now.args.table.now in
+      let shared = now.args.shared.now in
+      let src = ready_source shared in
+      let types = now.program.types in
+      (now.program.statics ≡ record { now = shared.statics })
+      × (now.program.stack_bottom ≡ shared.mode.stack_bottom)
+      × (types.items ≡ now.args.items.now)
+      × Numbering now.numbered types × HasHandles now.handles table types
+      × ((n : ℕ) → In n now.number-iterator → In n now.args.things.now)
+      × Each (λ p. In p.0 now.args.things.now) now.made
+      × ((ids : List ℕ) → Fresh shared ids → SoundTable table → Includes src.declarations now.args.items.now
+          → Each (Valid table) now.args.things.now → full now.numbered.table ≡ false
+          → Each (Valid table) now.number-iterator × GoodBatch table src ids now.numbered.table now.made
+          × ((n : ℕ) → In n now.args.things.now → Wanted table n → In n now.number-iterator
+              ⊎ ((made : Made) × In (n, made) now.made)));
+}
+
+abbrev pub survey-impl-Things-make {𝓁} : survey-impl-Things-make-given {𝓁, 0}
+survey-impl-Things-make = record {
+  loop-number = λ now.
+      let old = now.args.self.old in
+      let current = now.self.old in
+      let shared = now.args.shared.now in
+      let wanted = now.args.wanted.now in
+      (Extends old.table current.table) × UnchangedOutside old current wanted
+      × ((n : ℕ) → In n now.number-iterator → In n wanted)
+      × ((n : ℕ) → In n now.others → In n wanted)
+      × ((ids : List ℕ) → Fresh shared ids → SoundTable old.table
+        → Each (Valid old.table) wanted → full current.table ≡ false
+        → SoundTable current.table × Each (Wanted current.table) now.others
+          × ((n : ℕ) → In n wanted → In n now.number-iterator
+            ⊎ (In n now.others ⊎ ReadyAt current (ready_source shared) ids n)));
+  loop-number-2 = λ now.
+      now.number-iterator-initial ≡ Groups now.groups ++ (now.group ++ now.number-iterator);
+  loop-batch = λ now.
+    let old = now.args.self.old in
+    let it = now.self.old in
+    let shared = now.args.shared.now in
+    let requested = now.args.wanted.now in
+    let src = ready_source shared in
+    (Extends old.table it.table) × UnchangedOutside old it requested
+    × Each (λ batch. Each (λ p. In p.0 requested) batch.made) now.batch-iterator
+    × ((ids : List ℕ) → Fresh shared ids → SoundTable old.table → Each (Valid old.table) requested
+      → full it.table ≡ false → SoundTable it.table
+        × Each (λ batch. full batch.table ≡ false → SoundTable batch.table
+          × GoodBatch it.table src ids batch.table batch.made
+          × Each (λ p. In p.0 requested × Wanted it.table p.0) batch.made) now.batch-iterator
+        × ((n : ℕ) → In n requested → ReadyAt it src ids n ⊎ PendingWork it.table src ids now.batch-iterator n));
+  loop-number-3 = λ now.
+    let old = now.args.self.old in
+    let it = now.self.old in
+    let shared = now.args.shared.now in
+    let requested = now.args.wanted.now in
+    let src = ready_source shared in
+    (Extends old.table it.table) × UnchangedOutside old it requested
+    × Each (λ p. In p.0 requested) now.number-iterator
+    × (now.self.old.table ≡ now.self-initial.old.table)
+    × ((ids : List ℕ) → Fresh shared ids → SoundTable old.table → Each (Valid old.table) requested
+      → full it.table ≡ false → SoundTable it.table
+        × GoodBatch it.table src ids now.batch.table now.batch.made
+        × Each (λ p. In p.0 requested × Wanted it.table p.0) now.batch.made
+        × Reindexed now.batch.table it.table now.numbers
+        × ((p : ℕ × Made) → In p now.number-iterator → In p now.batch.made)
+        × ((n : ℕ) → In n requested → ReadyAt it src ids n
+          ⊎ (PendingWork it.table src ids now.batch-iterator n
+            ⊎ ((made : Made) × In (n, made) now.number-iterator))));
+}
+
+abbrev pub survey-impl-Things-survey {𝓁} : survey-impl-Things-survey-given {𝓁, 0}
+survey-impl-Things-survey = record {
+  loop-id = λ now.
+    let table = now.self.old.table in
+    (now.args.firsts.now ≡ [ now.args.shared.now.source.now.main ]
+      → SoundTable now.args.self.old.table → full table ≡ false
+      → SoundTable table × ((now.callees ≡ [] × now.id-iterator ≡ now.args.firsts.now)
+        ⊎ ((n : ℕ) × (now.callees ≡ [ n ]) × (now.id-iterator ≡ [])
+          × IsNumber table n (I.function_item (record { id = now.args.shared.now.source.now.main; generic_args = [] })))));
+  loop-id-2 = λ now.
+    let table = now.self.old.table in
+    (now.args.firsts.now ≡ [ now.args.shared.now.source.now.main ]
+      → SoundTable now.args.self.old.table → full table ≡ false
+      → SoundTable table × Base table now.callees now.wave
+        × ((id : ℕ) → In id now.args.statics.now → In id now.id-iterator
+          ⊎ ((n : ℕ) × In n now.wave × IsNumber table n (I.static_item id))));
+  loop-wave = λ now.
+    let shared = now.args.shared.now in
+    let ids = now.args.statics.now in
+    (IfSome now.items (Includes (ready_source shared).declarations))
+    × (now.args.firsts.now ≡ [ shared.source.now.main ]
+      → SoundTable now.args.self.old.table → Fresh shared ids → full now.self.old.table ≡ false
+      → SoundTable now.self.old.table × Seen now.seen now.found
+        × Waves shared now.self.old ids now.callees now.found now.wave);
+  loop-number = λ now.
+    let old = now.found in
+    let before = now.number-iterator-initial in
+    let kept = old ++ now.wanted in
+    let table = now.self.old.table in
+    (Seen now.seen-initial old → Unique old → SoundTable table → Each (Valid table) before → Seen now.seen kept × Unique kept × Each (Valid table) now.wanted
+      × ContainsAll now.wanted before × ContainsAll now.number-iterator before
+      × ContainsAll before (kept ++ now.number-iterator));
+  loop-it = λ now.
+    let things = now.self.old in
+    let wave = now.wave in
+    (ContainsAll now.it-iterator wave)
+    × ((n : ℕ) → In n wave → In n now.it-iterator
+        ⊎ ((made : Made) → at_number things.made n ≡ some made → ContainsAll made.names now.next))
+    × ((n : ℕ) → In n now.next → (key : ℕ) × In key wave
+        × ((made : Made) × (at_number things.made key ≡ some made) × In n made.names));
+  loop-it-2 = λ now. map (λ pair. pair.1) now.order ++ now.it-iterator ≡ now.found;
+  loop-it-3 = λ now.
+    let head = now.callees-initial in
+    let done = now.callees ++ now.datums in
+    let rest = map (λ pair. pair.1) now.it-iterator in
+    (now.args.firsts.now ≡ [ now.args.shared.now.source.now.main ]
+      → SoundTable now.args.self.old.table → Fresh now.args.shared.now now.args.statics.now → full now.self.old.table ≡ false
+      → (main : ℕ) × (head ≡ [ main ]) × (tail : List ℕ) × (now.callees ≡ main ∷ tail)
+        × Unique done × Unique rest × ContainsAll (done ++ rest) now.found
+        × ContainsAll now.found (done ++ rest)
+        × ((n : ℕ) → In n done → In n rest → n ≡ main));
 }

@@ -5,14 +5,14 @@
 
 `codegen` is a backend in Rattle. `backend` is by77er's backend in AnTT, which has a proof: `module_meets_claim`, and
 `module_meets_claim_checked` for optimized programs, say that a module that `module_of` gives keeps what is proved of
-the program's MIR. `codegen` is meant to give the same bytes. Nothing proves that yet, so `rattle build --target
-wasm32` needs `--unproved`, and no step that makes or checks a proof takes the target.
+the program's MIR. `codegen` proves that `compile` gives those bytes for some layout. The passes
+before it and the verdict still need proofs. `rattle build --target wasm32` needs `--unproved`.
 
 ## What is trusted until then
 
-- **The parts of `codegen` still unchecked [below](#in-this-order)**. Steps 1–7 establish agreement for
-  the encoder, helpers, word operations, commands, instruction selection and the code of functions. For whole programs,
-  `tests/compare.py` computes `backend` with `antt nf` and compares the bytes. A match says nothing about another program.
+- **Cached builds.** `rattle build` uses `compile_again`. For whole programs, `tests/compare.py` computes
+  `backend` with `antt nf` and compares the bytes. `tests/all.sh` also compares the build with the fresh module
+  from `compile_with_layout`. These tests cover only the programs they run.
 - **`input` and `compiler/cli/rattle/src/build/wasm.rt`**, which pick the passes that run before, and refuse programs.
 - **The compiler itself,** as in any `--unproved` build: the front end, and the passes as they were run.
 - **What by77er's proof trusts too:** the model of WebAssembly, the runtime that runs the module, and the host
@@ -21,16 +21,21 @@ wasm32` needs `--unproved`, and no step that makes or checks a proof takes the t
 
 ## The theorem that lets `--unproved` go
 
-For a source `it` and layout `layout` that stand for the arguments, and `module_bytes` what `wasm32::compile` gives:
-
 ```
-pub fn compile(source: &Source<'_>, rewrites: Rewrites) -> Result<Compiled, Error>
-    ensures { IfOk result λ it. ∃ layout. bytes_of (source_of limits indices main) layout ≡ it.module
-        × (¬ it.module ≡ []) × AreIndices limits crates own main layout.statics }
+pub fn compile(source: &Source<'_>, rewrites: Rewrites, pool: &Pool) -> Result<Compiled, Error>
+    ensures { IfOk result λ it. SameFile source.now rewrites it.module }
 ```
 
-where `indices` is `with_inputs own`, or `checked_indices (sunk_indices (with_inputs own))` for `-O3`. The layout is
-only a hint: by77er's theorem holds for every one that `module_of` takes, so nothing has to be proved about the order in `survey.rt`.
+The `fresh` flag in `laid_out` separates `compile` and `compile_again`. The contract covers only the fresh path,
+which `compile_with_layout` also takes. `compile` writes a stub for a function with an unproved system call.
+`compile_again` can reuse earlier work and retry with `all_calls`.
+
+`SameFile` in `codegen/specs/File.antt` gives a layout and a module that `module_of` returns for the rewritten
+source. The file is `encoded_as true` of that module. The statics in layout order are the source's statics
+followed by the loader's. A repeated static id, a collision with the loader or a key that differs from the
+static's own id gives `Error::Static`.
+
+By77er's theorem holds for every layout that `module_of` takes, so `survey.rt` can choose the order of the functions.
 The layout also has `choices`, which say for each function which homes it keeps in locals, or that it is a stub. They are hints too:
 `compiled_with` checks the homes, and a stub only overflows. So nothing has to be proved about how `bodies/choices.rt`
 and `bodies/uses.rt` pick, and they can change without a change in `backend`.
@@ -65,13 +70,15 @@ what the AnTT function gives, or `None` where that gives `none`. Step 4 proves a
 - [x] 7. `bodies.rt`, `bodies/functions.rt` and the rest of `bodies/`: the same function, for the homes that `Choice` says.
       `None` stands for a stub and promises nothing. Which functions compile is still covered by tests.
       `bodies/uses.rt` and `bodies/choices.rt` pick the homes, and need nothing but step 0.
-- [ ] 8. `mini/data.rt`, `loading.rt`, `table.rt`, `survey.rt`, `program.rt`: the same data and the same module.
+- [x] 8. `mini/data.rt`, `loading.rt`, `table.rt`, `survey.rt`, `program.rt`: the same data and the same module.
       The data of statics, tables and thread locals is proved, including the loader's statics. For each datum
       that codegen gives, the alignment, size and bytes agree at every placement of the items it names.
       The loader's arrays have their types inside, and ours name them by a term: other syntax, but the same data.
+      For a fresh program, `survey` numbers the items and `module_of` proves that the bytes agree for that layout.
 - [x] 9. `resume.rt`, `sinking.rt`, `checks.rt`: the same MIR.
-- [ ] 10. `lib.rt`: the theorem above. Its second half is done: `goals/wasm32/specs/Claim.antt` proves that the claim
-      follows from it. What that leaves to trust is under "What the claim says of a file".
+- [x] 10. `lib.rt`: the theorem above. `goals/wasm32/src/file.rt` drops the error and proves `IsModuleOf` using
+      `AreIndices` for the crates that the source lists. `goals/wasm32/specs/Claim.antt` proves that the claim follows.
+      What that leaves to trust is under "What the claim says of a file".
 - [ ] 11. `input` and `build/wasm.rt`: that what is pruned and optimized before stands for the program (`ArePassed`).
       `units` in `input/src/lib.rt` ensures it. `input/src/again.rt` has to give what `pruning` gives.
 - [ ] 12. `verdict --target wasm32`, which writes a module only with the theorem. Then `--unproved` isn't needed.
@@ -85,8 +92,7 @@ shows that these definitions and the encoder's contracts meet.
 
 ## What the claim says of a file
 
-`IsModuleOf` in `goals/wasm32/specs/Module.antt` says what a file of `codegen` is. `Claim.antt` there proves what follows,
-and nothing proves yet that `compile` gives such a file:
+`IsModuleOf` in `goals/wasm32/specs/Module.antt` says what a file of `codegen` is. `Claim.antt` there proves what follows:
 
 | Rewrites | The claim is verified of | Theorem of by77er's |
 |---|---|---|
@@ -123,7 +129,7 @@ These need a lemma of their own, not just an induction along both functions.
 | `sinking.rt` goes on after a window | starts over without it | If the rest fails, both fail |
 | `mini/data/scalars.rt` `scalar_bytes`, `restricted` | `by_semantics` encodes a value by the semantics | One case for each scalar type |
 | `survey.rt` compiles a function once, with the numbers of functions, addresses and types left open, and `encoder.rt` `close` fills them in | `function_code` takes the places | The places are used only as numbers in the code (`number_code`, `call`), and every item that code names has one |
-| `lib.rt` `compile_again` takes what an earlier build made of an item | makes all of them | An item's contents depend only on the sources that `sources.rt` lists, and those are compared byte by byte |
+| `lib.rt` `compile_again` takes what an earlier build made of an item | makes all of them | The cached path compares the sources that `sources.rt` lists byte by byte. The proof uses the fresh path |
 | `encoder.rt` `code` has a stack | recurs | The same steps in the same order |
 | `table.rt` makes a type's steps of `mix` into one | goes through them all | Each step is `so_far * a + b` modulo a number. It only picks a layout |
 | All of `codegen` adds and multiplies with `saturating_…` | natural numbers | A module's sizes are far below 2^64, and `module_of` refuses 2^31 |
@@ -150,23 +156,19 @@ Each contract has premises, and whoever calls it owes them:
   a type with no number, as the code does. The bytes are then equal, and wrong in both. `HasAllNumbers` there says that
   nothing is missing: each item of a hole is one of the piece's names, each name has a place, and each of the code's
   types is in the module's list. No contract of `encoder.rt` asks for it, since none needs it to be equal.
-  **`program.rt` (step 8) has to prove the first two for every piece**, and the theorem about `compile` has to use
-  them. Nobody owes the third: `have_numbers` in `codegen/proofs/Functions.antt` proves it of every list that
-  `Types::of` gives.
-- **The module is the same** (`IsModule`). Step 8 owes that the imports, the table, the pages and the data are those of
+  Step 8 proves the first two for every piece of a fresh program. Nobody owes the third: `have_numbers` in
+  `codegen/proofs/Functions.antt` proves it of every list that `Types::of` gives.
+- **The module is the same** (`IsModule`). Step 8 proves that the imports, the table, the pages and the data are those of
   the module that `module_of` gives, that no global is there, and that each piece's code is what `Encoded::of` gave for
   a function with the same types, locals and tokens.
-- **The file has less than 2^32 bytes.** Nothing in `codegen` tests this yet. It is a premise about the result, so that
-  the caller can: **`program.rt` has to look at the length of what `encoded_as_importing` gives, and
-  refuse the module** if it isn't below 2^32. From it follow the bounds on the number of types, on the table and on the
+- **The file has less than 2^32 bytes.** `program.rt` checks the length of what `encoded_as_importing` gives and
+  refuses the module if it isn't below 2^32. From it follow the bounds on the number of types, on the table and on the
   size of each section.
-- **Data begins below 2^32** (`DataFit`). `module_of` bounds the data by 2^31, so step 8 can show it.
-- **The constants of an `i32` are below 2^32** (`Fits`). `selecting.rt` and `words.rt` (step 6) owe that.
-- **Sizes.** A function's code names fewer than 2^32 types (`TypesFit`). `module_of` doesn't give this: it bounds the
-  data and the places by 2^31, and not the size of the code. So `codegen` has to test it, or show it from the size of
-  what it wrote.
+- **Data begins below 2^32** (`DataFit`). Step 8 uses the bound of 2^31 on the data in `module_of`.
+- **Constants and sizes.** `fits` checks that each `i32` constant is below 2^32 (`Fits`) and that each function's
+  code names fewer than 2^32 types (`TypesFit`).
 - **Sums that stop.** `names_in` adds a place to the image's start, and to the first own function's number, and stops
-  at 2^64 - 1, as the code does. AnTT's encoder adds natural numbers. Step 8 has to show that no sum reaches that.
+  at 2^64 - 1, as the code does. AnTT's encoder adds natural numbers. Step 8 shows that no sum reaches that.
 
 **A library module has no counterpart in AnTT**, whose encoder writes programs only. So `encoded_library` can't be
 shown to be the same as anything. Its contract has the premises above about holes, data and the file's length, which
@@ -195,8 +197,8 @@ tokens of AnTT's nested code (`IsCode` in `codegen/specs/Same.antt`).
   Where selects would depend on it, `select_code` gives up, and `compiled_in` compiles the function again with no home in
   a local: then no arm sets one, so there are no such selects. That costs speed, but makes no stub.
 - **A system call without a proof** (`UNPROVED_CALLS` in `calls.rt`) has no number in AnTT, so `function_code` gives `None`
-  for a function that makes one. `survey.rt` then compiles it with `all_calls`, of which nothing is proved. Step 8 has to
-  leave such a function a stub in a module that a verdict writes.
+  for a function that makes one. `survey.rt` leaves it a stub on the fresh path. Only a cached build retries with
+  `all_calls`.
 - **A function numbers only the items that its own code names**, while AnTT's `Places` are the whole program's. So
   `Stands` speaks of numbered items, and each word and command has to name only those.
 - **`selecting.rt` is proved in two steps**: it computes what `codegen/specs/Selecting.antt` says of lists, and
@@ -212,7 +214,7 @@ tokens of AnTT's nested code (`IsCode` in `codegen/specs/Same.antt`).
   nothing, since `try_view` can fail for a handle from another table. For example, to skip a constant write, step 4
   first requires a view and then uses `integer_of` to show that the destination holds no number.
 
-## What the last theorem still has to discharge
+## What the proof of a fresh file discharges
 
 The parts are proved one by one, and a contract may ask for something that only a later part can show. None of these may
 stay as a condition for users: the theorem in step 10 has none of them.
@@ -278,7 +280,7 @@ needn't give the same.
   - as in `WasmBackend.Bodies`: `entry_words`, `numbered_from`, `stub`, `compiled_with`, `compiled_in`, `function_code`
   - as in `RattleMini.Control`: `compiled`, `or_stub`
   - otherwise: `function_code_with` (`function_code`, also for a library and for calls without a proof)
-  - proved: all but `or_stub`, which step 8 uses
+  - proved: all, with `all_calls` off for a fresh program
 - [ ] **`bodies/uses.rt`**
   - as in `WasmBackend.Bodies`: `local_uses`, `operand_uses`, `rvalue_uses`, `statement_uses`, `body_uses`, `parameter_uses`, `float_depths`, `kept_parts`
   - as in `RattleMini.Code`: `merged`
@@ -299,8 +301,8 @@ needn't give the same.
 - [x] **`leb.rt`**
   - as in `Wasm.Leb`: `unsigned_leb`, `signed_leb`, `u32`, `s32`, `s33`, `s64`
   - otherwise: `power` (`2 ^ n`)
-- [ ] **`lib.rt`**
-  - otherwise: `rewritten` (`resumed`, which a coroutine's term applies, and then `swept`); `swept` (`sink_function` (Sinking), then `check_function` (Checks)); `starts_thread` (none: it only refuses); `builds_tables` (none: it only refuses); `has_all_tables` (none: it only refuses); `compile` (`bytes_of`); `compile_with_layout` (`bytes_of`); `compile_again` (`bytes_of`, whatever `kept` holds); `new` (a constructor); `laid_out` (`bytes_of` of `source_of … (with_inputs …)`); `answer` (none: it only refuses); `next_number` (none: a number for a new item); `number_at` (none: the number of a table's entry); `compile_library` (none: the way in to `library.rt`); `system_calls` (none: only a library module is refused for them)
+- [x] **`lib.rt`**
+  - otherwise: `rewritten` (`resumed`, which a coroutine's term applies, and then `swept`); `swept` (`sink_function` (Sinking), then `check_function` (Checks)); `starts_thread` (none: it only refuses); `builds_tables` (none: it only refuses); `has_all_tables` (none: it only refuses); `crate_statics` (the source's statics in order); `all_statics` (those statics followed by the loader's); `functions_of` (the first function for each id); `compile` (`SameFile`); `compile_with_layout` (the fresh path with a listing); `compile_again` (none: a cached build); `new` (a constructor); `laid_out` (`SameFile` for a fresh program); `answer` (none: it only refuses); `next_number` (none: a number for a new item); `number_at` (none: the number of a table's entry); `compile_library` (none: the way in to `library.rt`); `system_calls` (none: only a library module is refused for them)
 - [ ] **`library.rt`**
   - otherwise: `check_slices` (none: only a library module uses it, and no proof of a program needs it); `compare` (the same); `element_size` (the same); `end` (the same); `float_type` (the same); `function_made` (the same); `functions` (the same); `give` (the same); `host_function` (the same); `int` (the same); `int_size` (the same); `is_not_empty` (the same); `map_code` (the same); `mode_of` (the same); `module_of` (the same); `number_passing` (the same); `op` (the same); `order_callees` (the same); `outside_of` (the same); `pages_for` (the same); `panics` (the same); `parameter` (the same); `passing` (the same); `reason_of` (the same); `refused` (the same); `signature_of` (the same); `store` (the same); `term_of` (the same); `types` (the same); `word` (the same); `wrapper` (the same)
 - [ ] **`listing.rt`**
@@ -399,9 +401,9 @@ needn't give the same.
   - otherwise: `vector` (as in `encoder.rt`); `name_section` (none: only `--wasm-names` uses it, after the module)
 - [ ] **`nans.rt`**
   - otherwise: `canonical` (none: only a library module with `--wasm-canonical-nans` uses it); `changed` (the same); `makes` (the same); `takes_any` (the same); `with_canonical_nans` (the same)
-- [ ] **`program.rt`**
+- [x] **`program.rt`**
   - as in `WasmBackend.Program`: `datum_of`, `laid`, `data_bytes`, `main_is_first`, `pieces_of` (whose steps are those of before), `module_of`, `entry`
-  - otherwise: `text` (a message); `fmt` (a message); `describe` (a message); `size_of` (`total`); `set_place` (how `numbered` and `laid` add places); `place_of` (`find`); `mode_of` (the stack's end is a constant there)
+  - otherwise: `text` (a message); `fmt` (a message); `describe` (a message); `size_of` (`total`); `fits` (checks `Fits` and `TypesFit`); `function_places` (`numbered_from` starting at zero); `function_table` (`table_of` starting at the first own function); `write_parts` (the bytes of the parts at their places); `set_place` (how `numbered` and `laid` add places); `place_of` (`find`); `mode_of` (the stack's end is a constant there)
 - [x] **`resume.rt`**
   - otherwise: `from_label` (`or_abort` of `from_label` in `RattleDenotation.Coroutine`); `abort` (`or_abort none` there); `entries` (as there, without the last arm); `resumed` (as there); `seek` (the search in `from_label`, with a stack); `enter` (its step in `inside`); `enter_arms` (its step in `inside_arms`); `what_is_left` (what `from_label` gives); `held` (the end of `inside` there); `push_all` (`append` there)
   - proved: all of it, and that it ends
@@ -413,14 +415,15 @@ needn't give the same.
   - otherwise: `head_ok` (what `sink_statement` asks before it goes into a statement); `leaves_alone` (what `window` asks of an assignment); `window_at` (the start of `window`, with `prefixed`); `sink_to_nested` (`sink_body` up to a statement with others in it); `begin_side` (the side in `window`); `after_side` (the rest of `window`); `next_arm` (`sink_statement` of a `Switch`); `go_on` (the rest of `sink_body`); `statement` (the statement that builds the value); `has` (the predicate `dead`)
 - [ ] **`sources.rt`**
   - otherwise: `new` (a constructor); `now` (a field); `add` (none: this file only says what a later build can keep); `declaration` (none: the same); `function` (none: the same); `numbers_of` (none: the same); `function_at` (a lookup in the program); `is_full` (none: there are too many items to number); `take` (none: the same); `set_names` (none: the same); `take_declaration` (none: the same); `deepen` (none: the same); `note_shapes` (none: the same); `deep` (none: the same); `shape_stamp` (none: the same); `shapes_stamp` (none: the same); `stamp` (none: the same); `add_terms` (none: the same); `ids_of_function` (none: the same); `ids_of_declaration` (none: the same)
-- [ ] **`survey.rt`**
+- [x] **`survey.rt`**
   - as in `RattleMini.Survey`: `survey`
-  - otherwise: `function_at` (a lookup in the program); `function_of` (`function_code`, with its items by number); `datum_made` (`datum_of`, likewise); `batch_of` (some of both); `renumber` (none: from one table's numbers to another's); `items_of` (the program's `types` and `impls`); `is_good` (none: whether an earlier build's item will do); `new` (a constructor); `made` (a lookup); `put` (an insertion); `is_full` (none: `survey` then refuses the program); `make` (`function_code` and `datum_of`, on several threads); `reached_from` (none: it only decides what is refused); `is_empty_table` (none: it only refuses); `names_empty_table` (none: it only refuses); `mark` (an insertion in a set); `has` (a lookup)
+  - otherwise: `function_at` (a lookup in the program); `function_of` (`function_code`, with its items by number); `owns` (checks that the handles belong to the program's types); `names_of` (the numbers of the named items); `renumber_parts` (moves each pointer to its number in the combined table); `datum_made` (`datum_of`, likewise); `batch_of` (some of both); `renumber` (none: from one table's numbers to another's); `items_of` (the program's `types` and `impls`); `is_good` (none: whether an earlier build's item will do); `new` (a constructor); `made` (a lookup); `put` (an insertion); `is_full` (none: `survey` then refuses the program); `make` (`function_code` and `datum_of`, on several threads); `reached_from` (none: it only decides what is refused); `is_empty_table` (none: it only refuses); `names_empty_table` (none: it only refuses); `mark` (an insertion in a set); `has` (a lookup)
 - [x] **`syntax.rt`**
   - as in `Wasm.Syntax`: `plain`
   - as in `RattleMini.Words`: `then`
   - otherwise: `push_if` (a `W.if`); `push_block_loop` (`W.block` of a `W.loop`)
 - [ ] **`table.rt`**
+  - proved: the numbering and its meaning for fresh programs. Hashes only guide the choice of layout.
   - as in `RattleMini.Linker.Directory`: `scalar_number`, `hash`
   - otherwise: `and` (`mix`); `then` (two steps of `mix`); `from` (steps of `mix`); `times_plus` (a step of `mix`); `mix_of` (`mix_type`, looked up); `mix_all` (`mix_types`); `add_shape` (`mix_type`, a type at a time); `add_thing` (`hash`); `new` (a constructor); `shapes` (a field); `things` (a field); `shape` (a lookup); `thing` (a lookup); `is_full` (none: there are too many); `take_in` (none: from one table's numbers to another's); `renumbered` (none: the same); `all_renumbered` (none: the same); `arguments_of` (`layout`'s, and nothing for a foreign handle); `known_all` (none: the same); `number` (none: a type for its handle); `number_all` (none: the same); `value_of` (none: a handle for its type); `handle` (none: the same); `handles` (none: the same)
 - [x] **`words.rt`**

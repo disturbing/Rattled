@@ -179,3 +179,8 @@ IsMethod m witness trait index result =
     Gives {B = Callee} result
       (λ (it : ℕ × Vec Concrete). record { id = it.0; generic_args = map (value_of m) it.1 })
       (method_of m.program witness trait index [])
+
+abbrev pub ListsArguments : Meaning → Types.Concrete → List Concrete → Type 0
+ListsArguments m (instance_of _ args) result = args ≡ to_args (map (value_of m) result)
+ListsArguments m (witness_of _ args) result = args ≡ to_args (map (value_of m) result)
+ListsArguments _ _ _ = ⊤

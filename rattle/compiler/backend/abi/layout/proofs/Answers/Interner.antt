@@ -29,7 +29,7 @@ from RattleLanguage.Types use as_const
 from RattleLemmas.Proofs.Rules use bounds, bounds as rules, common_steps, elements
 from native.List use get_elem?-eq-get_or, length, set
 from std.Bool use false
-from std.List use [], append_assoc, ◌++◌, ◌∷◌
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌
 from std.Option use none
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -216,6 +216,7 @@ interner-impl-Interner-listed-loop-left-preserved known =
     record {
       left = each_rest _ _ _ left;
       known = rw known.push.ensures.value (each_with_last _ _ _ so_far.known (left _ (0, refl)));
+      values = λ m explains. grind (usual, so_far.values m explains, append_assoc);
     }
 
 pub interner-impl-Interner-stacked-loop-self-init :
@@ -320,3 +321,7 @@ interner-occupy-unreachable!abort-allowed known =
             known.requires.room in
         step-holds.1 step (grind usual) (rw step-holds.0 is_vacant) in
       absurd never
+
+pub interner-impl-Interner-listed-returns-clause-values : goal.interner-impl-Interner-listed-returns-clause-values-goal
+interner-impl-Interner-listed-returns-clause-values k m explains =
+    grind (usual, k.loop-left.invariant.values m explains, append-nil)

@@ -1,9 +1,21 @@
 -- Copyright 2026 d-rattle contributors
 -- SPDX-License-Identifier: Apache-2.0
 
-from RattleGenerated.Prelude use ThisTarget
+from RattleGenerated.Prelude use ThisTarget, Ok, Err, Result, inl, inr
+from RattleLemmas.Results use IfOk
+from Rattle.wasm32.types use Compiled, program-Error as Error
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
+from Rattle.wasm32.specs.File use Declarations, SameFile, indices_of, select
+from Rattle.wasm32.types use Source, Rewrites
+from Rattle.wasm32_goal.specs.Module use IsModuleOf, selected
+from Rattle.codegen.specs.Program use as_static, without_id, with_entry, as_type, as_impl, as_thread_local
+from std.List use List, [], map, ◌∷◌, ◌++◌
+from std.Path use ap, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use ℕ
+from Rattle.wasm_theory.specs.Backend.Loading use index_of, no_inputs
+from RattleLinuxInputs.Inputs use input_statics
 use Rattle.wasm32_goal.crate.needs {𝓁} as goal
 from Rattle.layout.specs.Handles use Meaning
 from Rattle.wasm32.specs.Commands use learn
@@ -44,3 +56,46 @@ pub bodies-function_code-returns : goal.bodies-function_code-returns-goal
 bodies-function_code-returns known = learn known.function_code.ensures.value
     λ m _ gives names frame functions id entry found is.
       code_of known.function_code.result (gives names frame functions id entry found (named_in is))
+
+
+
+selected_same : {X : Type 0} (pick : Declaration → Option X) (ds : Declarations)
+    → select pick ds ≡ selected pick ds
+selected_same _ [] = refl
+selected_same pick (first ∷ rest) =
+    elim (pick first.1.now) as (λ found.
+        elim found [ some x ↦ (first.0, x) ∷ select pick rest | none ↦ select pick rest ]
+        ≡ with_entry first.0 found (selected pick rest))
+      [ none ↦ selected_same pick rest | some x ↦ ap (λ xs. (first.0, x) ∷ xs) (selected_same pick rest) ]
+
+file_matches : (source : Source) (rewrites : Rewrites) (file : List ℕ)
+    → SameFile source rewrites file → IsModuleOf source rewrites file
+file_matches source rewrites file (layout, made, is_module, statics, bytes) crates lists = record {
+  indices = indices_of source;
+  layout = layout;
+  made = made;
+  is_module = is_module;
+  bytes = bytes;
+  are_indices = record {
+    types = ap index_of (selected_same as_type source.declarations ∙ lists.types);
+    impls = ap index_of (selected_same as_impl source.declarations ∙ lists.impls);
+    functions = ap index_of lists.functions;
+    thread_locals = ap index_of (selected_same as_thread_local source.declarations ∙ lists.thread_locals);
+    statics = statics ∙ ap (λ xs. xs ++ input_statics no_inputs)
+        (ap (map without_id) (selected_same as_static source.declarations) ∙ lists.statics);
+  };
+}
+
+compiled_file : (source : Source) (rewrites : Rewrites) (it : Result Compiled Error)
+    → IfOk it (λ found. SameFile source rewrites found.module)
+    → IfSome (elim it [ Ok found ↦ some found.module | Err _ ↦ none ]) (IsModuleOf source rewrites)
+compiled_file source rewrites (Ok it) same = file_matches source rewrites it.module same
+compiled_file _ _ (Err _) _ = tt
+
+pub file-compile-returns : goal.file-compile-returns-goal
+file-compile-returns k =
+    let proved = compiled_file k.args.source.now k.args.rewrites k.compile.result k.compile.ensures.value in
+    elim k.match-compile.branch [
+      | inl way ↦ rw way.value-2-is (rw way.in-Ok.is at proved)
+      | inr way ↦ rw way.value-2-is tt
+    ]

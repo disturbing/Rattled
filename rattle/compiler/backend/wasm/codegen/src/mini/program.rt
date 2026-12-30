@@ -14,7 +14,7 @@ ghost { from std.List use map };
 ghost { from Rattle.wasm32.specs.Commands use KeepsNumbers, Unchanged };
 ghost { from Rattle.wasm32.specs.Noted use IsNoted };
 ghost { from Rattle.wasm32.specs.ObjectLayout use InstanceShape };
-ghost { from Rattle.wasm32.specs.Placed use number_in };
+ghost { from Rattle.wasm32.specs.Placed use number_in, IndexedItems };
 ghost { from Rattle.wasm32.types use mini-words-Item as Item };
 ghost { use Rattle.wasm_theory.specs.Mini.Data as D };
 ghost { use Rattle.wasm_theory.specs.Mini.Layouts as L };
@@ -38,6 +38,7 @@ use std::collections::HashMap;
 pub struct Places {
     numbers: HashMap<Item, u32>,
     noted: Vec<Item>,
+    ghost invariant: { IndexedItems numbers noted },
 }
 
 impl Places {
@@ -65,6 +66,7 @@ impl Places {
 
     pub fn take_noted(&mut self) -> Vec<Item>
         ensures { (item : Item) → number_in self.new item ≡ none }
+        ensures items { IndexedItems self.old.numbers result }
     {
         self.numbers.clear();
         std::mem::take(&mut self.noted)

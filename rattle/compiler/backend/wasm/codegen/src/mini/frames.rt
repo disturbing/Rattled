@@ -74,6 +74,7 @@ pub fn padded(size: u64) -> u64
 /// The unit isn't 0: if it is, this gives 0.
 pub fn round_up(n: u64, unit: u64) -> u64
     ensures { 0 < unit → n + unit ≤ 2 ^ 64 → result ≡ C.round_up n unit }
+    ensures lower { 0 < unit → n ≤ result + unit }
 {
     if unit == 0 {
         return 0;
