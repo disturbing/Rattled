@@ -211,6 +211,7 @@ impl Kept {
     }
 }
 
+/// Unlike `compile_again`, `compile` takes the proved `fresh` path and writes a stub for a function with an unproved system call.
 pub fn compile(source: &Source<'_>, rewrites: Rewrites, pool: &Pool) -> Result<Compiled, Error>
     ensures { IfOk result λ it. SameFile source.now rewrites it.module }
 {
