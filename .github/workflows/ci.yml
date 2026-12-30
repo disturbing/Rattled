@@ -420,7 +420,7 @@ jobs:
                   if runs_on != "ubuntu-latest":
                       print(f"hygiene must run on ubuntu-latest, got {runs_on!r}")
                       fail = 1
-              if runs_on in ("battleship-rt", "battleship-16core"):
+              if str(runs_on).startswith(("battleship-rt", "battleship-16core")):
                   if_expr = " ".join(str(job.get("if") or "").split())
                   if trusted not in if_expr or event_gate not in if_expr:
                       print(
@@ -645,7 +645,7 @@ jobs:
     if: |
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       (github.event_name != 'push' || github.ref != 'refs/heads/main') && needs.hygiene.outputs.skip_heavy != 'true'
-    runs-on: battleship-rt
+    runs-on: battleship-rt-${{ github.run_id }}
     # With nothing in the cache, all tests and proofs took 130 minutes.
     timeout-minutes: 300
     steps:
