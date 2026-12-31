@@ -86,10 +86,11 @@ SYSTEMS = {
     "x86_64-linux": ("rattle",),
     "x86_64-linux-baseline": ("rattle",),  # for processors without AVX2 and what came with it
     "x86_64-windows": ("rattle.exe", "rattle_host.dll"),
+    "x86_64-windows-baseline": ("rattle.exe", "rattle_host.dll"),  # for processors without AVX2
 }
 
 # The compiler refuses proof steps for the Intel Mac target.
-PROOF_SYSTEMS = tuple(it for it in SYSTEMS if it != "x86_64-macos")
+PROOF_SYSTEMS = tuple(it for it in SYSTEMS if it not in ("x86_64-macos", "x86_64-windows-baseline"))
 
 # How each installer writes the checksum of an archive. It gets those that it can unpack.
 INSTALLERS = {
@@ -340,11 +341,13 @@ def check_names_no_folder(root):
 
 def targets_of(system):
     """Only a compiler that runs on Windows or an Intel Mac links programs for that system."""
-    return (*TARGETS, system) if system in ("x86_64-windows", "x86_64-macos") else TARGETS
+    if system.startswith("x86_64-windows"):
+        return (*TARGETS, "x86_64-windows")
+    return (*TARGETS, system) if system == "x86_64-macos" else TARGETS
 
 
 def ending_of(system):
-    return ".zip" if system == "x86_64-windows" else ".tar.xz"
+    return ".zip" if system.startswith("x86_64-windows") else ".tar.xz"
 
 
 def pack_proofs(system, proofs, checked, output, allow_dirty):

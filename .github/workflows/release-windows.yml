@@ -375,6 +375,8 @@ jobs:
           mkdir -p rattle/build
           tar --extract --gzip --file in/build.tar.gz --directory rattle/build
           OUT=windows rattle/bootstrap/windows.sh in/rattle_host.dll
+          # For processors without AVX2. No step here runs it on one: rattle/tests/windows/older is a test by hand.
+          OUT=windows-baseline rattle/bootstrap/windows.sh --cpu x86-64 in/rattle_host.dll
 
       - name: Pack it twice
         run: |
@@ -382,15 +384,17 @@ jobs:
           for folder in dist again; do
             python3 -B rattle/bootstrap/release/package.py pack --system x86_64-windows --compiler windows/rattle.exe \
               --library-compiler rattle/build/rattle --notices "$RUNNER_TEMP/notices" "$folder"
+            python3 -B rattle/bootstrap/release/package.py pack --system x86_64-windows-baseline \
+              --compiler windows-baseline/rattle.exe --library-compiler rattle/build/rattle --notices "$RUNNER_TEMP/notices" "$folder"
           done
-          cmp dist/*.zip again/*.zip
+          for archive in dist/*.zip; do cmp "$archive" "again/${archive#dist/}"; done
           python3 -B rattle/bootstrap/release/package.py finish dist
           { echo 'Packed, not published:'; echo '```'; cat dist/SHA256SUMS; ls -l dist; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: See what is in it, and make the test's modules with the Linux compiler
         run: |
           set -euo pipefail
-          unzip -q dist/*.zip -d unpacked
+          unzip -q dist/*-x86_64-windows.zip -d unpacked
           folder=$(echo unpacked/rattle-*)
           for it in bin/rattle.exe bin/rattle_host.dll library/std/src/lib.rt logic.hashes wasm/run.mjs LICENSE NOTICE \
             notices/README.md notices/toolchain/COPYRIGHT-library.html \
