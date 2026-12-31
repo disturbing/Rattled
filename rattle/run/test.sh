@@ -142,6 +142,26 @@ if [ "$(uname -s)-$(uname -m)" = Linux-x86_64 ]; then
   contains "a C function that is not offered" 125 "doesn't offer this C function" "$run" lacks.rt
 fi
 
+# The files of one system. `pick` says which of its three files was taken, and in `two` there is no file for the
+# system alone.
+system=$(uname -s | sed 's/Darwin/macos/;s/Linux/linux/')
+arch=$(uname -m | sed "s/amd64/x86_64/")
+mkdir -p per/src
+printf 'mod pick;\nmod two;\npub fn said() -> (u32, u32) { (pick::N, two::N) }\n' > per/src/lib.rt
+echo 'pub const N: u32 = 1;' > per/src/pick.rt
+echo 'pub const N: u32 = 2;' > "per/src/pick.$system.rt"
+echo 'pub const N: u32 = 3;' > "per/src/pick.$arch-$system.rt"
+echo 'pub const N: u32 = 1;' > per/src/two.rt
+echo 'pub const N: u32 = 2;' > "per/src/two.$system.rt"
+printf '#![dialect(Rust)]\nfn main() { println!("{:?}", per::said()); }\n' > systems.rt
+expect "the file of this system" 0 '(3, 2)' "$run" --library per=per systems.rt
+echo 'pub const N: u32 = "x";' > "per/src/two.$system.rt"
+contains "an error in the file of a system" 125 "two.$system.rt:1:" "$run" --library per=per systems.rt
+rm "per/src/pick.$arch-$system.rt" "per/src/two.$system.rt"
+expect "without the narrower files" 0 '(2, 1)' "$run" --library per=per systems.rt
+rm "per/src/pick.$system.rt"
+expect "with NAME.rt alone" 0 '(1, 1)' "$run" --library per=per systems.rt
+
 # The session. Its first caller only starts it, so wait until it listens.
 export RATTLE_RUN_SESSION=60
 echo 'pub fn number() -> u32 { 10 }' > helper.rt

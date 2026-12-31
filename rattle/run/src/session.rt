@@ -210,7 +210,7 @@ fn one(stream: &mut UnixStream, folder: &[u8], kept: &mut Vec<Kept>) -> std::io:
         files.push(Source { name, bytes });
         left -= 1;
     }
-    let unit = Unit { place, crate_name, root, libraries, files };
+    let unit = Unit { place, crate_name, root, libraries, files, renamed: Vec::new() };
 
     // What can't change within one compiler's run.
     let mut fixed = Vec::new();

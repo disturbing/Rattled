@@ -29,6 +29,8 @@ pub struct Unit {
     pub root: Vec<u8>,
     pub libraries: Vec<Library>,
     pub files: Vec<Source>,
+    /// Each file that is in the copy under another name than its own: the name there, and its own.
+    pub renamed: Vec<(Vec<u8>, Vec<u8>)>,
 }
 
 fn path_of(bytes: &[u8]) -> PathBuf {
@@ -58,6 +60,7 @@ impl Unit {
         let file = file.as_bytes().to_vec();
         let mut files: Vec<Source> = Vec::new();
         let mut found: Vec<Library> = Vec::new();
+        let mut renamed: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
         for word in libraries {
             let Some(at) = word.iter().position(|byte| *byte == b'=') else {
                 return Err(format!("--library takes NAME=FOLDER, not {}", shown(word)));
@@ -68,7 +71,9 @@ impl Unit {
             }
             let top = path_of(&word[at + 1..]);
             let inside = joined(b".libraries", name.as_bytes());
-            take_folder(top.as_path(), &inside, &mut files, 0)?;
+            let mut its: Vec<Source> = Vec::new();
+            take_folder(top.as_path(), &inside, &mut its, 0)?;
+            files.extend(chosen(its, compiler.target, None, &mut renamed));
             let root = ["src/lib.rt", "lib.rt"]
                 .iter()
                 .map(|it| joined(&inside, it.as_bytes()))
@@ -78,13 +83,15 @@ impl Unit {
             };
             found.push(Library { name, root });
         }
-        take_module(folder, file.clone(), true, compiler.target, &mut files)?;
+        let mut its: Vec<Source> = Vec::new();
+        take_module(folder, file.clone(), true, compiler.target, &mut its)?;
+        files.extend(chosen(its, compiler.target, Some(&file), &mut renamed));
         let stem = file.iter().position(|byte| *byte == b'.').unwrap_or(file.len());
         let mut name = crate_name(&file[..stem]);
         if found.iter().any(|library| library.name == name) || ["std", "core", "os", "heap", "alloc", "global", "access"].contains(&name.as_str()) {
             name.push_str("_script");
         }
-        Ok(Unit { place: full.as_os_str().as_bytes().to_vec(), crate_name: name, root: file, libraries: found, files })
+        Ok(Unit { place: full.as_os_str().as_bytes().to_vec(), crate_name: name, root: file, libraries: found, files, renamed })
     }
 
     pub fn key(&self, compiler: &Compiler) -> String {
@@ -169,9 +176,11 @@ fn take_module(folder: &Path, name: Vec<u8>, is_root: bool, target: &str, files:
                         file.extend_from_slice(end.as_bytes());
                         wanted.push(file);
                     }
-                    let mut own = module.clone();
-                    own.extend_from_slice(format!(".{target}.rt").as_bytes());
-                    wanted.push(own);
+                    for system in [target, system_of(target)] {
+                        let mut own = module.clone();
+                        own.extend_from_slice(format!(".{system}.rt").as_bytes());
+                        wanted.push(own);
+                    }
                 }
             }
         }
@@ -188,6 +197,67 @@ fn take_module(folder: &Path, name: Vec<u8>, is_root: bool, target: &str, files:
         }
     }
     Ok(())
+}
+
+/// `macos` of `arm64-macos`.
+fn system_of(target: &str) -> &str {
+    target.split_once('-').map_or(target, |(_, system)| system)
+}
+
+/// The one rule for files of one system, which `README.md` says: `NAME.<arch>-<os>.rt` is taken if it is there, else
+/// `NAME.<os>.rt`, else `NAME.rt`. The one that is taken goes into the copy as `NAME.rt`, and the others of these three
+/// don't go. The script's own file is what it is.
+fn chosen(files: Vec<Source>, target: &str, root: Option<&[u8]>, renamed: &mut Vec<(Vec<u8>, Vec<u8>)>) -> Vec<Source> {
+    let mut left = files;
+    let mut taken: Vec<Source> = Vec::new();
+    for system in [target, system_of(target)] {
+        let end = format!(".{system}.rt").into_bytes();
+        let mut others: Vec<Source> = Vec::new();
+        for source in left {
+            let Some(stem) = source.name.strip_suffix(end.as_slice()) else {
+                others.push(source);
+                continue;
+            };
+            if root == Some(source.name.as_slice()) {
+                others.push(source);
+                continue;
+            }
+            let mut plain = stem.to_vec();
+            plain.extend_from_slice(b".rt");
+            if !taken.iter().any(|it| it.name == plain) {
+                renamed.push((plain.clone(), source.name));
+                taken.push(Source { name: plain, bytes: source.bytes });
+            }
+        }
+        left = others;
+    }
+    left.retain(|source| !taken.iter().any(|it| it.name == source.name));
+    left.append(&mut taken);
+    left.sort_by(|one, other| one.name.cmp(&other.name));
+    left
+}
+
+/// The compiler's messages with each file under its own name.
+pub fn as_written(said: &[u8], renamed: &[(Vec<u8>, Vec<u8>)]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut at = 0;
+    while at < said.len() {
+        let starts = at == 0 || said[at - 1] == b' ' || said[at - 1] == b'\n';
+        let found = renamed.iter().find(|(there, _)| {
+            starts && said[at..].starts_with(there.as_slice()) && said.get(at + there.len()) == Some(&b':')
+        });
+        match found {
+            Some((there, own)) => {
+                out.extend_from_slice(own);
+                at += there.len();
+            }
+            None => {
+                out.push(said[at]);
+                at += 1;
+            }
+        }
+    }
+    out
 }
 
 /// The name in a line `mod NAME;`, with or without `pub`.

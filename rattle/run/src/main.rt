@@ -80,7 +80,7 @@ fn run(libraries: &[Vec<u8>], words: &[Vec<u8>]) -> Result<i32, String> {
         Some(built) => built,
         None => compile::once(&cache, &compiler, &unit)?,
     };
-    eprint!("{}", String::from_utf8_lossy(&built.said));
+    eprint!("{}", String::from_utf8_lossy(&stage::as_written(&built.said, &unit.renamed)));
     let Some(program) = built.program else {
         if let Some(sentence) = compile::not_offered(&built.said) {
             eprintln!("{sentence}");
