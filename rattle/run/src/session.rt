@@ -36,11 +36,14 @@ fn idle_seconds() -> u32 {
 }
 
 fn socket_of(folder: &[u8]) -> PathBuf {
-    PathBuf::from(OsString::from_vec(folder.to_vec())).join("session.1.socket")
+    PathBuf::from(OsString::from_vec(folder.to_vec())).join("session.2.socket")
 }
 
 /// The build by the session, if there is one and it answers. Otherwise it starts one for next time.
 pub fn build(cache: &Cache, compiler: &Compiler, unit: &Unit) -> Option<Built> {
+    if crate::compile::needs_build_of_its_own(unit) {
+        return None;
+    }
     if idle_seconds() == 0 || socket_of(cache.folder.as_os_str().as_bytes()).as_os_str().len() > LONGEST_SOCKET {
         return None;
     }
@@ -75,6 +78,7 @@ fn ask(mut stream: UnixStream, compiler: &Compiler, unit: &Unit) -> std::io::Res
     put(&mut request, &compiler.program);
     put(&mut request, &compiler.library);
     put(&mut request, &compiler.identity);
+    put(&mut request, &compiler.link);
     put(&mut request, &unit.place);
     put(&mut request, unit.crate_name.as_bytes());
     put(&mut request, &unit.root);
@@ -185,7 +189,8 @@ fn one(stream: &mut UnixStream, folder: &[u8], kept: &mut Vec<Kept>) -> std::io:
     let program = take(stream)?;
     let library = take(stream)?;
     let identity = take(stream)?;
-    let compiler = Compiler { program, library, identity, target: crate::target::TARGET };
+    let link = take(stream)?;
+    let compiler = Compiler { program, library, identity, link, target: crate::target::TARGET };
     let place = take(stream)?;
     let crate_name = text(stream)?;
     let root = take(stream)?;
@@ -211,6 +216,10 @@ fn one(stream: &mut UnixStream, folder: &[u8], kept: &mut Vec<Kept>) -> std::io:
     let mut fixed = Vec::new();
     put(&mut fixed, &compiler.identity);
     put(&mut fixed, &compiler.program);
+    // A script that begins to call C needs a compiler that was started with `--image`.
+    for word in compiler.command(&unit, true) {
+        put(&mut fixed, &word);
+    }
     put(&mut fixed, &unit.place);
     for library in &unit.libraries {
         put(&mut fixed, library.name.as_bytes());

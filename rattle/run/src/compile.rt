@@ -27,8 +27,41 @@ pub struct Compiler {
     /// The folder with the `.rti` files of the standard library.
     pub library: Vec<u8>,
     pub target: &'static str,
+    /// The file for `--image`, or nothing on a system that needs none.
+    pub link: Vec<u8>,
     /// The archive's BUILD-INFO, which names the commit and the sums of the compiler's files.
     pub identity: Vec<u8>,
+}
+
+/// `rattle-run.link/NAME` beside this program, where `build.sh` puts it.
+fn link_file() -> Result<Vec<u8>, String> {
+    if crate::target::LINK.is_empty() {
+        return Ok(Vec::new());
+    }
+    let own = crate::target::own_program().ok_or_else(|| String::from("can't find this program"))?;
+    let mut folder = own.into_os_string().into_vec();
+    folder.extend_from_slice(b".link/");
+    folder.extend_from_slice(crate::target::LINK.as_bytes());
+    Ok(folder)
+}
+
+/// Whether any file of the unit declares a C function. A file that only mentions one costs nothing but a larger program.
+fn calls_c(unit: &Unit) -> bool {
+    unit.files.iter().any(|source| source.bytes.windows(10).any(|part| part == b"extern \"C\""))
+}
+
+/// The compiler that stays (`--incremental`) takes no `--image` on x86-64 Linux, so there such a script is built alone.
+pub fn needs_build_of_its_own(unit: &Unit) -> bool {
+    crate::target::TARGET == "x86_64-linux" && calls_c(unit)
+}
+
+/// A sentence for a C function that scripts are not offered, or nothing.
+pub fn not_offered(said: &[u8]) -> Option<&'static str> {
+    if said.windows(14).any(|part| part == b".link/image la") {
+        Some("rattle run doesn't offer this C function to scripts; those that it does are named in rattle/run/image/imports.rt")
+    } else {
+        None
+    }
 }
 
 pub struct Built {
@@ -58,6 +91,7 @@ impl Compiler {
             program: program.as_os_str().as_bytes().to_vec(),
             target,
             identity,
+            link: link_file()?,
         })
     }
 
@@ -66,6 +100,10 @@ impl Compiler {
         let mut words: Vec<Vec<u8>> = vec![self.program.clone()];
         for word in ["build", "--unproved", "--checks", "all", "--library-crates", "core,os,global,access,alloc,heap,std"] {
             words.push(word.as_bytes().to_vec());
+        }
+        if !crate::target::LINK.is_empty() && calls_c(unit) {
+            words.push(b"--image".to_vec());
+            words.push(self.link.clone());
         }
         if incremental {
             words.push(b"--incremental".to_vec());

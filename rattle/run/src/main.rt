@@ -82,6 +82,9 @@ fn run(libraries: &[Vec<u8>], words: &[Vec<u8>]) -> Result<i32, String> {
     };
     eprint!("{}", String::from_utf8_lossy(&built.said));
     let Some(program) = built.program else {
+        if let Some(sentence) = compile::not_offered(&built.said) {
+            eprintln!("{sentence}");
+        }
         return Ok(NOT_RUN);
     };
     let path = cache.keep(&key, &program)?;

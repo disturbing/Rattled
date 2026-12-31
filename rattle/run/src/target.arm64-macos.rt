@@ -7,6 +7,8 @@
 
 /// The session's seconds without work, by default.
 pub const SESSION_SECONDS: u32 = 600;
+/// What a script that calls C is linked with (`--image`), in the folder `rattle-run.link` beside us. The Mac's linker takes the system's library by itself.
+pub const LINK: &str = "";
 pub const TARGET: &str = "arm64-macos";
 /// `POSIX_SPAWN_SETSID`, and on a Mac `POSIX_SPAWN_CLOEXEC_DEFAULT`, so that a session holds none of its starter's files.
 pub const OWN_SESSION: i16 = 0x4400;

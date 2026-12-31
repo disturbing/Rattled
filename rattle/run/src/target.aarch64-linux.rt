@@ -7,6 +7,8 @@
 
 /// The session's seconds without work, by default.
 pub const SESSION_SECONDS: u32 = 600;
+/// What a script that calls C is linked with (`--image`), in the folder `rattle-run.link` beside us. An empty library with the name of the system's math library, which is what the program then asks for.
+pub const LINK: &str = "libm.so.6";
 pub const TARGET: &str = "aarch64-linux";
 /// `POSIX_SPAWN_SETSID`.
 pub const OWN_SESSION: i16 = 0x80;

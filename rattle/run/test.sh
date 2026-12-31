@@ -17,7 +17,7 @@ for part in "$toolchain"/*; do
   [ "$(basename "$part")" = bin ] || ln -s "$part" "$work/top/"
 done
 mkdir "$work/top/bin"
-cp "$toolchain"/bin/* "$work/top/bin/"
+cp -R "$toolchain"/bin/* "$work/top/bin/"
 # within SECONDS WHAT COMMAND...: a command that has not ended after SECONDS is killed, and WHAT is named. macOS has no
 # `timeout`. The command's output goes to a file, never a pipe, which a process that it leaves behind would hold open.
 within() {
@@ -133,12 +133,21 @@ mkdir -m 0777 "$work/open"
 chmod 0777 "$work/open"
 contains "a folder that others can write" 125 'only you can write' env RATTLE_RUN_CACHE="$work/open" "$run" uses.rt
 
+# A script that calls C, and one of its own that becomes one. On Linux the first needs no C compiler: only a PATH with
+# nothing in it shows that.
+printf '#![dialect(Rust)]\nunsafe extern "C" { fn getpid() -> i32; fn getppid() -> i32; }\nfn main() { println!("{}", unsafe { getpid() != getppid() }); }\n' > calls.rt
+expect "a script that calls C" 0 true env PATH=/nonexistent RATTLE_RUN_CACHE="$work/cache" "$run" calls.rt
+if [ "$(uname -s)-$(uname -m)" = Linux-x86_64 ]; then
+  printf '#![dialect(Rust)]\nunsafe extern "C" { fn no_such_thing() -> i32; }\nfn main() { println!("{}", unsafe { no_such_thing() }); }\n' > lacks.rt
+  contains "a C function that is not offered" 125 "doesn't offer this C function" "$run" lacks.rt
+fi
+
 # The session. Its first caller only starts it, so wait until it listens.
 export RATTLE_RUN_SESSION=60
 echo 'pub fn number() -> u32 { 10 }' > helper.rt
 expect "the run that starts a session" 3 '10 []' "$run" tool.rt
 tries=0
-while [ ! -S "$work/cache/session.1.socket" ]; do
+while [ ! -S "$work/cache/session.2.socket" ]; do
   tries=$((tries + 1))
   [ "$tries" -lt 600 ] || { echo "FAILED: still waiting after 30 s for: the session's socket" >&2; exit 1; }
   sleep 0.05
@@ -150,6 +159,8 @@ done
 [ -n "$(ls "$work/cache/kept")" ] || { echo "FAILED: the session built nothing" >&2; failed=1; }
 echo 'pub fn number() -> u32 { "x" }' > helper.rt
 contains "a compile error through the session" 125 'helper.rt:1:' "$run" tool.rt
+printf 'unsafe extern "C" { fn getppid() -> i32; }\npub fn number() -> u32 { if unsafe { getppid() } > 0 { 12 } else { 0 } }\n' > helper.rt
+expect "a script that begins to call C, through the session" 3 '12 []' "$run" tool.rt
 printf 'mod more;\npub fn number() -> u32 { more::THIRTEEN }\n' > helper.rt
 mkdir helper
 echo 'pub const THIRTEEN: u32 = 13;' > helper/more.rt
