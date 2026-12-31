@@ -8,7 +8,7 @@
 #
 # COMPILER is a `rattle` (or `bootstrap`) that makes the objects, LINKER is the program `link_windows`. LIBDIR holds the standard library built for
 # Windows (`--target x86_64-windows`): core, os, access, heap, global, alloc and std, each with .object, .interface and .codegen-interface, as for
-# `../imports/build.sh`. RUSTC, if there is one (default `rustc` on the PATH), checks that the code in mkdll.py is what it makes of dll/image_test.rs;
+# `../imports/build.sh`. RUSTC, if it works (default `rustc` on the PATH), checks that the code in mkdll.py is what it makes of dll/image_test.rs;
 # the test does not need it.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -17,11 +17,12 @@ libs=core,os,access,heap,global,alloc,std
 options=(); for name in ${libs//,/ }; do options+=(--interface "$lib/$name.interface" --codegen-interface "$lib/$name.codegen-interface"); done
 mkdir -p "$out"
 dll=$out/image_test.dll
-if command -v "$rustc" > /dev/null; then
+# rustup leaves a `rustc` that only fails where no toolchain is set, so ask it for its version.
+if "$rustc" --version > /dev/null 2>&1; then
   python3 -B "$here/mkdll.py" "$dll" --check "$rustc"
 else
   python3 -B "$here/mkdll.py" "$dll"
-  echo "note: no $rustc, so dll/image_test.rs is not compared with the code in mkdll.py"
+  echo "note: no working $rustc, so dll/image_test.rs is not compared with the code in mkdll.py"
 fi
 
 compile() { # NAME SOURCE
