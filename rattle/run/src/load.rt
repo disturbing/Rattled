@@ -1,0 +1,13 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Becomes a program that was built. Here the system runs the file; `load.arm64-macos.rt` says why a Mac doesn't.
+
+#![dialect(Rust)]
+
+/// Returns only if that fails, with the status to end with.
+pub fn become_program(path: &[u8], _bytes: &[u8], words: &[Vec<u8>]) -> i32 {
+    crate::sys::replace_process(path, words);
+    eprintln!("error: can't run {}", String::from_utf8_lossy(path));
+    126
+}

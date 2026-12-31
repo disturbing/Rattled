@@ -1,0 +1,93 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! `rattle run FILE.rt [ARGS...]`: builds the file, and the modules that it names beside it, keeps the program, and runs
+//! it, with runtime checks. No theorem covers what it builds, and none covers this program. It uses no network.
+//!
+//! - A first line `#!/path/to/rattle-run` works, though the compiler refuses one.
+//! - The cache is `$RATTLE_RUN_CACHE`, or `rattle/run` in the user's cache folder, with `$RATTLE_RUN_CACHE_MB` (512) of
+//!   programs. Only its user can write there.
+//! - A session keeps a compiler for the scripts that were lately edited, and ends after `$RATTLE_RUN_SESSION` seconds
+//!   without work: by default 600, and 0, which starts none, on x86-64 Linux and on an Intel
+//!   Mac, whose compiler takes no `--incremental` yet. Its first caller doesn't wait for it, and one that can't reach it
+//!   builds by itself.
+//! - On a Mac with Apple silicon the built program runs **from this process's memory** (`load.arm64-macos.rt`).
+//!   Elsewhere the file is run.
+//! - `rattle` is `$RATTLE`, or the one beside this program, as in a release archive.
+
+#![dialect(Rust)]
+
+mod cache;
+mod compile;
+mod load;
+mod session;
+mod sha;
+mod stage;
+mod sys;
+mod target;
+
+use std::ffi::OsString;
+use std::os::unix::ffi::OsStringExt;
+
+const USAGE: &str = "usage: rattle run [--library NAME=FOLDER]... [--] FILE.rt [ARGS...]";
+
+/// The status of a run that ran no program: the compiler's for a failed build, and ours for the rest.
+const NOT_RUN: i32 = 125;
+
+fn main() {
+    let mut words: Vec<Vec<u8>> = std::env::args_os().skip(1).map(OsString::into_vec).collect();
+    if words.len() == 2 && words[0].as_slice() == b"--session" {
+        session::serve(&words[1]);
+        return;
+    }
+    let mut libraries: Vec<Vec<u8>> = Vec::new();
+    while !words.is_empty() {
+        if words[0].as_slice() == b"--library" && words.len() > 1 {
+            words.remove(0);
+            libraries.push(words.remove(0));
+        } else if words[0].as_slice() == b"--" {
+            words.remove(0);
+            break;
+        } else if words[0].starts_with(b"-") {
+            eprintln!("{USAGE}");
+            std::process::exit(NOT_RUN);
+        } else {
+            break;
+        }
+    }
+    if words.is_empty() {
+        eprintln!("{USAGE}");
+        std::process::exit(NOT_RUN);
+    }
+    match run(&libraries, &words) {
+        Ok(never) => std::process::exit(never),
+        Err(why) => {
+            eprintln!("error: {why}");
+            std::process::exit(NOT_RUN);
+        }
+    }
+}
+
+/// Builds or finds the program of `words[0]` and becomes it. It returns only a status for a build that failed.
+fn run(libraries: &[Vec<u8>], words: &[Vec<u8>]) -> Result<i32, String> {
+    let compiler = compile::Compiler::find()?;
+    let unit = stage::Unit::read(&words[0], libraries, &compiler)?;
+    let cache = cache::Cache::open()?;
+    let key = unit.key(&compiler);
+    if let Some((path, bytes)) = cache.find(&key) {
+        return Ok(load::become_program(&path, &bytes, words));
+    }
+    let built = match session::build(&cache, &compiler, &unit) {
+        Some(built) => built,
+        None => compile::once(&cache, &compiler, &unit)?,
+    };
+    eprint!("{}", String::from_utf8_lossy(&stage::as_written(&built.said, &unit.renamed)));
+    let Some(program) = built.program else {
+        if let Some(sentence) = compile::not_offered(&built.said) {
+            eprintln!("{sentence}");
+        }
+        return Ok(NOT_RUN);
+    };
+    let path = cache.keep(&key, &program)?;
+    Ok(load::become_program(&path, &program, words))
+}

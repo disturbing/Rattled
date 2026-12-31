@@ -1,0 +1,294 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! What goes into one program: the file, the modules that it names beside it, and the library folders. All is read
+//! once, hashed, and compiled from a copy of what was read, so the cache's name is of exactly what was compiled.
+
+#![dialect(Rust)]
+
+use crate::compile::Compiler;
+use std::ffi::OsString;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::path::{Path, PathBuf};
+
+pub struct Source {
+    /// Its path in the copy, with `/` between the parts.
+    pub name: Vec<u8>,
+    pub bytes: Vec<u8>,
+}
+
+pub struct Library {
+    pub name: String,
+    pub root: Vec<u8>,
+}
+
+pub struct Unit {
+    /// Where the script is, for the name of its session.
+    pub place: Vec<u8>,
+    pub crate_name: String,
+    pub root: Vec<u8>,
+    pub libraries: Vec<Library>,
+    pub files: Vec<Source>,
+    /// Each file that is in the copy under another name than its own: the name there, and its own.
+    pub renamed: Vec<(Vec<u8>, Vec<u8>)>,
+}
+
+fn path_of(bytes: &[u8]) -> PathBuf {
+    PathBuf::from(OsString::from_vec(bytes.to_vec()))
+}
+
+fn shown(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn joined(folder: &[u8], name: &[u8]) -> Vec<u8> {
+    let mut out = folder.to_vec();
+    if !out.is_empty() {
+        out.push(b'/');
+    }
+    out.extend_from_slice(name);
+    out
+}
+
+impl Unit {
+    pub fn read(script: &[u8], libraries: &[Vec<u8>], compiler: &Compiler) -> Result<Unit, String> {
+        let path = path_of(script);
+        let full = std::fs::canonicalize(path.as_path()).map_err(|error| format!("{}: {error}", shown(script)))?;
+        let (Some(folder), Some(file)) = (full.parent(), full.file_name()) else {
+            return Err(format!("{}: not a file", shown(script)));
+        };
+        let file = file.as_bytes().to_vec();
+        let mut files: Vec<Source> = Vec::new();
+        let mut found: Vec<Library> = Vec::new();
+        let mut renamed: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+        for word in libraries {
+            let Some(at) = word.iter().position(|byte| *byte == b'=') else {
+                return Err(format!("--library takes NAME=FOLDER, not {}", shown(word)));
+            };
+            let name = shown(&word[..at]);
+            if name != crate_name(&word[..at]) || name == "std" || name == "core" {
+                return Err(format!("{name} can't name a library"));
+            }
+            let top = path_of(&word[at + 1..]);
+            let inside = joined(b".libraries", name.as_bytes());
+            let mut its: Vec<Source> = Vec::new();
+            take_folder(top.as_path(), &inside, &mut its, 0)?;
+            files.extend(chosen(its, compiler.target, None, &mut renamed));
+            let root = ["src/lib.rt", "lib.rt"]
+                .iter()
+                .map(|it| joined(&inside, it.as_bytes()))
+                .find(|it| files.iter().any(|source| source.name == *it));
+            let Some(root) = root else {
+                return Err(format!("{}: has neither src/lib.rt nor lib.rt", shown(&word[at + 1..])));
+            };
+            found.push(Library { name, root });
+        }
+        let mut its: Vec<Source> = Vec::new();
+        take_module(folder, file.clone(), true, compiler.target, &mut its)?;
+        files.extend(chosen(its, compiler.target, Some(&file), &mut renamed));
+        let stem = file.iter().position(|byte| *byte == b'.').unwrap_or(file.len());
+        let mut name = crate_name(&file[..stem]);
+        if found.iter().any(|library| library.name == name) || ["std", "core", "os", "heap", "alloc", "global", "access"].contains(&name.as_str()) {
+            name.push_str("_script");
+        }
+        Ok(Unit { place: full.as_os_str().as_bytes().to_vec(), crate_name: name, root: file, libraries: found, files, renamed })
+    }
+
+    pub fn key(&self, compiler: &Compiler) -> String {
+        let mut all: Vec<u8> = Vec::new();
+        put(&mut all, b"rattle run 1");
+        put(&mut all, &compiler.identity);
+        put(&mut all, compiler.target.as_bytes());
+        put(&mut all, self.crate_name.as_bytes());
+        put(&mut all, &self.root);
+        for library in &self.libraries {
+            put(&mut all, library.name.as_bytes());
+            put(&mut all, &library.root);
+        }
+        for source in &self.files {
+            put(&mut all, &source.name);
+            put(&mut all, &source.bytes);
+        }
+        crate::sha::hex(&all)
+    }
+}
+
+/// One string with its length before it, so that no two lists of strings give the same bytes.
+pub fn put(out: &mut Vec<u8>, bytes: &[u8]) {
+    out.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+    out.extend_from_slice(bytes);
+}
+
+fn crate_name(stem: &[u8]) -> String {
+    let mut name = String::new();
+    for byte in stem {
+        if byte.is_ascii_alphanumeric() || *byte == b'_' {
+            name.push(*byte as char);
+        } else {
+            name.push('_');
+        }
+    }
+    if name.is_empty() || name.as_bytes()[0].is_ascii_digit() {
+        name.insert(0, '_');
+    }
+    name
+}
+
+/// A shebang line, which the compiler refuses, becomes an empty one, so that every line keeps its number.
+fn without_shebang(mut bytes: Vec<u8>) -> Vec<u8> {
+    if bytes.starts_with(b"#!") && !bytes.starts_with(b"#![") {
+        let end = bytes.iter().position(|byte| *byte == b'\n').unwrap_or(bytes.len());
+        bytes.drain(..end);
+    }
+    bytes
+}
+
+/// Takes the file `name` of `folder`, and each file that a `mod` line of it may name. A file that isn't there is left
+/// to the compiler to name.
+fn take_module(folder: &Path, name: Vec<u8>, is_root: bool, target: &str, files: &mut Vec<Source>) -> Result<(), String> {
+    if files.iter().any(|source| source.name == name) {
+        return Ok(());
+    }
+    let path = folder.join(path_of(&name));
+    let bytes = std::fs::read(path.as_path()).map_err(|error| format!("{}: {error}", shown(&name)))?;
+    let bytes = if is_root { without_shebang(bytes) } else { bytes };
+    let slash = name.iter().rposition(|byte| *byte == b'/');
+    let above: Vec<u8> = slash.map_or(Vec::new(), |at| name[..at].to_vec());
+    let base = &name[slash.map_or(0, |at| at + 1)..];
+    let stem = &base[..base.iter().position(|byte| *byte == b'.').unwrap_or(base.len())];
+    // The folder of this file's modules: its own for the root and a mod.rs, and one with its name for the rest.
+    let below = if is_root || stem == b"mod" { above.clone() } else { joined(&above, stem) };
+    let mut wanted: Vec<Vec<u8>> = Vec::new();
+    let mut given: Option<Vec<u8>> = None;
+    for line in bytes.split(|byte| *byte == b'\n') {
+        let line = line.trim_ascii();
+        if let Some(rest) = line.strip_prefix(b"#[path = \"") {
+            if let Some(end) = rest.iter().position(|byte| *byte == b'"') {
+                given = Some(joined(&above, &rest[..end]));
+            }
+        } else if let Some(module) = module_of(line) {
+            match given.take() {
+                Some(path) => wanted.push(path),
+                None => {
+                    let module = joined(&below, module);
+                    for end in [".rt", ".rs", "/mod.rs"] {
+                        let mut file = module.clone();
+                        file.extend_from_slice(end.as_bytes());
+                        wanted.push(file);
+                    }
+                    for system in [target, system_of(target)] {
+                        let mut own = module.clone();
+                        own.extend_from_slice(format!(".{system}.rt").as_bytes());
+                        wanted.push(own);
+                    }
+                }
+            }
+        }
+    }
+    for file in &wanted {
+        if file.split(|byte| *byte == b'/').any(|part| part == b"..") || file.starts_with(b"/") {
+            return Err(format!("{}: a module outside the script's folder; make it a --library", shown(file)));
+        }
+    }
+    files.push(Source { name, bytes });
+    for file in wanted {
+        if folder.join(path_of(&file)).is_file() {
+            take_module(folder, file, false, target, files)?;
+        }
+    }
+    Ok(())
+}
+
+/// `macos` of `arm64-macos`.
+fn system_of(target: &str) -> &str {
+    target.split_once('-').map_or(target, |(_, system)| system)
+}
+
+/// The one rule for files of one system, which `README.md` says: `NAME.<arch>-<os>.rt` is taken if it is there, else
+/// `NAME.<os>.rt`, else `NAME.rt`. The one that is taken goes into the copy as `NAME.rt`, and the others of these three
+/// don't go. The script's own file is what it is.
+fn chosen(files: Vec<Source>, target: &str, root: Option<&[u8]>, renamed: &mut Vec<(Vec<u8>, Vec<u8>)>) -> Vec<Source> {
+    let mut left = files;
+    let mut taken: Vec<Source> = Vec::new();
+    for system in [target, system_of(target)] {
+        let end = format!(".{system}.rt").into_bytes();
+        let mut others: Vec<Source> = Vec::new();
+        for source in left {
+            let Some(stem) = source.name.strip_suffix(end.as_slice()) else {
+                others.push(source);
+                continue;
+            };
+            if root == Some(source.name.as_slice()) {
+                others.push(source);
+                continue;
+            }
+            let mut plain = stem.to_vec();
+            plain.extend_from_slice(b".rt");
+            if !taken.iter().any(|it| it.name == plain) {
+                renamed.push((plain.clone(), source.name));
+                taken.push(Source { name: plain, bytes: source.bytes });
+            }
+        }
+        left = others;
+    }
+    left.retain(|source| !taken.iter().any(|it| it.name == source.name));
+    left.append(&mut taken);
+    left.sort_by(|one, other| one.name.cmp(&other.name));
+    left
+}
+
+/// The compiler's messages with each file under its own name.
+pub fn as_written(said: &[u8], renamed: &[(Vec<u8>, Vec<u8>)]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut at = 0;
+    while at < said.len() {
+        let starts = at == 0 || said[at - 1] == b' ' || said[at - 1] == b'\n';
+        let found = renamed.iter().find(|(there, _)| {
+            starts && said[at..].starts_with(there.as_slice()) && said.get(at + there.len()) == Some(&b':')
+        });
+        match found {
+            Some((there, own)) => {
+                out.extend_from_slice(own);
+                at += there.len();
+            }
+            None => {
+                out.push(said[at]);
+                at += 1;
+            }
+        }
+    }
+    out
+}
+
+/// The name in a line `mod NAME;`, with or without `pub`.
+fn module_of(line: &[u8]) -> Option<&[u8]> {
+    let line = line.strip_prefix(b"pub ").or_else(|| line.strip_prefix(b"pub(crate) ")).unwrap_or(line);
+    let name = line.strip_prefix(b"mod ")?.strip_suffix(b";")?.trim_ascii();
+    let is_name = !name.is_empty() && name.iter().all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_');
+    if is_name { Some(name) } else { None }
+}
+
+/// Every source of a library, in the order of the names.
+fn take_folder(folder: &Path, inside: &[u8], files: &mut Vec<Source>, depth: u32) -> Result<(), String> {
+    let named = |error: std::io::Error| format!("{}: {error}", folder.display());
+    let mut names: Vec<Vec<u8>> = Vec::new();
+    for entry in std::fs::read_dir(folder).map_err(named)? {
+        names.push(entry.map_err(named)?.file_name().into_vec());
+    }
+    names.sort();
+    for name in names {
+        if name.starts_with(b".") {
+            continue;
+        }
+        let path = folder.join(path_of(&name));
+        if path.is_dir() {
+            if depth < 16 {
+                take_folder(path.as_path(), &joined(inside, &name), files, depth + 1)?;
+            }
+        } else if name.ends_with(b".rt") || name.ends_with(b".rs") {
+            let bytes = std::fs::read(path.as_path()).map_err(named)?;
+            files.push(Source { name: joined(inside, &name), bytes });
+        }
+    }
+    Ok(())
+}

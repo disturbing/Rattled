@@ -1,0 +1,294 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A kept compiler for each script that was lately edited, so that the next edit rebuilds only what it reaches. One
+//! process per user serves them over a socket in a folder that only this user can enter. It ends by itself after a while
+//! without work. All of it may fail: then the caller builds by itself.
+
+#![dialect(Rust)]
+
+use crate::cache::Cache;
+use crate::compile::{Built, Compiler};
+use crate::stage::{put, Library, Source, Unit};
+use std::ffi::OsString;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
+use std::time::Duration;
+
+/// A script waits this long for the session before it builds by itself.
+const PATIENCE: u64 = 20;
+const KEPT_COMPILERS: usize = 4;
+/// One request may take the session this long. A compiler that hangs ends it.
+const REQUEST_SECONDS: u32 = 60;
+/// A socket's path may not be longer on any system.
+const LONGEST_SOCKET: usize = 103;
+/// The most that one message may hold.
+const MOST: u64 = 1 << 30;
+
+fn idle_seconds() -> u32 {
+    match std::env::var("RATTLE_RUN_SESSION") {
+        Ok(text) => text.parse::<u32>().unwrap_or(crate::target::SESSION_SECONDS),
+        Err(_why) => crate::target::SESSION_SECONDS,
+    }
+}
+
+fn socket_of(folder: &[u8]) -> PathBuf {
+    PathBuf::from(OsString::from_vec(folder.to_vec())).join("session.2.socket")
+}
+
+/// The build by the session, if there is one and it answers. Otherwise it starts one for next time.
+pub fn build(cache: &Cache, compiler: &Compiler, unit: &Unit) -> Option<Built> {
+    if crate::compile::needs_build_of_its_own(unit) {
+        return None;
+    }
+    if idle_seconds() == 0 || socket_of(cache.folder.as_os_str().as_bytes()).as_os_str().len() > LONGEST_SOCKET {
+        return None;
+    }
+    let folder = cache.folder.as_os_str().as_bytes();
+    let Ok(stream) = UnixStream::connect(socket_of(folder).as_path()) else {
+        start(folder);
+        return None;
+    };
+    match ask(stream, compiler, unit) {
+        Ok(built) => Some(built),
+        Err(_why) => None,
+    }
+}
+
+fn start(folder: &[u8]) {
+    let Some(own) = crate::target::own_program() else {
+        return;
+    };
+    let Ok(nothing) = std::fs::File::options().read(true).write(true).open("/dev/null") else {
+        return;
+    };
+    let words = [own.into_os_string().into_vec(), b"--session".to_vec(), folder.to_vec()];
+    let streams = [nothing.as_raw_fd(), nothing.as_raw_fd(), nothing.as_raw_fd()];
+    // A session is only for speed, so a system that starts none still runs the script.
+    if crate::sys::start(&words, streams, true).is_err() {}
+}
+
+fn ask(mut stream: UnixStream, compiler: &Compiler, unit: &Unit) -> std::io::Result<Built> {
+    stream.set_read_timeout(Some(Duration::from_secs(PATIENCE)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(PATIENCE)))?;
+    let mut request = Vec::new();
+    put(&mut request, &compiler.program);
+    put(&mut request, &compiler.library);
+    put(&mut request, &compiler.identity);
+    put(&mut request, &compiler.link);
+    put(&mut request, &unit.place);
+    put(&mut request, unit.crate_name.as_bytes());
+    put(&mut request, &unit.root);
+    put(&mut request, &(unit.libraries.len() as u64).to_le_bytes());
+    for library in &unit.libraries {
+        put(&mut request, library.name.as_bytes());
+        put(&mut request, &library.root);
+    }
+    put(&mut request, &(unit.files.len() as u64).to_le_bytes());
+    for source in &unit.files {
+        put(&mut request, &source.name);
+        put(&mut request, &source.bytes);
+    }
+    stream.write_all(&request)?;
+    let is_built = take(&mut stream)?;
+    let said = take(&mut stream)?;
+    let program = take(&mut stream)?;
+    let program = if is_built.as_slice() == b"ok" { Some(program) } else { None };
+    Ok(Built { program, said })
+}
+
+fn bad() -> std::io::Error {
+    std::io::Error::from(std::io::ErrorKind::InvalidData)
+}
+
+fn take(stream: &mut UnixStream) -> std::io::Result<Vec<u8>> {
+    let mut length = [0u8; 8];
+    stream.read_exact(&mut length)?;
+    let length = u64::from_le_bytes(length);
+    if length > MOST {
+        return Err(bad());
+    }
+    let mut bytes = vec![0u8; length as usize];
+    stream.read_exact(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn count(stream: &mut UnixStream) -> std::io::Result<u64> {
+    let bytes = take(stream)?;
+    let Ok(bytes) = <[u8; 8]>::try_from(bytes.as_slice()) else {
+        return Err(bad());
+    };
+    Ok(u64::from_le_bytes(bytes))
+}
+
+fn text(stream: &mut UnixStream) -> std::io::Result<String> {
+    match String::from_utf8(take(stream)?) {
+        Ok(text) => Ok(text),
+        Err(_why) => Err(bad()),
+    }
+}
+
+/// One running `rattle build --incremental`.
+struct Kept {
+    name: String,
+    folder: PathBuf,
+    files: Vec<Vec<u8>>,
+    input: std::io::PipeWriter,
+    output: BufReader<std::io::PipeReader>,
+    child: i32,
+}
+
+impl Kept {
+    /// Reads up to the line that ends a build. An end of the output means that the compiler is gone.
+    fn answer(&mut self) -> std::io::Result<(bool, Vec<u8>)> {
+        let mut said = Vec::new();
+        loop {
+            let mut line = Vec::new();
+            if self.output.read_until(b'\n', &mut line)? == 0 {
+                return Err(bad());
+            }
+            if line.as_slice() == b"ok\n" {
+                return Ok((true, said));
+            }
+            if line.as_slice() == b"failed\n" {
+                return Ok((false, said));
+            }
+            said.extend_from_slice(&line);
+        }
+    }
+}
+
+fn begin(folder: PathBuf, name: String, compiler: &Compiler, unit: &Unit) -> std::io::Result<Kept> {
+    let (input_end, input) = std::io::pipe()?;
+    let (output, output_end) = std::io::pipe()?;
+    std::env::set_current_dir(folder.as_path())?;
+    let streams = [input_end.as_raw_fd(), output_end.as_raw_fd(), output_end.as_raw_fd()];
+    let child = match crate::sys::start(&compiler.command(unit, true), streams, false) {
+        Ok(child) => child,
+        Err(_why) => return Err(bad()),
+    };
+    let files = unit.files.iter().map(|source| source.name.clone()).collect();
+    Ok(Kept { name, folder, files, input, output: BufReader::new(output), child })
+}
+
+/// Ends the compiler: without input it stops.
+fn end(kept: Kept) {
+    let Kept { input, output, child, folder, name: _, files: _ } = kept;
+    drop(input);
+    drop(output);
+    crate::sys::wait(child);
+    if std::fs::remove_dir_all(folder.as_path()).is_err() {}
+}
+
+fn one(stream: &mut UnixStream, folder: &[u8], kept: &mut Vec<Kept>) -> std::io::Result<()> {
+    stream.set_read_timeout(Some(Duration::from_secs(PATIENCE)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(PATIENCE)))?;
+    let program = take(stream)?;
+    let library = take(stream)?;
+    let identity = take(stream)?;
+    let link = take(stream)?;
+    let compiler = Compiler { program, library, identity, link, target: crate::target::TARGET };
+    let place = take(stream)?;
+    let crate_name = text(stream)?;
+    let root = take(stream)?;
+    let mut libraries = Vec::new();
+    let mut left = count(stream)?;
+    while left > 0 {
+        let name = text(stream)?;
+        let root = take(stream)?;
+        libraries.push(Library { name, root });
+        left -= 1;
+    }
+    let mut files = Vec::new();
+    let mut left = count(stream)?;
+    while left > 0 {
+        let name = take(stream)?;
+        let bytes = take(stream)?;
+        files.push(Source { name, bytes });
+        left -= 1;
+    }
+    let unit = Unit { place, crate_name, root, libraries, files, renamed: Vec::new() };
+
+    // What can't change within one compiler's run.
+    let mut fixed = Vec::new();
+    put(&mut fixed, &compiler.identity);
+    put(&mut fixed, &compiler.program);
+    // A script that begins to call C needs a compiler that was started with `--image`.
+    for word in compiler.command(&unit, true) {
+        put(&mut fixed, &word);
+    }
+    put(&mut fixed, &unit.place);
+    for library in &unit.libraries {
+        put(&mut fixed, library.name.as_bytes());
+        put(&mut fixed, &library.root);
+    }
+    let name = crate::sha::hex(&fixed);
+    let work = PathBuf::from(OsString::from_vec(folder.to_vec())).join("kept").join(name.as_str());
+
+    let found = kept.iter().position(|it| it.name == name);
+    let (mut compiling, is_new) = match found {
+        Some(at) => (kept.remove(at), false),
+        None => {
+            if kept.len() >= KEPT_COMPILERS {
+                end(kept.remove(0));
+            }
+            if work.exists() {
+                std::fs::remove_dir_all(work.as_path())?;
+            }
+            if crate::cache::private(work.as_path()).is_err() || crate::compile::write_copy(work.as_path(), &unit, &[]).is_err() {
+                return Err(bad());
+            }
+            (begin(work.clone(), name, &compiler, &unit)?, true)
+        }
+    };
+    if !is_new {
+        if crate::compile::write_copy(work.as_path(), &unit, &compiling.files).is_err() {
+            return Err(bad());
+        }
+        compiling.files = unit.files.iter().map(|source| source.name.clone()).collect();
+        compiling.input.write_all(b"\n")?;
+    }
+    let (is_built, said) = match compiling.answer() {
+        Ok(answer) => answer,
+        Err(error) => {
+            // The caller builds by itself, and says what is wrong.
+            end(compiling);
+            return Err(error);
+        }
+    };
+    let program = if is_built { std::fs::read(work.join("program.out").as_path())? } else { Vec::new() };
+    kept.push(compiling);
+    let mut reply = Vec::new();
+    put(&mut reply, if is_built { b"ok".as_slice() } else { b"failed".as_slice() });
+    put(&mut reply, &crate::compile::without_note(&said));
+    put(&mut reply, &program);
+    stream.write_all(&reply)
+}
+
+/// The session's process.
+pub fn serve(folder: &[u8]) {
+    let socket = socket_of(folder);
+    if UnixStream::connect(socket.as_path()).is_ok() {
+        return;
+    }
+    if std::fs::remove_file(socket.as_path()).is_err() {}
+    let Ok(listener) = UnixListener::bind(socket.as_path()) else {
+        return;
+    };
+    let idle = idle_seconds();
+    let mut kept: Vec<Kept> = Vec::new();
+    loop {
+        // The alarm ends the process, whether it waits for work or for a compiler that hangs. Its compilers then
+        // find their input closed.
+        crate::sys::end_in(idle);
+        let Ok((mut stream, _)) = listener.accept() else {
+            return;
+        };
+        crate::sys::end_in(REQUEST_SECONDS);
+        // The caller sees a closed connection, and builds by itself.
+        if one(&mut stream, folder, &mut kept).is_err() {}
+    }
+}
