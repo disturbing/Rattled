@@ -1,0 +1,160 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The compiler beside us, and one build of it.
+
+#![dialect(Rust)]
+
+use crate::cache::Cache;
+use crate::stage::Unit;
+use std::ffi::OsString;
+use std::os::fd::AsRawFd;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::path::{Path, PathBuf};
+
+const LIBRARY_CRATES: [(&str, &str); 7] = [
+    ("core", ""),
+    ("os", ",core"),
+    ("global", ",core"),
+    ("access", ",core,os"),
+    ("alloc", ",core,global"),
+    ("heap", ",core,os,access,alloc"),
+    ("std", ",core,os,access,heap,global,alloc"),
+];
+
+pub struct Compiler {
+    pub program: Vec<u8>,
+    /// The folder with the `.rti` files of the standard library.
+    pub library: Vec<u8>,
+    pub target: &'static str,
+    /// The archive's BUILD-INFO, which names the commit and the sums of the compiler's files.
+    pub identity: Vec<u8>,
+}
+
+pub struct Built {
+    pub program: Option<Vec<u8>>,
+    /// What the compiler had to say.
+    pub said: Vec<u8>,
+}
+
+impl Compiler {
+    /// `$RATTLE`, or the `rattle` beside this program, as an installed archive has them.
+    pub fn find() -> Result<Compiler, String> {
+        let program = match std::env::var_os("RATTLE") {
+            Some(path) => PathBuf::from(path),
+            None => {
+                let own = crate::target::own_program().ok_or_else(|| String::from("can't find this program; set RATTLE"))?;
+                own.parent().map_or(PathBuf::from("rattle"), |folder| folder.join("rattle"))
+            }
+        };
+        let program = std::fs::canonicalize(program.as_path()).map_err(|error| format!("no compiler at {}: {error}", program.display()))?;
+        let Some(top) = program.parent().and_then(Path::parent) else {
+            return Err(format!("{} is in no archive's bin/", program.display()));
+        };
+        let identity = std::fs::read(top.join("BUILD-INFO").as_path()).map_err(|error| format!("{}: no BUILD-INFO: {error}", top.display()))?;
+        let target = crate::target::TARGET;
+        Ok(Compiler {
+            library: top.join("lib").join(target).as_os_str().as_bytes().to_vec(),
+            program: program.as_os_str().as_bytes().to_vec(),
+            target,
+            identity,
+        })
+    }
+
+    /// The command that builds `unit`, run in the folder of the copy.
+    pub fn command(&self, unit: &Unit, incremental: bool) -> Vec<Vec<u8>> {
+        let mut words: Vec<Vec<u8>> = vec![self.program.clone()];
+        for word in ["build", "--unproved", "--checks", "all", "--library-crates", "core,os,global,access,alloc,heap,std"] {
+            words.push(word.as_bytes().to_vec());
+        }
+        if incremental {
+            words.push(b"--incremental".to_vec());
+        }
+        for word in ["--crate-name", unit.crate_name.as_str(), "--output", "program.out"] {
+            words.push(word.as_bytes().to_vec());
+        }
+        for (name, below) in LIBRARY_CRATES {
+            let mut word = format!("{name}=").into_bytes();
+            word.extend_from_slice(&self.library);
+            word.extend_from_slice(format!("/{name}.rti{below}").as_bytes());
+            words.push(word);
+        }
+        let mut below = String::from(",core,std");
+        for library in &unit.libraries {
+            let mut word = format!("{}=", library.name).into_bytes();
+            word.extend_from_slice(&library.root);
+            word.extend_from_slice(below.as_bytes());
+            words.push(word);
+            below.push(',');
+            below.push_str(&library.name);
+        }
+        let mut word = format!("{}=", unit.crate_name).into_bytes();
+        word.extend_from_slice(&unit.root);
+        word.extend_from_slice(below.as_bytes());
+        words.push(word);
+        words
+    }
+}
+
+/// The compiler's words without the note that each unproved build ends with.
+pub fn without_note(said: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for line in said.split_inclusive(|byte| *byte == b'\n') {
+        if !line.starts_with(b"note: this build checks no proof") {
+            out.extend_from_slice(line);
+        }
+    }
+    out
+}
+
+/// Writes the copy into `folder`, leaving alone each file that already has these bytes, and removes what the unit no
+/// longer has.
+pub fn write_copy(folder: &Path, unit: &Unit, before: &[Vec<u8>]) -> Result<(), String> {
+    let named = |error: std::io::Error| format!("can't write into {}: {error}", folder.display());
+    for source in &unit.files {
+        let path = folder.join(PathBuf::from(OsString::from_vec(source.name.clone())));
+        if let Ok(old) = std::fs::read(path.as_path()) {
+            if old == source.bytes {
+                continue;
+            }
+        }
+        if let Some(above) = path.parent() {
+            std::fs::create_dir_all(above).map_err(named)?;
+        }
+        std::fs::write(path.as_path(), source.bytes.as_slice()).map_err(named)?;
+    }
+    for name in before {
+        if !unit.files.iter().any(|source| source.name == *name) {
+            let path = folder.join(PathBuf::from(OsString::from_vec(name.clone())));
+            std::fs::remove_file(path.as_path()).map_err(named)?;
+        }
+    }
+    Ok(())
+}
+
+/// One build from nothing, in a folder of this process.
+pub fn once(cache: &Cache, compiler: &Compiler, unit: &Unit) -> Result<Built, String> {
+    let folder = cache.work()?;
+    let built = in_folder(folder.as_path(), compiler, unit);
+    if let Err(error) = std::fs::remove_dir_all(folder.as_path()) {
+        eprintln!("warning: can't remove {}: {error}", folder.display());
+    }
+    built
+}
+
+fn in_folder(folder: &Path, compiler: &Compiler, unit: &Unit) -> Result<Built, String> {
+    let named = |error: std::io::Error| format!("can't write into {}: {error}", folder.display());
+    write_copy(folder, unit, &[])?;
+    let said = std::fs::File::create(folder.join("said").as_path()).map_err(named)?;
+    let nothing = std::fs::File::open("/dev/null").map_err(named)?;
+    // The compiler names files as it was given them, so it runs in the copy. The program runs where we were.
+    let here = std::env::current_dir().map_err(named)?;
+    std::env::set_current_dir(folder).map_err(named)?;
+    let streams = [nothing.as_raw_fd(), said.as_raw_fd(), said.as_raw_fd()];
+    let child = crate::sys::start(&compiler.command(unit, false), streams, false)?;
+    let is_built = crate::sys::wait(child);
+    std::env::set_current_dir(here.as_path()).map_err(named)?;
+    let said = without_note(&std::fs::read(folder.join("said").as_path()).map_err(named)?);
+    let program = if is_built { Some(std::fs::read(folder.join("program.out").as_path()).map_err(named)?) } else { None };
+    Ok(Built { program, said })
+}

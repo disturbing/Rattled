@@ -1,0 +1,134 @@
+#!/bin/sh
+# Copyright 2026 d-rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+# test.sh TOOLCHAIN: builds rattle-run with the compiler of an unpacked release archive, in a folder of its own, and
+# runs scripts with it. No proof step and no network. It needs what build.sh needs.
+set -eu
+[ $# = 1 ] || { echo "usage: test.sh TOOLCHAIN" >&2; exit 2; }
+here=$(cd "$(dirname "$0")" && pwd -P)
+# A short path: a socket's may not be long.
+work=$(mktemp -d /tmp/rattle-run.XXXXXXXX)
+work=$(cd "$work" && pwd -P)
+trap 'pkill -f "$work/" 2>/dev/null || true; rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+mkdir "$work/top" "$work/scripts" "$work/lib" "$work/lib/src"
+toolchain=$(cd "$1" && pwd -P)
+for part in "$toolchain"/*; do
+  [ "$(basename "$part")" = bin ] || ln -s "$part" "$work/top/"
+done
+mkdir "$work/top/bin"
+cp "$toolchain"/bin/* "$work/top/bin/"
+"$here/build.sh" "$toolchain" "$work/top/bin/rattle-run" 2>/dev/null
+run=$work/top/bin/rattle-run
+export RATTLE_RUN_CACHE="$work/cache"
+
+failed=0
+# expect NAME STATUS OUTPUT COMMAND...: the command ends with STATUS and prints exactly OUTPUT, errors included.
+expect() {
+  name=$1 status=$2 output=$3
+  shift 3
+  got=0
+  said=$("$@" 2>&1) || got=$?
+  if [ "$got" != "$status" ] || [ "$said" != "$output" ]; then
+    echo "FAILED: $name: status $got, expected $status; printed:" >&2
+    printf '%s\n' "$said" >&2
+    failed=1
+  fi
+}
+# contains NAME STATUS PART COMMAND...: the same, but the output only has to contain PART.
+contains() {
+  name=$1 status=$2 part=$3
+  shift 3
+  got=0
+  said=$("$@" 2>&1) || got=$?
+  case $said in *"$part"*) [ "$got" = "$status" ] && return ;; esac
+  echo "FAILED: $name: status $got, expected $status and \"$part\"; printed:" >&2
+  printf '%s\n' "$said" >&2
+  failed=1
+}
+
+cd "$work/scripts"
+cat > tool.rt <<END
+#!$run
+#![dialect(Rust)]
+mod helper;
+fn main() {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    println!("{} {:?}", helper::number(), words);
+    std::process::exit(3);
+}
+END
+chmod +x tool.rt
+echo 'pub fn number() -> u32 { 7 }' > helper.rt
+
+export RATTLE_RUN_SESSION=0
+expect "shebang, module, words, status" 3 '7 ["one", "two words"]' ./tool.rt one "two words"
+expect "from the cache" 3 '7 ["-x", "--library"]' "$run" tool.rt -x --library
+echo 'pub fn number() -> u32 { 8 }' > helper.rt
+expect "an edited module" 3 '8 []' "$run" tool.rt
+echo 'pub fn number() -> u32 { "x" }' > helper.rt
+contains "a compile error" 125 'helper.rt:1:' "$run" tool.rt
+echo 'pub fn number() -> u32 { 9 }' > helper.rt
+for program in "$work"/cache/programs/*; do
+  case $program in *.sum) ;; *) echo damaged > "$program" ;; esac
+done
+expect "a damaged program is built again" 3 '9 []' "$run" tool.rt
+
+cat > panic.rt <<'END'
+#![dialect(Rust)]
+fn main() {
+    let list = vec![1, 2, 3];
+    let at = std::env::args().count() + 8;
+    println!("{}", list[at]);
+}
+END
+got=0
+"$run" panic.rt > panic.out 2>&1 || got=$?
+[ "$got" != 0 ] || { echo "FAILED: a panic ends with status 0" >&2; failed=1; }
+contains "a panic names its place" 0 'panic.rt:5:' cat panic.out
+
+cat > local.rt <<'END'
+#![dialect(Rust)]
+use std::cell::Cell;
+thread_local! { static COUNT: Cell<u32> = Cell::new(4); }
+fn main() {
+    println!("{}", COUNT.with(|count| count.get()));
+}
+END
+expect "a thread local" 0 4 "$run" local.rt
+
+printf '#![dialect(Rust)]\npub fn twice(n: u32) -> u32 { 2 * n }\n' > "$work/lib/src/lib.rt"
+printf '#![dialect(Rust)]\nfn main() { println!("{}", double::twice(21)); }\n' > uses.rt
+expect "a library folder" 0 42 "$run" --library double="$work/lib" uses.rt
+
+mkdir -m 0777 "$work/open"
+chmod 0777 "$work/open"
+contains "a folder that others can write" 125 'only you can write' env RATTLE_RUN_CACHE="$work/open" "$run" uses.rt
+
+# The session. Its first caller only starts it, so wait until it listens.
+export RATTLE_RUN_SESSION=60
+echo 'pub fn number() -> u32 { 10 }' > helper.rt
+expect "the run that starts a session" 3 '10 []' "$run" tool.rt
+tries=0
+while [ ! -S "$work/cache/session.1.socket" ]; do
+  tries=$((tries + 1))
+  [ "$tries" -lt 600 ] || { echo "FAILED: no session" >&2; exit 1; }
+  sleep 0.05
+done
+for number in 11 12; do
+  echo "pub fn number() -> u32 { $number }" > helper.rt
+  expect "an edit through the session" 3 "$number []" "$run" tool.rt
+done
+[ -n "$(ls "$work/cache/kept")" ] || { echo "FAILED: the session built nothing" >&2; failed=1; }
+echo 'pub fn number() -> u32 { "x" }' > helper.rt
+contains "a compile error through the session" 125 'helper.rt:1:' "$run" tool.rt
+printf 'mod more;\npub fn number() -> u32 { more::THIRTEEN }\n' > helper.rt
+mkdir helper
+echo 'pub const THIRTEEN: u32 = 13;' > helper/more.rt
+expect "a new module through the session" 3 '13 []' "$run" tool.rt
+pkill -f "$work/top/bin/rattle-run --session" || { echo "FAILED: no session to end" >&2; failed=1; }
+echo 'pub fn number() -> u32 { 14 }' > helper.rt
+expect "after the session died" 3 '14 []' "$run" tool.rt
+
+[ "$failed" = 0 ] && echo "rattle-run: all passed"
+exit "$failed"

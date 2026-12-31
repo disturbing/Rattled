@@ -1,0 +1,140 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The programs that were built, by the hash of all that went into them. Only its user can write there, and a
+//! program is run only if it has the sum that was written with it.
+
+#![dialect(Rust)]
+
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+const DEFAULT_MEGABYTES: u64 = 512;
+
+pub struct Cache {
+    pub folder: PathBuf,
+}
+
+/// Makes `folder` for this user alone, and refuses one that another user could have written into.
+pub fn private(folder: &Path) -> Result<(), String> {
+    let named = |error: std::io::Error| format!("{}: {error}", folder.display());
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true).mode(0o700).create(folder).map_err(named)?;
+    let found = std::fs::symlink_metadata(folder).map_err(named)?;
+    if !found.is_dir() || found.uid() != crate::sys::user() || found.mode() & 0o022 != 0 {
+        return Err(format!("{}: not a folder that only you can write; remove it, or set RATTLE_RUN_CACHE", folder.display()));
+    }
+    Ok(())
+}
+
+impl Cache {
+    pub fn open() -> Result<Cache, String> {
+        let folder = match (std::env::var_os("RATTLE_RUN_CACHE"), std::env::var_os("XDG_CACHE_HOME"), std::env::var_os("HOME")) {
+            (Some(folder), _, _) => PathBuf::from(folder),
+            (None, Some(folder), _) => PathBuf::from(folder).join("rattle").join("run"),
+            (None, None, Some(home)) => PathBuf::from(home).join(".cache").join("rattle").join("run"),
+            (None, None, None) => return Err(String::from("set HOME or RATTLE_RUN_CACHE")),
+        };
+        if !folder.is_absolute() {
+            return Err(String::from("the cache's folder has to be an absolute path"));
+        }
+        private(folder.as_path())?;
+        private(folder.join("programs").as_path())?;
+        Ok(Cache { folder })
+    }
+
+    /// A new folder for one build.
+    pub fn work(&self) -> Result<PathBuf, String> {
+        let folder = self.folder.join(format!("work-{}", std::process::id()));
+        private(folder.as_path())?;
+        Ok(folder)
+    }
+
+    fn program(&self, key: &str) -> PathBuf {
+        self.folder.join("programs").join(key)
+    }
+
+    /// The kept program of `key`, if it is whole.
+    pub fn find(&self, key: &str) -> Option<(Vec<u8>, Vec<u8>)> {
+        let path = self.program(key);
+        let sum_path = self.program(&format!("{key}.sum"));
+        let Ok(sum) = std::fs::read(sum_path.as_path()) else {
+            return None;
+        };
+        let Ok(bytes) = std::fs::read(path.as_path()) else {
+            return None;
+        };
+        if crate::sha::hex(&bytes).as_bytes() != sum.as_slice() {
+            return None;
+        }
+        // For the order of removal. A cache that can't be touched still serves.
+        if let Ok(file) = std::fs::File::options().write(true).open(sum_path.as_path()) {
+            if file.set_modified(SystemTime::now()).is_err() {}
+        }
+        Some((std::os::unix::ffi::OsStringExt::into_vec(path.into_os_string()), bytes))
+    }
+
+    pub fn keep(&self, key: &str, bytes: &[u8]) -> Result<Vec<u8>, String> {
+        let path = self.program(key);
+        let named = |error: std::io::Error| format!("can't write {}: {error}", path.display());
+        let part = self.program(&format!("{key}.part-{}", std::process::id()));
+        let mut options = std::fs::File::options();
+        std::os::unix::fs::OpenOptionsExt::mode(options.write(true).create(true).truncate(true), 0o700);
+        let mut file = options.open(part.as_path()).map_err(named)?;
+        std::io::Write::write_all(&mut file, bytes).map_err(named)?;
+        drop(file);
+        std::fs::rename(part.as_path(), path.as_path()).map_err(named)?;
+        std::fs::write(self.program(&format!("{key}.sum")).as_path(), crate::sha::hex(bytes).as_bytes()).map_err(named)?;
+        self.trim(key)?;
+        Ok(std::os::unix::ffi::OsStringExt::into_vec(path.clone().into_os_string()))
+    }
+
+    /// Removes what was used longest ago while the programs take more than the limit. `spared` stays.
+    fn trim(&self, spared: &str) -> Result<(), String> {
+        let limit = match std::env::var("RATTLE_RUN_CACHE_MB") {
+            Ok(text) => text.parse::<u64>().map_err(|_why| String::from("RATTLE_RUN_CACHE_MB isn't a number"))?,
+            Err(_why) => DEFAULT_MEGABYTES,
+        };
+        let folder = self.folder.join("programs");
+        let named = |error: std::io::Error| format!("{}: {error}", folder.display());
+        let mut kept: Vec<(SystemTime, String, u64)> = Vec::new();
+        let mut total = 0u64;
+        for entry in std::fs::read_dir(folder.as_path()).map_err(named)? {
+            let entry = entry.map_err(named)?;
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            let Some(key) = name.strip_suffix(".sum") else {
+                continue;
+            };
+            // Another run may remove an entry while we look.
+            let (Ok(sum), Ok(program)) = (entry.metadata(), std::fs::metadata(self.program(key).as_path())) else {
+                continue;
+            };
+            let Ok(used) = sum.modified() else {
+                continue;
+            };
+            total += program.len();
+            kept.push((used, key.to_string(), program.len()));
+        }
+        kept.sort();
+        for (_, key, size) in kept {
+            if total <= limit.saturating_mul(1 << 20) {
+                break;
+            }
+            if key == spared {
+                continue;
+            }
+            for file in [format!("{key}.sum"), key] {
+                if let Err(error) = std::fs::remove_file(self.program(&file).as_path()) {
+                    if error.kind() != std::io::ErrorKind::NotFound {
+                        return Err(named(error));
+                    }
+                }
+            }
+            total -= size;
+        }
+        Ok(())
+    }
+}

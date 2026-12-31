@@ -1,0 +1,279 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Becomes a program that was built, on a Mac with Apple silicon, **by running its code from this process's memory.**
+//!
+//! Why: macOS checks each new executable file, and each new library, the first time it starts, which takes some hundred
+//! milliseconds: more than the build. It doesn't check memory that a process maps with `MAP_JIT` and fills itself. So
+//! this maps the segments of the file that `rattle build` just wrote, binds its pointers as `dyld` would, and calls
+//! its entry. Only a file that this program built, or found in its own cache with the right sum, gets here.
+//!
+//! It takes only the shape that Rattle's compiler writes: `__TEXT`, `__DATA` and `__LINKEDIT`, pointers in chained
+//! fixups, and nothing but `libSystem`. For any other file, and if the system refuses the mapping, the file is started
+//! as any executable is.
+
+#![dialect(Rust)]
+
+use std::ffi::{c_char, c_int, c_void};
+use std::mem::transmute;
+
+unsafe extern "C" {
+    fn mmap(address: *mut u8, length: usize, protection: c_int, flags: c_int, file: c_int, offset: i64) -> *mut u8;
+    fn munmap(address: *mut u8, length: usize) -> c_int;
+    fn pthread_jit_write_protect_np(is_on: c_int);
+    fn sys_icache_invalidate(start: *mut u8, length: usize);
+    fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+    fn _NSGetEnviron() -> *mut *const *const c_char;
+    fn exit(status: c_int) -> !;
+}
+
+const PROT_NONE: c_int = 0;
+const PROT_READ_WRITE: c_int = 3;
+const PROT_ALL: c_int = 7;
+const MAP_PRIVATE_ANONYMOUS: c_int = 0x1002;
+const MAP_FIXED: c_int = 0x10;
+const MAP_JIT: c_int = 0x800;
+/// The stack that the compiler asks for in every program, and so in this one too: the program runs on ours. One that
+/// asks for more is started as a file.
+const OUR_STACK: u64 = 32 << 20;
+
+struct Segment {
+    name: Vec<u8>,
+    address: u64,
+    size: u64,
+    offset: u64,
+    filled: u64,
+    runs: bool,
+}
+
+struct Image {
+    segments: Vec<Segment>,
+    entry: u64,
+    fixups: usize,
+}
+
+fn word(bytes: &[u8], at: usize, width: usize) -> Option<u64> {
+    let part = bytes.get(at..at.checked_add(width)?)?;
+    let mut out = 0u64;
+    let mut i = width;
+    while i > 0 {
+        i -= 1;
+        out = out << 8 | part[i] as u64;
+    }
+    Some(out)
+}
+
+fn name_at(bytes: &[u8], at: usize, most: usize) -> Option<Vec<u8>> {
+    let rest = bytes.get(at..)?;
+    let rest = &rest[..rest.len().min(most)];
+    let end = rest.iter().position(|byte| *byte == 0).unwrap_or(rest.len());
+    Some(rest[..end].to_vec())
+}
+
+fn read_image(bytes: &[u8]) -> Option<Image> {
+    // A 64-bit executable for ARM64.
+    if word(bytes, 0, 4)? != 0xfeed_facf || word(bytes, 4, 4)? != 0x0100_000c || word(bytes, 12, 4)? != 2 {
+        return None;
+    }
+    let mut segments = Vec::new();
+    let mut entry = None;
+    let mut fixups = None;
+    let mut at = 32usize;
+    let mut left = word(bytes, 16, 4)?;
+    while left > 0 {
+        let command = word(bytes, at, 4)?;
+        let size = word(bytes, at + 4, 4)? as usize;
+        if command == 0x19 {
+            let name = name_at(bytes, at + 8, 16)?;
+            let mut section = 0;
+            while section < word(bytes, at + 64, 4)? as usize {
+                // Plain, zero-filled, and pointers that the fixups fill. Thread locals and initializers need dyld.
+                let kind = word(bytes, at + 72 + 80 * section + 64, 4)? & 0xff;
+                if kind != 0 && kind != 1 && kind != 2 && kind != 4 && kind != 6 {
+                    return None;
+                }
+                section += 1;
+            }
+            if name.as_slice() != b"__PAGEZERO" && name.as_slice() != b"__LINKEDIT" {
+                segments.push(Segment {
+                    name,
+                    address: word(bytes, at + 24, 8)?,
+                    size: word(bytes, at + 32, 8)?,
+                    offset: word(bytes, at + 40, 8)?,
+                    filled: word(bytes, at + 48, 8)?,
+                    runs: word(bytes, at + 60, 4)? & 4 != 0,
+                });
+            }
+        } else if command == 0x8000_0028 {
+            if word(bytes, at + 16, 8)? > OUR_STACK {
+                return None;
+            }
+            entry = Some(word(bytes, at + 8, 8)?);
+        } else if command == 0x8000_0034 {
+            fixups = Some(word(bytes, at + 8, 4)? as usize);
+        } else if command == 0xc {
+            let library = name_at(bytes, at + word(bytes, at + 8, 4)? as usize, size)?;
+            if library.as_slice() != b"/usr/lib/libSystem.B.dylib" {
+                return None;
+            }
+        }
+        at = at.checked_add(size)?;
+        left -= 1;
+    }
+    Some(Image { segments, entry: entry?, fixups: fixups? })
+}
+
+/// Maps the segments at their distances from each other. Gives the address of the first, `__TEXT`.
+fn map(bytes: &[u8], image: &Image) -> Option<*mut u8> {
+    let first = image.segments.first()?;
+    if first.name.as_slice() != b"__TEXT" || first.offset != 0 {
+        return None;
+    }
+    let low = first.address;
+    let mut high = low;
+    for segment in &image.segments {
+        if segment.address < low || segment.filled > segment.size || segment.size > 1 << 32 {
+            return None;
+        }
+        high = high.max(segment.address.checked_add(segment.size)?);
+    }
+    if high - low > 1 << 32 {
+        return None;
+    }
+    let base = unsafe { mmap(std::ptr::null_mut(), (high - low) as usize, PROT_NONE, MAP_PRIVATE_ANONYMOUS, -1, 0) };
+    if base as usize == usize::MAX {
+        return None;
+    }
+    for segment in &image.segments {
+        let from = bytes.get(segment.offset as usize..segment.offset.checked_add(segment.filled)? as usize)?;
+        let size = segment.size as usize;
+        let at = unsafe { base.add((segment.address - low) as usize) };
+        // The system won't map `MAP_JIT` over a mapping, so the place is freed and asked for again.
+        let got = unsafe {
+            if segment.runs {
+                munmap(at, size);
+                mmap(at, size, PROT_ALL, MAP_PRIVATE_ANONYMOUS | MAP_JIT, -1, 0)
+            } else {
+                mmap(at, size, PROT_READ_WRITE, MAP_PRIVATE_ANONYMOUS | MAP_FIXED, -1, 0)
+            }
+        };
+        if got != at {
+            return None;
+        }
+        unsafe {
+            if segment.runs {
+                pthread_jit_write_protect_np(0);
+            }
+            std::ptr::copy_nonoverlapping(from.as_ptr(), at, from.len());
+            if segment.runs {
+                pthread_jit_write_protect_np(1);
+                sys_icache_invalidate(at, size);
+            }
+        }
+    }
+    Some(base)
+}
+
+/// Writes the address into each pointer of the chained fixups (`<mach-o/fixup-chains.h>`).
+fn bind(bytes: &[u8], image: &Image, base: *mut u8) -> Option<()> {
+    let header = image.fixups;
+    let starts = header + word(bytes, header + 4, 4)? as usize;
+    let imports = header + word(bytes, header + 8, 4)? as usize;
+    let symbols = header + word(bytes, header + 12, 4)? as usize;
+    let count = word(bytes, header + 16, 4)?;
+    // Plain 32-bit imports, with their names not compressed.
+    if word(bytes, header + 20, 4)? != 1 || word(bytes, header + 24, 4)? != 0 {
+        return None;
+    }
+    let low = image.segments[0].address;
+    let mut segment = 0;
+    while segment < word(bytes, starts, 4)? as usize {
+        let offset = word(bytes, starts + 4 + 4 * segment, 4)? as usize;
+        segment += 1;
+        if offset == 0 {
+            continue;
+        }
+        let chain = starts + offset;
+        let page_size = word(bytes, chain + 4, 2)?;
+        let format = word(bytes, chain + 6, 2)?;
+        let segment_offset = word(bytes, chain + 8, 8)?;
+        // 64-bit pointers, whose targets are addresses (2) or offsets from the image (6).
+        if format != 2 && format != 6 {
+            return None;
+        }
+        let writable = image.segments.iter().find(|it| !it.runs && it.address - low == segment_offset)?;
+        let mut page = 0;
+        while page < word(bytes, chain + 20, 2)? {
+            let start = word(bytes, chain + 22 + 2 * page as usize, 2)?;
+            let mut inside = page * page_size + start;
+            page += 1;
+            if start == 0xffff {
+                continue;
+            }
+            loop {
+                if inside.checked_add(8)? > writable.size {
+                    return None;
+                }
+                let pointer = unsafe { base.add((segment_offset + inside) as usize) as *mut u64 };
+                let value = unsafe { pointer.read_unaligned() };
+                let next = value >> 51 & 0xfff;
+                let bound = if value >> 63 != 0 {
+                    let ordinal = value & 0xff_ffff;
+                    if ordinal >= count {
+                        return None;
+                    }
+                    let import = word(bytes, imports + 4 * ordinal as usize, 4)?;
+                    let mut name = name_at(bytes, symbols + (import >> 9) as usize, 1024)?;
+                    if name.first() != Some(&b'_') {
+                        return None;
+                    }
+                    name.push(0);
+                    // `RTLD_DEFAULT`
+                    let found = unsafe { dlsym(-2isize as *mut c_void, name[1..].as_ptr() as *const c_char) } as u64;
+                    if found == 0 && import >> 8 & 1 == 0 {
+                        return None;
+                    }
+                    found.wrapping_add(value >> 24 & 0xff)
+                } else {
+                    if value >> 36 & 0xff != 0 {
+                        return None;
+                    }
+                    let target = value & 0xf_ffff_ffff;
+                    let from_image = if format == 6 { target } else { target.checked_sub(low)? };
+                    base as u64 + from_image
+                };
+                unsafe { pointer.write_unaligned(bound) };
+                if next == 0 {
+                    break;
+                }
+                inside += 4 * next;
+            }
+        }
+    }
+    Some(())
+}
+
+/// Runs it and ends with its status, or starts the file. Returns only if that fails too.
+pub fn become_program(path: &[u8], bytes: &[u8], words: &[Vec<u8>]) -> i32 {
+    if let Some(image) = read_image(bytes) {
+        if let Some(base) = map(bytes, &image) {
+            if bind(bytes, &image, base).is_some() {
+                enter(path, &image, base, words);
+            }
+        }
+    }
+    crate::sys::replace_process(path, words);
+    eprintln!("error: can't run {}", String::from_utf8_lossy(path));
+    126
+}
+
+fn enter(path: &[u8], image: &Image, base: *mut u8, words: &[Vec<u8>]) -> ! {
+    type Main = extern "C" fn(c_int, *const *const c_char, *const *const c_char, *const *const c_char) -> c_int;
+    let argv = crate::sys::Words::new(words);
+    let apple = crate::sys::Words::new(&[path.to_vec()]);
+    unsafe {
+        let main: Main = transmute(base.add(image.entry as usize));
+        let status = main(argv.len() as c_int, argv.as_ptr(), *_NSGetEnviron(), apple.as_ptr());
+        exit(status)
+    }
+}

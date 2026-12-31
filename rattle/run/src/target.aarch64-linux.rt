@@ -1,0 +1,18 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+//! What differs between systems. This file is ARM64 Linux's.
+
+pub const TARGET: &str = "aarch64-linux";
+/// `POSIX_SPAWN_SETSID`.
+pub const OWN_SESSION: i16 = 0x80;
+
+/// The file of this program.
+pub fn own_program() -> Option<std::path::PathBuf> {
+    match std::env::current_exe() {
+        Ok(path) => Some(path),
+        Err(_why) => None,
+    }
+}

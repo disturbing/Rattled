@@ -1,0 +1,121 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The calls of the system that the standard library doesn't have: a program started with its streams where we want
+//! them, waiting for it, and our user's number.
+
+#![dialect(Rust)]
+
+use std::ffi::{c_char, c_int};
+
+unsafe extern "C" {
+    fn posix_spawn(child: *mut c_int, path: *const c_char, actions: *const u64, attributes: *const u64, argv: *const *const c_char, envp: *const *const c_char) -> c_int;
+    fn posix_spawn_file_actions_init(actions: *mut u64) -> c_int;
+    fn posix_spawn_file_actions_adddup2(actions: *mut u64, from: c_int, to: c_int) -> c_int;
+    fn posix_spawn_file_actions_destroy(actions: *mut u64) -> c_int;
+    fn posix_spawnattr_init(attributes: *mut u64) -> c_int;
+    fn posix_spawnattr_setflags(attributes: *mut u64, flags: i16) -> c_int;
+    fn posix_spawnattr_destroy(attributes: *mut u64) -> c_int;
+    fn waitpid(child: c_int, status: *mut c_int, options: c_int) -> c_int;
+    fn execv(path: *const c_char, argv: *const *const c_char) -> c_int;
+    fn alarm(seconds: u32) -> u32;
+    fn getuid() -> u32;
+}
+
+/// Words as C takes them: each ends in a zero byte, and a null pointer ends the list.
+pub struct Words {
+    held: Vec<Vec<u8>>,
+    pointers: Vec<*const c_char>,
+}
+
+impl Words {
+    pub fn new(words: &[Vec<u8>]) -> Words {
+        let held: Vec<Vec<u8>> = words
+            .iter()
+            .map(|word| {
+                let mut word = word.clone();
+                word.push(0);
+                word
+            })
+            .collect();
+        let mut pointers: Vec<*const c_char> = held.iter().map(|word| word.as_ptr() as *const c_char).collect();
+        pointers.push(std::ptr::null());
+        Words { held, pointers }
+    }
+
+    pub fn len(&self) -> usize {
+        self.held.len()
+    }
+
+    pub fn as_ptr(&self) -> *const *const c_char {
+        self.pointers.as_ptr()
+    }
+
+    pub fn first(&self) -> *const c_char {
+        self.pointers[0]
+    }
+}
+
+pub fn user() -> u32 {
+    unsafe { getuid() }
+}
+
+/// Ends this process after so many seconds, unless it is asked again.
+pub fn end_in(seconds: u32) {
+    unsafe {
+        alarm(seconds);
+    }
+}
+
+/// Starts `words`, with this process's environment, and the given descriptors as its standard input, output and error.
+pub fn start(words: &[Vec<u8>], streams: [c_int; 3], own_session: bool) -> Result<c_int, String> {
+    let argv = Words::new(words);
+    let environment: Vec<Vec<u8>> = std::env::vars_os()
+        .map(|(name, value)| {
+            let mut line = std::os::unix::ffi::OsStringExt::into_vec(name);
+            line.push(b'=');
+            line.extend_from_slice(&std::os::unix::ffi::OsStringExt::into_vec(value));
+            line
+        })
+        .collect();
+    let envp = Words::new(&environment);
+    // Larger than either system's two types.
+    let mut actions = [0u64; 64];
+    let mut attributes = [0u64; 64];
+    let mut child: c_int = 0;
+    let status = unsafe {
+        posix_spawn_file_actions_init(actions.as_mut_ptr());
+        posix_spawnattr_init(attributes.as_mut_ptr());
+        let mut to = 0;
+        while to < 3 {
+            posix_spawn_file_actions_adddup2(actions.as_mut_ptr(), streams[to], to as c_int);
+            to += 1;
+        }
+        if own_session {
+            posix_spawnattr_setflags(attributes.as_mut_ptr(), crate::target::OWN_SESSION);
+        }
+        let status = posix_spawn(&mut child, argv.first(), actions.as_ptr(), attributes.as_ptr(), argv.as_ptr(), envp.as_ptr());
+        posix_spawn_file_actions_destroy(actions.as_mut_ptr());
+        posix_spawnattr_destroy(attributes.as_mut_ptr());
+        status
+    };
+    if status != 0 {
+        return Err(format!("can't start {} (error {status})", String::from_utf8_lossy(&words[0])));
+    }
+    Ok(child)
+}
+
+/// Whether the program ended well.
+pub fn wait(child: c_int) -> bool {
+    let mut status: c_int = 0;
+    unsafe { waitpid(child, &mut status, 0) == child && status == 0 }
+}
+
+/// Becomes the program in the file `path`. It returns only if the system refuses.
+pub fn replace_process(path: &[u8], words: &[Vec<u8>]) {
+    let path = Words::new(&[path.to_vec()]);
+    let argv = Words::new(words);
+    unsafe {
+        execv(path.first(), argv.as_ptr());
+    }
+}

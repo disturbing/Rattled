@@ -1,0 +1,29 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+//! What differs between systems. This file is a Mac with Apple silicon's.
+
+pub const TARGET: &str = "arm64-macos";
+/// `POSIX_SPAWN_SETSID`, and on a Mac `POSIX_SPAWN_CLOEXEC_DEFAULT`, so that a session holds none of its starter's files.
+pub const OWN_SESSION: i16 = 0x4400;
+
+use std::ffi::OsString;
+use std::os::unix::ffi::OsStringExt;
+
+unsafe extern "C" {
+    fn _NSGetExecutablePath(buffer: *mut u8, size: *mut u32) -> std::ffi::c_int;
+}
+
+/// The file of this program. The standard library's `current_exe` finds none on a Mac.
+pub fn own_program() -> Option<std::path::PathBuf> {
+    let mut buffer = vec![0u8; 4096];
+    let mut size = 4096u32;
+    if unsafe { _NSGetExecutablePath(buffer.as_mut_ptr(), &mut size) } != 0 {
+        return None;
+    }
+    let end = buffer.iter().position(|byte| *byte == 0)?;
+    buffer.truncate(end);
+    Some(std::path::PathBuf::from(OsString::from_vec(buffer)))
+}
