@@ -1452,17 +1452,17 @@ class Sharing(unittest.TestCase):
 class Result(unittest.TestCase):
     """The check that merging needs. GitHub reads a skipped job as passed, and this one must not."""
 
-    def passes(self, event="pull_request", light="false", wasm="true", antt="true", **results):
+    def passes(self, event="pull_request", light="false", wasm="true", antt="true", run="true", **results):
         steps = rules.load(HERE.parent / "workflows/ci.yml")["jobs"]["result"]["steps"]
         script = next(it["run"] for it in steps if it["name"].startswith("Require every job"))
         given = {"HYGIENE": "success", "CONTRACT_GUARD": "success", "PUBLISHED_COMPILER": "success", "BAZEL_TEST": "success",
-                 "WASM_LOGIC": "success", "ELABORATOR": "success"}
-        own = {"PATH": os.environ["PATH"], "GITHUB_EVENT_NAME": event, "SKIP_HEAVY": light, "WASM": wasm, "ANTT": antt}
+                 "WASM_LOGIC": "success", "ELABORATOR": "success", "RUN_TOOL": "success"}
+        own = {"PATH": os.environ["PATH"], "GITHUB_EVENT_NAME": event, "SKIP_HEAVY": light, "WASM": wasm, "ANTT": antt, "RUN": run}
         return subprocess.run(["bash", "-c", script], env=own | given | results, capture_output=True, check=False).returncode == 0
 
     def test_it_needs_every_job(self):
         self.assertTrue(self.passes())
-        for job in ["HYGIENE", "CONTRACT_GUARD", "PUBLISHED_COMPILER", "BAZEL_TEST", "WASM_LOGIC", "ELABORATOR"]:
+        for job in ["HYGIENE", "CONTRACT_GUARD", "PUBLISHED_COMPILER", "BAZEL_TEST", "WASM_LOGIC", "ELABORATOR", "RUN_TOOL"]:
             for result in ["failure", "cancelled", "skipped"]:
                 with self.subTest(job, result=result):
                     self.assertFalse(self.passes(**{job: result}))
@@ -1476,6 +1476,8 @@ class Result(unittest.TestCase):
         self.assertFalse(self.passes(wasm="", WASM_LOGIC="skipped"))
         self.assertTrue(self.passes(antt="false", ELABORATOR="skipped"))
         self.assertFalse(self.passes(antt="", ELABORATOR="skipped"))
+        self.assertTrue(self.passes(run="false", RUN_TOOL="skipped"))
+        self.assertFalse(self.passes(run="", RUN_TOOL="skipped"))
 
 
 if __name__ == "__main__":

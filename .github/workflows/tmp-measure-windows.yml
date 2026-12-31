@@ -1,0 +1,48 @@
+# Temporary, to be removed before review: how long a program that was just built takes to start on Windows.
+name: tmp-measure-windows
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/tmp-measure-windows.yml
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Isolate AnTT and Bazel caches
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${RUNNER_TEMP}"
+          JOB_CACHE_ROOT="${RUNNER_TEMP}/d-rattle/${GITHUB_RUN_ID}/${GITHUB_JOB}"
+          mkdir -p "${JOB_CACHE_ROOT}/antt" "${JOB_CACHE_ROOT}/xdg"
+          {
+            echo "ANTT_CACHE_DIR=${JOB_CACHE_ROOT}/antt"
+            echo "XDG_CACHE_HOME=${JOB_CACHE_ROOT}/xdg"
+          } >> "$GITHUB_ENV"
+
+      - name: Time a build and the first and second start
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location $env:RUNNER_TEMP
+          $name = 'rattle-0f23e9cff-x86_64-windows'
+          Invoke-WebRequest "https://github.com/disturbing/rattled/releases/download/toolchain-0f23e9cff/$name.zip" -OutFile "$name.zip"
+          if ((Get-FileHash "$name.zip").Hash -ne 'f02e52be106c753d93c6b598b4c174a82f0cbc70273936d7e5376ad043b3888b') { throw 'wrong sum' }
+          Expand-Archive "$name.zip" .
+          "real-time protection: $(-not (Get-MpPreference).DisableRealtimeMonitoring)"
+          $lib = "$env:RUNNER_TEMP\$name\lib\x86_64-windows"
+          $libs = "core=$lib\core.rti", "os=$lib\os.rti,core", "global=$lib\global.rti,core", "access=$lib\access.rti,core,os", "alloc=$lib\alloc.rti,core,global", "heap=$lib\heap.rti,core,os,access,alloc", "std=$lib\std.rti,core,os,access,heap,global,alloc"
+          foreach ($i in 1..7) {
+            "#![dialect(Rust)]`nfn main() { println!(`"hello $i`"); }" | Set-Content -Encoding ascii "h$i.rt"
+            $build = (Measure-Command { & ".\$name\bin\rattle.exe" build --unproved --baseline --library-crates core,os,global,access,alloc,heap,std --crate-name h --output "h$i.exe" $libs "h=h$i.rt,core,std" | Out-Null }).TotalMilliseconds
+            if ($LASTEXITCODE -ne 0) { throw 'build failed' }
+            $first = (Measure-Command { & ".\h$i.exe" | Out-Null }).TotalMilliseconds
+            $second = (Measure-Command { & ".\h$i.exe" | Out-Null }).TotalMilliseconds
+            "build {0:N0} ms, first start {1:N0} ms, second {2:N0} ms" -f $build, $first, $second
+          }
