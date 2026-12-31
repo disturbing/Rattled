@@ -41,6 +41,11 @@
     if ($home_.Contains(',')) { Stop-Install "the folder $home_ has a comma in its path. Set RATTLE_HOME to another one" }
     $home_ = [IO.Path]::GetFullPath($home_)
     $name = "rattle-$version-$system"
+    # A processor without AVX2 got the other build the first time, and keeps it.
+    if (Test-Path -LiteralPath (Join-Path $home_ "$name-baseline\installed")) {
+        $system = "$system-baseline"
+        $name = "$name-baseline"
+    }
     $folder = Join-Path $home_ $name
     $downloads = if ($env:RATTLE_DOWNLOADS) { $env:RATTLE_DOWNLOADS.TrimEnd('/', '\') } else { "https://github.com/disturbing/rattle/releases/download/toolchain-$version" }
 
@@ -81,31 +86,44 @@
         $new = Join-Path $home_ ('new.' + [Guid]::NewGuid().ToString('N').Substring(0, 6))
         New-Item -ItemType Directory -Force -Path $new | Out-Null
         try {
-            $file = Join-Path $new 'archive.zip'
-            Write-Host "Downloading $name.zip"
-            if (Test-Path -LiteralPath $downloads -PathType Container) {
-                Copy-Item -LiteralPath (Join-Path $downloads "$name.zip") -Destination $file
-            } else {
-                Invoke-WebRequest -UseBasicParsing -Uri "$downloads/$name.zip" -OutFile $file
-            }
-            if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $checksums[$system]) {
-                Stop-Install "$name.zip has the wrong checksum, so nothing was installed"
-            }
-            Write-Host 'Unpacking it'
-            Add-Type -AssemblyName System.IO.Compression.FileSystem
-            [IO.Compression.ZipFile]::ExtractToDirectory($file, $new)
+            # Twice for a processor without AVX2: the first build says what it lacks, and then the other one is taken.
+            while ($true) {
+                $file = Join-Path $new 'archive.zip'
+                Write-Host "Downloading $name.zip"
+                if (Test-Path -LiteralPath $downloads -PathType Container) {
+                    Copy-Item -LiteralPath (Join-Path $downloads "$name.zip") -Destination $file
+                } else {
+                    Invoke-WebRequest -UseBasicParsing -Uri "$downloads/$name.zip" -OutFile $file
+                }
+                if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $checksums[$system]) {
+                    Stop-Install "$name.zip has the wrong checksum, so nothing was installed"
+                }
+                Write-Host 'Unpacking it'
+                Add-Type -AssemblyName System.IO.Compression.FileSystem
+                [IO.Compression.ZipFile]::ExtractToDirectory($file, $new)
 
-            # Before anything else, rattle.exe looks for what it needs of the processor, and names what is missing.
-            $program = Join-Path $new "$name\bin\rattle.exe"
-            $ErrorActionPreference = 'Continue'
-            $said = (& $program --help 2>&1 | ForEach-Object { "$_" }) -join ' '
-            $status = $LASTEXITCODE
-            $ErrorActionPreference = 'Stop'
-            if ($status -ne 0 -and $said -match 'this processor, or the system on it, lacks ([^.]+(\.\d[^.]*)*)\.') {
-                Stop-Install ("this processor lacks $($Matches[1]). Rattle for Windows needs a processor with AVX2, as most have since 2015, " +
-                    'and a build for older ones is not published yet. A virtual machine may also be hiding it. Nothing was installed')
+                # Before anything else, rattle.exe looks for what it needs of the processor, and names what is missing.
+                $program = Join-Path $new "$name\bin\rattle.exe"
+                $ErrorActionPreference = 'Continue'
+                $said = (& $program --help 2>&1 | ForEach-Object { "$_" }) -join ' '
+                $status = $LASTEXITCODE
+                $ErrorActionPreference = 'Stop'
+                if ($status -eq 0) { break }
+                if ($said -notmatch 'this processor, or the system on it, lacks ([^.]+(\.\d[^.]*)*)\.') {
+                    Stop-Install "the compiler doesn't start here (exit status $status), so nothing was installed. $said"
+                }
+                $lacks = $Matches[1]
+                if ($system.EndsWith('-baseline') -or -not $checksums.ContainsKey("$system-baseline")) {
+                    Stop-Install ("this processor lacks $lacks. Rattle for Windows needs a processor with AVX2, as most have since 2015, " +
+                        'and a build for older ones is not published yet. A virtual machine may also be hiding it. Nothing was installed')
+                }
+                Write-Host "This processor lacks $lacks. Installing the build that doesn't use them. A virtual machine may be hiding them."
+                Remove-Item -LiteralPath $file, (Join-Path $new $name) -Recurse -Force
+                $system = "$system-baseline"
+                $name = "$name-baseline"
+                $folder = Join-Path $home_ $name
+                if (Test-Path -LiteralPath $folder) { Stop-Install "$folder exists but isn't a finished install. Move it away and try again" }
             }
-            if ($status -ne 0) { Stop-Install "the compiler doesn't start here (exit status $status), so nothing was installed. $said" }
 
             Write-Words (Join-Path $new $name)
             [IO.File]::WriteAllText((Join-Path $new "$name\installed"), '')
@@ -130,7 +148,9 @@
         Write-Host "variables for your account`", and add this folder to Path:  $bin"
     }
     Write-Host 'To build hello.rt with the standard library, for Windows and as WebAssembly:'
-    Write-Host "  rattle build --unproved -O3 --crate-name hello --output hello.exe (Get-Content '$quoted\lib\x86_64-windows\std.crates') hello=hello.rt,core,std"
+    # The build for older processors has no -O3 for the programs that run on them.
+    $level = if ($system.EndsWith('-baseline')) { '--baseline' } else { '-O3' }
+    Write-Host "  rattle build --unproved $level --crate-name hello --output hello.exe (Get-Content '$quoted\lib\x86_64-windows\std.crates') hello=hello.rt,core,std"
     Write-Host "  rattle build --unproved --target wasm32 --crate-name hello --output hello.wasm (Get-Content '$quoted\lib\wasm32\std.crates') hello=hello.rt,core,std"
     Write-Host 'Nothing about this compiler, or about a program that it builds for Windows, is proved.'
 }

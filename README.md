@@ -33,8 +33,10 @@ A verdict that reaches the executable is for x86-64 Linux with AVX2 only. On ARM
 
 | Host | Toolchain preview | Installer | Checksums |
 |---|---|---|---|
-| Linux x86-64 or ARM64, macOS 15+ on Apple silicon | [`c2ea4fecc` · Dec 26](https://github.com/disturbing/Rattled/releases/tag/toolchain-c2ea4fecc) | [`install.sh`](https://github.com/disturbing/Rattled/releases/download/toolchain-c2ea4fecc/install.sh) | [SHA256SUMS](https://github.com/disturbing/Rattled/releases/download/toolchain-c2ea4fecc/SHA256SUMS) |
-| Windows x86-64 with AVX2 | [`a0d1f44ef` · Dec 27](https://github.com/disturbing/Rattled/releases/tag/toolchain-a0d1f44ef) | [`install.ps1`](https://github.com/disturbing/Rattled/releases/download/toolchain-a0d1f44ef/install.ps1) | [SHA256SUMS](https://github.com/disturbing/Rattled/releases/download/toolchain-a0d1f44ef/SHA256SUMS) |
+| Linux x86-64 or ARM64, macOS 15+ on Apple silicon | [`0f23e9cff` · Dec 28](https://github.com/disturbing/Rattled/releases/tag/toolchain-0f23e9cff) | [`install.sh`](https://github.com/disturbing/Rattled/releases/download/toolchain-0f23e9cff/install.sh) | [SHA256SUMS](https://github.com/disturbing/Rattled/releases/download/toolchain-0f23e9cff/SHA256SUMS) |
+| Windows x86-64 with AVX2 | [`0f23e9cff` · Dec 28](https://github.com/disturbing/Rattled/releases/tag/toolchain-0f23e9cff) | [`install.ps1`](https://github.com/disturbing/Rattled/releases/download/toolchain-0f23e9cff/install.ps1) | [SHA256SUMS](https://github.com/disturbing/Rattled/releases/download/toolchain-0f23e9cff/SHA256SUMS) |
+| macOS 15+ on an Intel Mac with AVX2 | None yet | | |
+| Windows x86-64 without AVX2 | None yet. The next preview's `install.ps1` takes it by itself; it has not been tried on such a processor | | |
 
 The compiler command is `rattle`. Use `.rt` for Rattle source files. The [release list](https://github.com/disturbing/Rattled/releases) also counts `compiler-*` builds that [CI reuses](.github/workflows/full.yml). Look for `toolchain-*` tags with an installer for your system. [Installation steps](#install-and-run) use the exact versions above.
 
@@ -124,7 +126,7 @@ For a verified build, every caller must show that `used` fits within `capacity`.
 On **Linux or macOS**, the installer checks the archive’s SHA-256 and writes to `~/.rattle` and `~/.local/bin`. Linux needs `curl`, `tar` and `xz`.
 
 ```sh
-curl -fsSLo install.sh https://github.com/disturbing/Rattled/releases/download/toolchain-c2ea4fecc/install.sh
+curl -fsSLo install.sh https://github.com/disturbing/Rattled/releases/download/toolchain-0f23e9cff/install.sh
 sh install.sh
 export PATH="$HOME/.local/bin:$PATH"
 rattle build --unproved --crate-name room --output room room=room.rt
@@ -138,12 +140,12 @@ The program returns **15** as its exit status. This run checks one input. `--unp
 <details>
 <summary><b>Windows x86-64 with AVX2</b></summary>
 
-Run PowerShell in the directory containing `room.rt`. The installer checks the archive and prints the path to add for your account. This version predates incremental Windows builds.
+Run PowerShell in the directory containing `room.rt`. The installer checks the archive and prints the path to add for your account.
 
 ```powershell
-Invoke-WebRequest https://github.com/disturbing/Rattled/releases/download/toolchain-a0d1f44ef/install.ps1 -OutFile install.ps1
+Invoke-WebRequest https://github.com/disturbing/Rattled/releases/download/toolchain-0f23e9cff/install.ps1 -OutFile install.ps1
 .\install.ps1
-$R = "$env:LOCALAPPDATA\Programs\Rattle\rattle-a0d1f44ef-x86_64-windows"
+$R = "$env:LOCALAPPDATA\Programs\Rattle\rattle-0f23e9cff-x86_64-windows"
 & "$R\bin\rattle.exe" build --unproved --baseline --crate-name room --output room.exe (Get-Content "$R\lib\x86_64-windows\std.crates") room=room.rt,core,std
 .\room.exe
 $LASTEXITCODE
@@ -159,9 +161,9 @@ On Linux x86-64-v3, ARM64 Linux or Apple silicon, use the same `room.rt` and the
 
 | Host | Set these two shell variables |
 |---|---|
-| Linux x86-64-v3 | `T=x86_64-linux R="$HOME/.rattle/rattle-c2ea4fecc-x86_64-linux"` |
-| Linux ARM64 | `T=aarch64-linux R="$HOME/.rattle/rattle-c2ea4fecc-arm64-linux"` |
-| Apple silicon | `T=arm64-macos R="$HOME/.rattle/rattle-c2ea4fecc-arm64-macos"` |
+| Linux x86-64-v3 | `T=x86_64-linux R="$HOME/.rattle/rattle-0f23e9cff-x86_64-linux"` |
+| Linux ARM64 | `T=aarch64-linux R="$HOME/.rattle/rattle-0f23e9cff-arm64-linux"` |
+| Apple silicon | `T=arm64-macos R="$HOME/.rattle/rattle-0f23e9cff-arm64-macos"` |
 
 ```sh
 cat > Lib.antt <<'EOF'
@@ -179,7 +181,7 @@ rattle verdict --target "$T" --crate-name room --output checked-room \
 
 The first step checks the logic once. The next proves the program’s contracts. The last emits an executable with the [guarantee for your target](#targets-and-guarantees). **Try changing the call to `remaining(60, 61)` and rerun `rattle theorem`.** It fails at `remaining-requires`. The caller can no longer show that `61 ≤ 60`.
 
-The Linux and macOS preview offers recorded library proofs for x86-64-v3 Linux and Apple silicon. To add them, run `RATTLE_PROOFS=1 sh install.sh`. For projects with dependencies, see [building from source](rattle/README.md#building-from-source), [the crate guide](rattle/docs/GUIDE.md#setting-up-a-crate) and [proofs by hand](rattle/docs/BY_HAND.md).
+The Linux and macOS preview offers recorded library proofs for x86-64-v3 Linux, ARM64 Linux and Apple silicon. To add them, run `RATTLE_PROOFS=1 sh install.sh`. For projects with dependencies, see [building from source](rattle/README.md#building-from-source), [the crate guide](rattle/docs/GUIDE.md#setting-up-a-crate) and [proofs by hand](rattle/docs/BY_HAND.md).
 
 ## Examples
 

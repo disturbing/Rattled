@@ -36,7 +36,8 @@ class Program {
 '@
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 # Writes a folder like the one that `package.py finish` writes.
-function New-Dist([string]$dist, [string]$old) {
+function New-Dist([string]$dist, [string]$old, [string]$system = 'x86_64-windows') {
+    $name = "rattle-$version-$system"
     $root = "$work\made-$dist\$name"
     foreach ($folder in 'bin', 'lib\x86_64-windows', 'lib\wasm32') { New-Item -ItemType Directory -Force "$root\$folder" | Out-Null }
     [IO.File]::WriteAllText("$work\$dist.cs", $source.Replace('@OLD@', $old))
@@ -48,7 +49,7 @@ function New-Dist([string]$dist, [string]$old) {
     [IO.Compression.ZipFile]::CreateFromDirectory("$work\made-$dist", "$work\$dist\$name.zip")
     $sum = (Get-FileHash "$work\$dist\$name.zip" -Algorithm SHA256).Hash.ToLower()
     $script = [IO.File]::ReadAllText("$PSScriptRoot\install.ps1")
-    foreach ($pair in @('@VERSION@', $version), @('@CHECKSUMS@', "    'x86_64-windows' = '$sum'"), @('@SYSTEMS@', 'x86_64-windows')) {
+    foreach ($pair in @('@VERSION@', $version), @('@CHECKSUMS@', "    '$system' = '$sum'"), @('@SYSTEMS@', $system)) {
         if (($script -split $pair[0]).Count -ne 2) { throw "install.ps1 has to have $($pair[0]) once" }
         $script = $script.Replace($pair[0], $pair[1])
     }
@@ -152,6 +153,21 @@ try {
 
     $done = Install "$forOld\install.ps1" "$work\refused-3" $forOld
     Check 'refuses a processor without AVX2, and says what it lacks' ($done.Code -eq 1 -and $done.Said.Contains('this processor lacks SSE4.2, AVX2, FMA. ') -and (Names "$work\refused-3") -eq '') $done.Said
+
+    # A release with both builds: the second is taken by itself, and again the next time.
+    $both = (New-Item -ItemType Directory "$work\both").FullName
+    $forBoth = New-Dist 'second' 'false' 'x86_64-windows-baseline'
+    Copy-Item "$forOld\$name.zip", "$forBoth\$name-baseline.zip" $both
+    $sums = @{}
+    foreach ($file in Get-ChildItem $both -Filter *.zip) { $sums[$file.Name] = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLower() }
+    $script = [IO.File]::ReadAllText("$PSScriptRoot\install.ps1")
+    $rows = "    'x86_64-windows' = '$($sums["$name.zip"])'`r`n    'x86_64-windows-baseline' = '$($sums["$name-baseline.zip"])'"
+    $script = $script.Replace('@VERSION@', $version).Replace('@CHECKSUMS@', $rows).Replace('@SYSTEMS@', 'x86_64-windows, x86_64-windows-baseline')
+    [IO.File]::WriteAllText("$both\install.ps1", $script)
+    $done = Install "$both\install.ps1" "$work\older" $both
+    Check 'takes the other build on a processor without AVX2' ($done.Code -eq 0 -and (Test-Path "$work\older\$name-baseline\installed") -and (Names "$work\older") -eq "$name-baseline") $done.Said
+    $done = Install "$both\install.ps1" "$work\older" $both
+    Check 'and keeps it the next time, without a download' ($done.Code -eq 0 -and -not $done.Said.Contains('Downloading') -and (Names "$work\older") -eq "$name-baseline") $done.Said
 
     New-Item -Path $testKey | Out-Null
     $script = [IO.File]::ReadAllText("$dist\install.ps1")
