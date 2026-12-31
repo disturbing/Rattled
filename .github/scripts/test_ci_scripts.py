@@ -726,7 +726,8 @@ class Rules(unittest.TestCase):
 
     def test_a_release_waits_for_every_test(self):
         releases = [it.name for it in self.WORKFLOWS.glob("*.yml") if "release" in it.name and it.name != rules.CHECK]
-        self.assertEqual(sorted(releases), ["arm64-linux-release.yml", "release-linux.yml", "release-windows.yml"])
+        self.assertEqual(sorted(releases), ["arm64-linux-release.yml", "release-intel-mac.yml", "release-linux.yml",
+                                           "release-windows.yml"])
         for name in releases:
             first = next(it for it, job in rules.load(self.WORKFLOWS / name)["jobs"].items() if job.get("needs") == "tested")
             for message, change in [

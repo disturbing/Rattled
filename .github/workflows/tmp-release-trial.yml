@@ -66,19 +66,6 @@ jobs:
           path: dist
           if-no-files-found: error
           retention-days: 2
-      - name: Cross-build a seed for Intel Macs
-        run: |
-          set -euo pipefail
-          python3 -B rattle/bootstrap/macos/build_rattle_intel.py cross \
-            --compiler rattle/build/rattle --antt rattle/build/cargo/release/antt --jobs 3 out
-          mkdir seed
-          cp out/rattle out/antt.shims seed
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: intel-seed
-          path: seed
-          if-no-files-found: error
-          retention-days: 2
 
   windows:
     needs: build
@@ -104,7 +91,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir unpacked && cd unpacked
-          unzip -q ../dist/*-baseline.zip
+          # Windows has its own tar, which reads zip files.
+          "$SYSTEMROOT/System32/tar.exe" -xf ../dist/rattle-*-baseline.zip
           folder=$(cygpath -m "$PWD"/rattle-*)
           "$folder/bin/rattle.exe" --help > /dev/null
           crates=(--library-crates core,os,access,global,alloc,heap,std)
@@ -114,54 +102,3 @@ jobs:
               "hello=../rattle/tests/programs/hello/src/main.rt,core,std" && ./hello.exe || echo "$level: exit $?"
           done
 
-  intel:
-    needs: build
-    runs-on: macos-26-intel
-    timeout-minutes: 340
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: intel-seed
-          path: seed
-      - name: AnTT's library and the seed
-        run: |
-          set -euo pipefail
-          sw_vers; uname -m; sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
-          test "$(sysctl -n hw.optional.avx2_0)" = 1
-          chmod +x seed/rattle
-          python3 -B rattle/bootstrap/macos/build_rattle_intel.py facade --shims seed/antt.shims seed
-          seed/rattle --help > /dev/null
-      - name: Two stages, which must be equal
-        run: |
-          set -euo pipefail
-          (cd antt && cargo build --release --locked)
-          python3 -B rattle/bootstrap/macos/build_rattle_intel.py self-host --compiler seed/rattle \
-            --antt antt/target/release/antt --dylib seed/libantt_facade.dylib --jobs 3 --optimize-interpreter out
-      - name: Pack it, and test the installer
-        run: |
-          set -euo pipefail
-          release=rattle/bootstrap/release
-          python3 -B "$release/package.py" notices --system x86_64-macos "$RUNNER_TEMP/notices"
-          python3 -B "$release/package.py" pack --system x86_64-macos --compiler out/rattle \
-            --notices "$RUNNER_TEMP/notices" "$PWD/dist"
-          python3 -B "$release/package.py" finish dist
-          bash "$release/test_intel_macos.sh" dist
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: intel-dist
-          path: dist
-          if-no-files-found: error
-          retention-days: 2
-      - name: rattle run here
-        run: |
-          set -euo pipefail
-          mkdir "$RUNNER_TEMP/t"
-          tar -xJf dist/*-x86_64-macos.tar.xz -C "$RUNNER_TEMP/t"
-          toolchain=$(echo "$RUNNER_TEMP"/t/rattle-*)
-          rattle/run/test.sh "$toolchain"
-          rattle/run/measure.sh "$toolchain" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: The compiler's programs on this Mac
-        run: python3 -B rattle/bootstrap/macos/build_rattle_intel.py check --jobs 2 out
