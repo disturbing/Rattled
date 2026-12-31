@@ -61,25 +61,29 @@ impl Unit {
         let mut files: Vec<Source> = Vec::new();
         let mut found: Vec<Library> = Vec::new();
         let mut renamed: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-        for word in libraries {
+        for (word, line) in &asked(full.as_path(), folder, script, libraries)? {
+            let at_line = |why: String| match line {
+                Some(line) => format!("{}:{line}: {why}", shown(script)),
+                None => why,
+            };
             let Some(at) = word.iter().position(|byte| *byte == b'=') else {
                 return Err(format!("--library takes NAME=FOLDER, not {}", shown(word)));
             };
             let name = shown(&word[..at]);
             if name != crate_name(&word[..at]) || name == "std" || name == "core" {
-                return Err(format!("{name} can't name a library"));
+                return Err(at_line(format!("{name} can't name a library")));
             }
             let top = path_of(&word[at + 1..]);
             let inside = joined(b".libraries", name.as_bytes());
             let mut its: Vec<Source> = Vec::new();
-            take_folder(top.as_path(), &inside, &mut its, 0)?;
+            take_folder(top.as_path(), &inside, &mut its, 0).map_err(at_line)?;
             files.extend(chosen(its, compiler.target, None, &mut renamed));
             let root = ["src/lib.rt", "lib.rt"]
                 .iter()
                 .map(|it| joined(&inside, it.as_bytes()))
                 .find(|it| files.iter().any(|source| source.name == *it));
             let Some(root) = root else {
-                return Err(format!("{}: has neither src/lib.rt nor lib.rt", shown(&word[at + 1..])));
+                return Err(at_line(format!("{}: has neither src/lib.rt nor lib.rt", shown(&word[at + 1..]))));
             };
             found.push(Library { name, root });
         }
@@ -111,6 +115,33 @@ impl Unit {
         }
         crate::sha::hex(&all)
     }
+}
+
+/// Each library of the run as `NAME=FOLDER`, with the script's line that names it: first those of the script's header, in
+/// its order, for which a `--library` of the same name stands in, then those that only `--library` names.
+fn asked(full: &Path, folder: &Path, script: &[u8], given: &[Vec<u8>]) -> Result<Vec<(Vec<u8>, Option<usize>)>, String> {
+    let text = std::fs::read(full).map_err(|error| format!("{}: {error}", shown(script)))?;
+    let name_of = |word: &[u8]| word.iter().position(|byte| *byte == b'=').map(|at| word[..at].to_vec());
+    let mut all: Vec<(Vec<u8>, Option<usize>)> = Vec::new();
+    let mut named: Vec<Vec<u8>> = Vec::new();
+    for it in crate::header::libraries(&text, &shown(script))? {
+        match given.iter().find(|word| name_of(word).is_some_and(|name| name == it.name)) {
+            Some(word) => all.push((word.clone(), None)),
+            None => {
+                let mut word = it.name.clone();
+                word.push(b'=');
+                word.extend_from_slice(folder.join(path_of(&it.folder)).as_os_str().as_bytes());
+                all.push((word, Some(it.line)));
+            }
+        }
+        named.push(it.name);
+    }
+    for word in given {
+        if !name_of(word).is_some_and(|name| named.contains(&name)) {
+            all.push((word.clone(), None));
+        }
+    }
+    Ok(all)
 }
 
 /// One string with its length before it, so that no two lists of strings give the same bytes.
