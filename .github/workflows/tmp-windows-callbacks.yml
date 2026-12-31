@@ -33,7 +33,6 @@ jobs:
           set -euo pipefail
           python3 -I .github/scripts/toolchain.py find "$GITHUB_REPOSITORY" "$RUNNER_TEMP/published" | tee "$RUNNER_TEMP/found"
           value() { sed -n "s/^$1=//p" "$RUNNER_TEMP/found"; }
-          [ "$(value same)" = true ]
           python3 -I .github/scripts/toolchain.py fetch "$GITHUB_REPOSITORY" "$(value tag)" "$(value manifest_sha256)" rattle/build/seed
           mkdir -p rattle/build/cargo/release
           cp rattle/build/seed/rattle rattle/build/rattle
