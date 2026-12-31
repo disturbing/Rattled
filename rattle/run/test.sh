@@ -176,7 +176,10 @@ for number in 11 12; do
   echo "pub fn number() -> u32 { $number }" > helper.rt
   expect "an edit through the session" 3 "$number []" "$run" tool.rt
 done
-[ -n "$(ls "$work/cache/kept")" ] || { echo "FAILED: the session built nothing" >&2; failed=1; }
+# An Intel Mac's compiler takes no --incremental yet: a session that is asked for builds nothing, and each script is
+# built by itself. The checks around this one hold there too.
+[ "$(uname -s)-$(uname -m)" = Darwin-x86_64 ] || [ -n "$(ls "$work/cache/kept")" ] ||
+  { echo "FAILED: the session built nothing" >&2; failed=1; }
 echo 'pub fn number() -> u32 { "x" }' > helper.rt
 contains "a compile error through the session" 125 'helper.rt:1:' "$run" tool.rt
 printf 'unsafe extern "C" { fn getppid() -> i32; }\npub fn number() -> u32 { if unsafe { getppid() } > 0 { 12 } else { 0 } }\n' > helper.rt

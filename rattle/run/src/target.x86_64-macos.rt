@@ -5,8 +5,9 @@
 
 //! What differs between systems. This file is an Intel Mac's.
 
-/// The session's seconds without work, by default.
-pub const SESSION_SECONDS: u32 = 600;
+/// The session's seconds without work, by default. None here: this system's compiler takes no `--incremental` yet, so a
+/// session could build nothing.
+pub const SESSION_SECONDS: u32 = 0;
 /// What a script that calls C is linked with (`--image`), in the folder `rattle-run.link` beside us. The Mac's linker takes the system's library by itself.
 pub const LINK: &str = "";
 pub const TARGET: &str = "x86_64-macos";
