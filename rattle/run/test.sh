@@ -18,7 +18,32 @@ for part in "$toolchain"/*; do
 done
 mkdir "$work/top/bin"
 cp "$toolchain"/bin/* "$work/top/bin/"
-"$here/build.sh" "$toolchain" "$work/top/bin/rattle-run" > "$work/build.log" 2>&1 || { cat "$work/build.log" >&2; exit 1; }
+# within SECONDS WHAT COMMAND...: a command that has not ended after SECONDS is killed, and WHAT is named. macOS has no
+# `timeout`. The command's output goes to a file, never a pipe, which a process that it leaves behind would hold open.
+within() {
+  seconds=$1 what=$2
+  shift 2
+  "$@" > "$work/said" 2>&1 &
+  command_pid=$!
+  (
+    left=$((seconds * 10))
+    while kill -0 "$command_pid" 2> /dev/null; do
+      if [ "$left" = 0 ]; then
+        echo "FAILED: still waiting after $seconds s for: $what" >&2
+        kill -9 "$command_pid" 2> /dev/null
+        break
+      fi
+      left=$((left - 1))
+      sleep 0.1
+    done
+  ) &
+  watch_pid=$!
+  ended=0
+  wait "$command_pid" || ended=$?
+  wait "$watch_pid"
+  return "$ended"
+}
+within 600 "build.sh" "$here/build.sh" "$toolchain" "$work/top/bin/rattle-run" || { cat "$work/said" >&2; exit 1; }
 run=$work/top/bin/rattle-run
 export RATTLE_RUN_CACHE="$work/cache"
 
@@ -28,7 +53,8 @@ expect() {
   name=$1 status=$2 output=$3
   shift 3
   got=0
-  said=$("$@" 2>&1) || got=$?
+  within 120 "$name" "$@" || got=$?
+  said=$(cat "$work/said")
   if [ "$got" != "$status" ] || [ "$said" != "$output" ]; then
     echo "FAILED: $name: status $got, expected $status; printed:" >&2
     printf '%s\n' "$said" >&2
@@ -40,7 +66,8 @@ contains() {
   name=$1 status=$2 part=$3
   shift 3
   got=0
-  said=$("$@" 2>&1) || got=$?
+  within 120 "$name" "$@" || got=$?
+  said=$(cat "$work/said")
   case $said in *"$part"*) [ "$got" = "$status" ] && return ;; esac
   echo "FAILED: $name: status $got, expected $status and \"$part\"; printed:" >&2
   printf '%s\n' "$said" >&2
@@ -83,7 +110,8 @@ fn main() {
 }
 END
 got=0
-"$run" panic.rt > panic.out 2>&1 || got=$?
+within 120 "a panic" "$run" panic.rt || got=$?
+cp "$work/said" panic.out
 [ "$got" != 0 ] || { echo "FAILED: a panic ends with status 0" >&2; failed=1; }
 contains "a panic names its place" 0 'panic.rt:5:' cat panic.out
 
@@ -112,7 +140,7 @@ expect "the run that starts a session" 3 '10 []' "$run" tool.rt
 tries=0
 while [ ! -S "$work/cache/session.1.socket" ]; do
   tries=$((tries + 1))
-  [ "$tries" -lt 600 ] || { echo "FAILED: no session" >&2; exit 1; }
+  [ "$tries" -lt 600 ] || { echo "FAILED: still waiting after 30 s for: the session's socket" >&2; exit 1; }
   sleep 0.05
 done
 for number in 11 12; do
