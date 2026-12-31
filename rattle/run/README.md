@@ -7,6 +7,21 @@ checks (`--unproved --checks all`), so no theorem covers what it builds.
 
 `build.sh TOOLCHAIN OUT` builds it, and `test.sh TOOLCHAIN` tests it. `src/main.rt` says what it does.
 
+## Libraries that a script names
+
+A script can name its libraries itself, so that `rattle run script.rt` is enough:
+
+```rust
+//! rattle-run: library omni_json=../core/omni_json
+//! rattle-run: library tools=tools
+```
+
+One library a line, in the script's leading `//!` block, before which only a `#!` line, blank lines and `//` comments may
+stand. FOLDER counts from the script's own folder, not from the current one. Each library sees those above it, so name
+what others need first. A `--library` with the same name is taken instead of the line, and one with another name comes
+after all of these. Any other word after `rattle-run:`, a name given twice, or a folder that isn't a library is an error
+that names the line.
+
 ## Files of one system
 
 For a module `NAME`, in the script's folder and in each `--library` folder, the first of these that is there is taken:

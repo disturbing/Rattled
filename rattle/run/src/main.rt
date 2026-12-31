@@ -18,6 +18,7 @@
 
 mod cache;
 mod compile;
+mod header;
 mod load;
 mod session;
 mod sha;

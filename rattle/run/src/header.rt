@@ -1,0 +1,57 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The libraries that a script names for itself, in its leading `//!` block:
+//!
+//! ```text
+//! //! rattle-run: library NAME=FOLDER
+//! ```
+//!
+//! FOLDER counts from the script's own folder. The block is the first run of `//!` lines, before which only a `#!` line,
+//! blank lines and `//` comments may stand. Lines there that don't begin with `rattle-run:` are words for people.
+
+#![dialect(Rust)]
+
+/// A library, and the line that names it.
+pub struct Named {
+    pub line: usize,
+    pub name: Vec<u8>,
+    pub folder: Vec<u8>,
+}
+
+pub fn libraries(script: &[u8], shown: &str) -> Result<Vec<Named>, String> {
+    let mut all: Vec<Named> = Vec::new();
+    let mut inside = false;
+    for (index, line) in script.split(|byte| *byte == b'\n').enumerate() {
+        let number = index + 1;
+        let line = line.trim_ascii();
+        let Some(doc) = line.strip_prefix(b"//!") else {
+            let first = number == 1 && line.starts_with(b"#!") && !line.starts_with(b"#![");
+            if !inside && (first || line.is_empty() || line.starts_with(b"//")) {
+                continue;
+            }
+            break;
+        };
+        inside = true;
+        let Some(said) = doc.trim_ascii().strip_prefix(b"rattle-run:") else {
+            continue;
+        };
+        let said = said.trim_ascii();
+        let end = said.iter().position(|byte| byte.is_ascii_whitespace()).unwrap_or(said.len());
+        let (key, value) = (&said[..end], said[end..].trim_ascii());
+        if key != b"library" {
+            let key = String::from_utf8_lossy(key);
+            return Err(format!("{shown}:{number}: rattle-run knows no `{key}`, only `library NAME=FOLDER`"));
+        }
+        let Some(at) = value.iter().position(|byte| *byte == b'=') else {
+            return Err(format!("{shown}:{number}: `library` takes NAME=FOLDER"));
+        };
+        let (name, folder) = (value[..at].to_vec(), value[at + 1..].to_vec());
+        if all.iter().any(|it| it.name == name) {
+            let name = String::from_utf8_lossy(&name);
+            return Err(format!("{shown}:{number}: the library {name} is named twice"));
+        }
+        all.push(Named { line: number, name, folder });
+    }
+    Ok(all)
+}

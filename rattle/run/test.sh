@@ -129,6 +129,33 @@ printf '#![dialect(Rust)]\npub fn twice(n: u32) -> u32 { 2 * n }\n' > "$work/lib
 printf '#![dialect(Rust)]\nfn main() { println!("{}", double::twice(21)); }\n' > uses.rt
 expect "a library folder" 0 42 "$run" --library double="$work/lib" uses.rt
 
+# The libraries that a script names itself. `top` needs `double`, which stands above it.
+mkdir -p "$work/named/libs/double/src" "$work/named/libs/top" "$work/other/src"
+cp "$work/lib/src/lib.rt" "$work/named/libs/double/src/lib.rt"
+printf '#![dialect(Rust)]\npub fn four() -> u32 { double::twice(2) }\n' > "$work/named/libs/top/lib.rt"
+printf '#![dialect(Rust)]\npub fn twice(n: u32) -> u32 { 3 * n }\n' > "$work/other/src/lib.rt"
+header() {
+  printf '#!%s\n// A licence.\n\n//! Words for people, and a colon: here.\n' "$run"
+  printf '//! rattle-run: %s\n' "$@"
+  printf '#![dialect(Rust)]\nfn main() { println!("{} {}", double::twice(21), top::four()); }\n'
+}
+header 'library double=libs/double' 'library top=libs/top' > "$work/named/uses.rt"
+expect "libraries that the script names, from another folder" 0 '42 4' "$run" "$work/named/uses.rt"
+expect "the same program with the words" 0 '42 4' "$run" --library double="$work/named/libs/double" --library top="$work/named/libs/top" "$work/named/uses.rt"
+expect "--library stands in for a line" 0 '63 6' "$run" --library double="$work/other" "$work/named/uses.rt"
+echo 'pub fn four() -> u32 { 5 }' >> "$work/named/libs/top/lib.rt"
+contains "an edit of a named library is seen" 125 'four' "$run" "$work/named/uses.rt"
+printf '#![dialect(Rust)]\npub fn four() -> u32 { 5 }\n' > "$work/named/libs/top/lib.rt"
+expect "and its new text is run" 0 '42 5' "$run" "$work/named/uses.rt"
+header 'library double=libs/double' 'libary top=libs/top' > "$work/named/key.rt"
+contains "an unknown word" 125 'key.rt:6: rattle-run knows no `libary`' "$run" "$work/named/key.rt"
+header 'library double=libs/double' 'library double=libs/top' > "$work/named/twice.rt"
+contains "a name given twice" 125 'twice.rt:6: the library double is named twice' "$run" "$work/named/twice.rt"
+header 'library double=libs/double' 'library top=libs/nowhere' > "$work/named/gone.rt"
+contains "a folder that is not there" 125 'gone.rt:6: ' "$run" "$work/named/gone.rt"
+printf '#![dialect(Rust)]\n//! rattle-run: library double=nowhere\nfn main() {}\n' > "$work/named/below.rt"
+expect "a line below the header is words" 0 '' "$run" "$work/named/below.rt"
+
 mkdir -m 0777 "$work/open"
 chmod 0777 "$work/open"
 contains "a folder that others can write" 125 'only you can write' env RATTLE_RUN_CACHE="$work/open" "$run" uses.rt
