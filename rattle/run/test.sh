@@ -18,7 +18,7 @@ for part in "$toolchain"/*; do
 done
 mkdir "$work/top/bin"
 cp "$toolchain"/bin/* "$work/top/bin/"
-"$here/build.sh" "$toolchain" "$work/top/bin/rattle-run" 2>/dev/null
+"$here/build.sh" "$toolchain" "$work/top/bin/rattle-run" > "$work/build.log" 2>&1 || { cat "$work/build.log" >&2; exit 1; }
 run=$work/top/bin/rattle-run
 export RATTLE_RUN_CACHE="$work/cache"
 

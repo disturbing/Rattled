@@ -11,7 +11,7 @@ work=$(cd "$work" && pwd -P)
 trap 'pkill -f "$work/" 2>/dev/null || true; rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 toolchain=$(cd "$1" && pwd -P)
-"$here/build.sh" "$toolchain" "$work/rattle-run" 2>/dev/null
+"$here/build.sh" "$toolchain" "$work/rattle-run" > "$work/build.log" 2>&1 || { cat "$work/build.log" >&2; exit 1; }
 python3 -I - "$work" "$toolchain/bin/rattle" <<'PY'
 import os, subprocess, sys, time
 work, compiler = sys.argv[1:]
