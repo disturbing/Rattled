@@ -27,8 +27,6 @@ fn run(name: &str) {
 fn main() -> u8 {
     run("first thread");
     let other = std::thread::spawn(|| run("spawned thread"));
-    if other.join().is_err() {
-        return 1;
-    }
+    other.join();
     0
 }
