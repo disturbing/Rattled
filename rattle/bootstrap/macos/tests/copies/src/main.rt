@@ -1,0 +1,161 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+// Bulk copies, moves and fills of every length up to LENGTHS, which takes each way through their loops: the blocks of
+// 32 bytes, then the words and then the single bytes. Each is compared with what one byte at a time gives, and the
+// bytes around it have to stay as they were. Values larger than 64 bytes are copied by the same loop.
+
+use std::hint::black_box;
+use std::process::ExitCode;
+
+const LENGTHS: usize = 100;
+const SHIFTS: usize = 40;
+const SIZE: usize = 200;
+
+#[derive(Clone, Copy)]
+struct Large {
+    head: [u64; 12],
+    tail: [u8; 5],
+}
+
+#[partial]
+fn numbered(from: u8) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut i: usize = 0;
+    while i < SIZE {
+        bytes.push(from.wrapping_add(i as u8));
+        i += 1;
+    }
+    bytes
+}
+
+/// Whether `bytes` is `numbered(0)` but for `len` bytes from `at`, which are `from` onwards, stepping by `step`.
+#[partial]
+fn holds(bytes: &[u8], at: usize, len: usize, from: u8, step: u8) -> bool {
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        let wanted = if i >= at && i < at + len {
+            from.wrapping_add(((i - at) as u8).wrapping_mul(step))
+        } else {
+            i as u8
+        };
+        if bytes[i] != wanted {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[partial]
+fn copies() -> bool {
+    let source = numbered(101);
+    let mut len: usize = 0;
+    while len <= LENGTHS {
+        let mut at: usize = 0;
+        while at < 9 {
+            let mut bytes = numbered(0);
+            let n = black_box(len);
+            bytes[at..at + n].copy_from_slice(&source[3..3 + n]);
+            if !holds(&bytes, at, len, 104, 1) {
+                return false;
+            }
+            at += 1;
+        }
+        len += 1;
+    }
+    true
+}
+
+/// Down and up over themselves, and onto themselves.
+#[partial]
+fn moves() -> bool {
+    let mut len: usize = 0;
+    while len <= LENGTHS {
+        let mut shift: usize = 0;
+        while shift <= SHIFTS {
+            let mut up = numbered(0);
+            let start = black_box(7usize);
+            up.copy_within(start..start + len, start + shift);
+            if !holds(&up, start + shift, len, 7, 1) {
+                return false;
+            }
+            let mut down = numbered(0);
+            down.copy_within(start + shift..start + shift + len, start);
+            if !holds(&down, start, len, (7 + shift) as u8, 1) {
+                return false;
+            }
+            shift += 1;
+        }
+        len += 1;
+    }
+    true
+}
+
+#[partial]
+fn fills() -> bool {
+    let mut len: usize = 0;
+    while len <= LENGTHS {
+        let mut at: usize = 0;
+        while at < 9 {
+            let mut bytes = numbered(0);
+            let n = black_box(len);
+            let part = &mut bytes[at..at + n];
+            // SAFETY: `part` has `part.len()` bytes, and any byte is a `u8`.
+            unsafe { core::ptr::write_bytes(part.as_mut_ptr(), black_box(0xA5u8), part.len()) };
+            if !holds(&bytes, at, len, 0xA5, 0) {
+                return false;
+            }
+            at += 1;
+        }
+        len += 1;
+    }
+    true
+}
+
+#[inline(never)]
+#[partial]
+fn sum(large: Large) -> u64 {
+    let mut total = 0u64;
+    let mut i: usize = 0;
+    while i < 12 {
+        total = total.wrapping_mul(31).wrapping_add(large.head[i]);
+        i += 1;
+    }
+    let mut j: usize = 0;
+    while j < 5 {
+        total = total.wrapping_mul(31).wrapping_add(large.tail[j] as u64);
+        j += 1;
+    }
+    total
+}
+
+#[partial]
+fn values() -> bool {
+    let large = Large { head: black_box([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]), tail: [13, 14, 15, 16, 17] };
+    let list = vec![large; black_box(3)];
+    let mut wanted = 0u64;
+    let mut n: u64 = 1;
+    while n <= 17 {
+        wanted = wanted.wrapping_mul(31).wrapping_add(n);
+        n += 1;
+    }
+    let copy = list[black_box(2usize)];
+    sum(copy) == wanted && sum(list[0]) == wanted
+}
+
+#[unconfined]
+fn main() -> ExitCode {
+    let code: u8 = if !copies() {
+        1
+    } else if !moves() {
+        2
+    } else if !fills() {
+        3
+    } else if !values() {
+        4
+    } else {
+        55
+    };
+    ExitCode::from(code)
+}
