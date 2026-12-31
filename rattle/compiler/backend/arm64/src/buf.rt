@@ -552,11 +552,22 @@ impl CodeBuf {
         self.emit_memcpy_up(X10, X11, X12);
     }
 
-    /// Forward copy loop: `dst` (clobbered), `src` (clobbered), `count` (clobbered); scratch X9.
+    /// Forward copy loop: `dst` (clobbered), `src` (clobbered), `count` (clobbered); scratch X9, Q0, Q1.
+    ///
+    /// 32 bytes are read before any of them is written, so it also moves bytes down over themselves.
     pub fn emit_memcpy_up(&mut self, dst: u32, src: u32, count: u32) {
+        let l_blocks = self.new_label();
         let l_words = self.new_label();
         let l_bytes = self.new_label();
         let l_done = self.new_label();
+
+        self.bind(l_blocks);
+        self.emit(cmp_imm(count, 32));
+        self.b_cond(Cond::Lo, l_words);
+        self.emit(ldp_q_post(0, 1, src, 2));
+        self.emit(stp_q_post(0, 1, dst, 2));
+        self.emit(sub_imm(count, count, 32));
+        self.b(l_blocks);
 
         self.bind(l_words);
         self.emit(cmp_imm(count, 8));
@@ -580,7 +591,7 @@ impl CodeBuf {
         self.bind(l_done);
     }
 
-    /// Overlapping memmove: `dst`, `src`, `count` (all clobbered); scratch X9, X14.
+    /// Overlapping memmove: `dst`, `src`, `count` (all clobbered); scratch X9, X14, Q0, Q1.
     pub fn emit_memmove(&mut self, dst: u32, src: u32, count: u32) {
         let l_down = self.new_label();
         let l_down_loop = self.new_label();
@@ -595,6 +606,14 @@ impl CodeBuf {
         self.bind(l_down);
         self.emit(add_reg(dst, dst, count));
         self.emit(add_reg(src, src, count));
+        let l_down_blocks = self.new_label();
+        self.bind(l_down_blocks);
+        self.emit(cmp_imm(count, 32));
+        self.b_cond(Cond::Lo, l_down_loop);
+        self.emit(ldp_q_pre(0, 1, src, -2));
+        self.emit(stp_q_pre(0, 1, dst, -2));
+        self.emit(sub_imm(count, count, 32));
+        self.b(l_down_blocks);
         self.bind(l_down_loop);
         self.cbz(count, l_done);
         self.emit(sub_imm(src, src, 1));
@@ -607,8 +626,9 @@ impl CodeBuf {
         self.bind(l_done);
     }
 
-    /// Fill `count` bytes at `dst` with byte value in `val` (all clobbered); scratch X9, X14.
+    /// Fill `count` bytes at `dst` with byte value in `val` (all clobbered); scratch X9, X14, Q0.
     pub fn emit_memset(&mut self, dst: u32, val: u32, count: u32) {
+        let l_blocks = self.new_label();
         let l_words = self.new_label();
         let l_bytes = self.new_label();
         let l_done = self.new_label();
@@ -616,6 +636,14 @@ impl CodeBuf {
         self.emit(uxt(Width::B8, X9, val));
         self.load_imm(X14, 0x0101_0101_0101_0101);
         self.emit(mul(X9, X9, X14));
+        self.emit(dup_bytes(0, X9));
+
+        self.bind(l_blocks);
+        self.emit(cmp_imm(count, 32));
+        self.b_cond(Cond::Lo, l_words);
+        self.emit(stp_q_post(0, 0, dst, 2));
+        self.emit(sub_imm(count, count, 32));
+        self.b(l_blocks);
 
         self.bind(l_words);
         self.emit(cmp_imm(count, 8));

@@ -486,6 +486,29 @@ pub fn ldp_off(rt: u32, rt2: u32, rn: u32, offset_words: i64) -> u32 {
     0xA940_0000 | (mask_signed(7, offset_words) << 15) | ((rt2 & 31) << 10) | rd_rn(rt, rn)
 }
 
+/// Load and store the 128-bit registers `qt` and `qt2` at `[rn]`, then add `16 * quads` to `rn`.
+pub fn ldp_q_post(qt: u32, qt2: u32, rn: u32, quads: i64) -> u32 {
+    0xACC0_0000 | (mask_signed(7, quads) << 15) | ((qt2 & 31) << 10) | rd_rn(qt, rn)
+}
+
+pub fn stp_q_post(qt: u32, qt2: u32, rn: u32, quads: i64) -> u32 {
+    0xAC80_0000 | (mask_signed(7, quads) << 15) | ((qt2 & 31) << 10) | rd_rn(qt, rn)
+}
+
+/// The same, but `rn` gets the offset before the access.
+pub fn ldp_q_pre(qt: u32, qt2: u32, rn: u32, quads: i64) -> u32 {
+    0xADC0_0000 | (mask_signed(7, quads) << 15) | ((qt2 & 31) << 10) | rd_rn(qt, rn)
+}
+
+pub fn stp_q_pre(qt: u32, qt2: u32, rn: u32, quads: i64) -> u32 {
+    0xAD80_0000 | (mask_signed(7, quads) << 15) | ((qt2 & 31) << 10) | rd_rn(qt, rn)
+}
+
+/// `DUP vd.16B, wn`: the low byte of `wn` in all 16 lanes.
+pub fn dup_bytes(vd: u32, rn: u32) -> u32 {
+    0x4E01_0C00 | rd_rn(vd, rn)
+}
+
 /// Store and load a D register at `[rn + 8 * scaled]`.
 pub fn str_d(vt: u32, rn: u32, scaled: u32) -> u32 {
     0xFD00_0000 | rd_rn_imm12(vt, rn, scaled)
