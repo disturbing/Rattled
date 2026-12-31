@@ -3242,8 +3242,6 @@ fn function_code(
     let mut max_call_extra: u64 = 0;
     measure_body(types, &env, interner, &func.body, cursor, &mut max_depth, &mut max_call_extra)?;
 
-    let frame_total = align_up(max_depth.wrapping_add(max_call_extra.wrapping_mul(8)), 16);
-
     let mut ctx = FnCtx {
         types,
         env,
@@ -3260,6 +3258,15 @@ fn function_code(
         armv80_atomics,
     };
 
+    // A function with a float in a slot of its own has room for D8 to D15, above what calls pass on the stack.
+    let mut float_slots = false;
+    for h in &ctx.homes {
+        float_slots = float_slots || matches!(ctx.scalar_ty_of(h.ty)?, Ty::Float(_) | Ty::MaybeNan(_));
+    }
+    let outgoing = max_call_extra.wrapping_mul(8);
+    let room: u64 = if float_slots { 64 } else { 0 };
+    let frame_total = align_up(max_depth.wrapping_add(outgoing).wrapping_add(room), 16);
+
     // ---- Prologue: stack limit check, frame setup, then arguments directly to homes.
     ctx.b.short_branches = short_branches;
     let ok_stack = ctx.b.new_label();
@@ -3273,6 +3280,7 @@ fn function_code(
     ctx.b.emit(mov_sp(FP, SP));
     ctx.b.sub_const(SP, SP, frame_total);
     ctx.b.frame = frame_total;
+    ctx.b.float_save = if float_slots { Some(outgoing) } else { None };
     let entry = ctx.b.words.len();
     if !result_is_word && result_size > 0 {
         ctx.b.store_at(Width::B64, RES_REG, FP, -8);
@@ -3341,6 +3349,7 @@ fn function_code(
     let ranges: Vec<(u64, u64)> = ctx.homes.iter().map(|h| (h.depth, h.size)).collect();
     ctx.b.promote(entry, &ranges);
     ctx.b.simplify_copies();
+    ctx.b.forward_floats();
     ctx.b.resolve_labels();
     Ok(ctx.b)
 }

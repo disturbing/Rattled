@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! After `promote` gave slots float registers, a value goes from one to an operation by way of an integer register.
+//! Within a straight line, this moves it directly. It only changes the source of an `fmov` into a float register, to a
+//! float register that holds the same bits, so nothing else has to know which registers are still read.
+
+use super::{COPY, DEST, NO_GPR, CodeBuf, fields};
+use crate::arm64::*;
+
+/// The float register whose bits an integer register holds, and whether all 64 of them.
+type Holds = [Option<(u32, bool)>; 32];
+
+fn lookup(holds: &Holds, reg: u32) -> Option<(u32, bool)> {
+    holds.get(reg as usize).copied().flatten()
+}
+
+fn set(holds: &mut Holds, reg: u32, to: Option<(u32, bool)>) {
+    if reg != XZR {
+        if let Some(entry) = holds.get_mut(reg as usize) { *entry = to; }
+    }
+}
+
+/// What `word` becomes, and what is known after it.
+fn step(word: u32, holds: &mut Holds) -> u32 {
+    let low = word & 31;
+    let high = (word >> 5) & 31;
+    let top = word & 0xffff_fc00;
+    if top == fmov_to_gpr(true, 0, 0) || top == fmov_to_gpr(false, 0, 0) {
+        set(holds, low, Some((high, top == fmov_to_gpr(true, 0, 0))));
+        return word;
+    }
+    if top == fmov_from_gpr(true, 0, 0) || top == fmov_from_gpr(false, 0, 0) {
+        let wide = top == fmov_from_gpr(true, 0, 0);
+        let from = lookup(holds, high);
+        // What held the written register's old value doesn't hold the new one.
+        for entry in holds.iter_mut() {
+            if entry.is_some_and(|(reg, _)| reg == low) { *entry = None; }
+        }
+        return match from {
+            // A 32-bit `fmov` clears the upper half, as the integer register that it replaces has it clear.
+            Some((source, all)) => fmov_fp(wide && all, low, source),
+            None => word,
+        };
+    }
+    if word == uxt(Width::B32, low, high) {
+        let narrowed = lookup(holds, high).map(|(reg, _)| (reg, false));
+        set(holds, low, narrowed);
+        return word;
+    }
+    // MOVK, which only writes its integer register.
+    if word & 0x7f80_0000 == 0x7280_0000 {
+        set(holds, low, None);
+        return word;
+    }
+    let use_of = fields(word);
+    if use_of == 0 || use_of & NO_GPR != 0 {
+        *holds = [None; 32];
+    } else if use_of & COPY != 0 {
+        let same = lookup(holds, (word >> 16) & 31);
+        set(holds, low, same);
+    } else if use_of & DEST != 0 {
+        set(holds, low, None);
+    }
+    word
+}
+
+impl CodeBuf {
+    #[partial]
+    pub fn forward_floats(&mut self) {
+        let mut targets = vec![false; self.words.len()];
+        for label in &self.labels {
+            if let Some(pos) = label {
+                if let Some(flag) = targets.get_mut(*pos) { *flag = true; }
+            }
+        }
+        let mut holds: Holds = [None; 32];
+        for (pc, word) in self.words.iter_mut().enumerate() {
+            if targets.get(pc).copied().unwrap_or(true) { holds = [None; 32]; }
+            *word = step(*word, &mut holds);
+        }
+    }
+}
