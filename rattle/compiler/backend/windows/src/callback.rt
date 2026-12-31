@@ -1,0 +1,128 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Calls that Windows, or a DLL, makes to the program's own `extern "win64"` functions.
+//!
+//! `adapters` writes the code between the two conventions, as for Linux. It leaves `adapters::enter` to the system,
+//! which readies a thread for Rattle's code: its thread locals in `r14` and its stack's limit in `r15`, where the
+//! caller keeps values of its own.
+//!
+//! **Only threads that the program started**, the first and those of `spawn`, can run a callback. Each keeps its `r14`
+//! in a slot of Windows' thread local storage, and Windows says where its stack ends (`gs:[0x10]`), which is all
+//! committed. A call on any other thread, such as one that a driver started, says so and ends the program. Serving those
+//! needs thread locals for a thread that has none and a destructor for them (`FlsAlloc`).
+//!
+//! A program that makes no pointer for Windows to call has none of this, and imports nothing for it.
+//!
+//! No theorem covers this module: this crate is not proved (see `lib.rt`).
+
+use crate::routines::{KERNEL_FIRST, IMPORTS, call_import, load_stack_limit, terminate};
+use assembler::AluOp::{Add, Cmp, Sub};
+use assembler::Instruction::{Alu, CallIndirect, Lea, Load, Mov, MovAbs, Ret, Store, Ud2};
+use assembler::Register::{R10, R11, R12, R13, R14, R15, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp};
+use assembler::RelativeOp::{Call, JumpIf, LoadAddress};
+use assembler::Source::{Imm, Mem, Reg};
+use assembler::{Address, Assembler, Condition, Register, Width};
+use base::{ItemId, Name};
+use object::{Code, Contents, Data, Declaration, Definition, Runtime, Symbol};
+
+/// What the runtime of a program with callbacks imports from `kernel32.dll`, in the slots after [`IMPORTS`].
+pub const TLS_IMPORTS: [&str; 3] = ["TlsAlloc", "TlsSetValue", "TlsGetValue"];
+
+const TLS_ALLOC: usize = KERNEL_FIRST + IMPORTS.len();
+const TLS_SET_VALUE: usize = TLS_ALLOC + 1;
+const TLS_GET_VALUE: usize = TLS_ALLOC + 2;
+
+/// What `TlsAlloc` gives if there is no slot.
+const NO_SLOT: u64 = 0xFFFF_FFFF;
+
+const FOREIGN: &str = "error: a function of this program was called on a thread that the program didn't start, such as one of a driver. Rattle can't do that yet on Windows: only the program's own threads can run its callbacks\n";
+
+fn index_symbol() -> Symbol {
+    Symbol::Static(ItemId::root("windows").child("callback").child("INDEX"))
+}
+
+fn text_symbol() -> Symbol {
+    Symbol::Static(ItemId::root("windows").child("callback").child("TEXT"))
+}
+
+fn at(base: Register, offset: i32) -> Address {
+    Address { base, offset }
+}
+
+/// `adapters::enter` and what it uses. `room` is what stays free below a thread's limit, as for its start.
+pub fn definitions(room: i32) -> Vec<Definition> {
+    let index = Declaration::new(index_symbol(), Name::new("_callback_index"), Vec::new());
+    let text = Declaration::new(text_symbol(), Name::new("_callback_text"), Vec::new());
+    vec![
+        Definition::new(index, Contents::Zeroed(8, 8)),
+        Definition::new(text, Contents::Constant(Data::new(FOREIGN.as_bytes().to_vec(), Vec::new(), 1))),
+        Definition::new(adapters::enter(), Contents::Code(enter(room))),
+    ]
+}
+
+/// Takes a slot, at the start of the program. `rsp` is a multiple of 16, with 32 bytes of shadow space.
+pub fn take_slot(asm: &mut Assembler) {
+    call_import(asm, TLS_ALLOC);
+    asm.emit(MovAbs(Rcx, NO_SLOT));
+    asm.emit(Alu(Cmp, Rax, Reg(Rcx)));
+    asm.refer(JumpIf(Condition::Equal), Symbol::Runtime(Runtime::Overflow));
+    asm.refer(LoadAddress(Rcx), index_symbol());
+    asm.emit(Store(Width::Bits32, at(Rcx, 0), Rax));
+}
+
+/// Records a thread of the program, whose thread locals are in `r14`. The slot holds one more than that, since the
+/// first thread's is 0, which is also what a slot of another thread holds. `rsp` is as for [`take_slot`].
+pub fn record_thread(asm: &mut Assembler) {
+    asm.refer(LoadAddress(Rcx), index_symbol());
+    asm.emit(Load(Rcx, Width::Bits32, at(Rcx, 0)));
+    asm.emit(Lea(Rdx, at(R14, 1)));
+    call_import(asm, TLS_SET_VALUE);
+    asm.emit(Alu(Cmp, Rax, Imm(0)));
+    asm.refer(JumpIf(Condition::Equal), Symbol::Runtime(Runtime::Overflow));
+}
+
+/// Calls `r11` with `r10` just above the return address, where the adapter has C's arguments. It changes no register
+/// that the adapter's caller keeps, but `rdi`, `rsi` and vectors, which the shim of an export keeps, and none of a
+/// result. It is called with `rsp` a multiple of 16 (the shim leaves it so for the body, whose frame keeps it 8 off).
+fn enter(room: i32) -> Code {
+    // 32 bytes of shadow space, the word for `r11`, and six registers.
+    const FRAME: i32 = 96;
+    const SAVED: [Register; 6] = [Rbx, Rbp, R12, R13, R14, R15];
+    let mut asm = Assembler::new();
+    let foreign = asm.new_label();
+    let to_foreign = foreign.label();
+
+    asm.emit(Alu(Sub, Rsp, Imm(FRAME)));
+    asm.emit(Store(Width::Bits64, at(Rsp, 32), R11));
+    for (index, register) in SAVED.into_iter().enumerate() {
+        asm.emit(Store(Width::Bits64, at(Rsp, 40 + 8 * index as i32), register));
+    }
+    asm.refer(LoadAddress(Rcx), index_symbol());
+    asm.emit(Load(Rcx, Width::Bits32, at(Rcx, 0)));
+    call_import(&mut asm, TLS_GET_VALUE);
+    asm.emit(Alu(Cmp, Rax, Imm(0)));
+    asm.jump(JumpIf(Condition::Equal), to_foreign);
+    asm.emit(Lea(R14, at(Rax, -1)));
+    load_stack_limit(&mut asm);
+    asm.emit(Lea(R15, at(Rax, room)));
+    asm.emit(Alu(Cmp, Rsp, Reg(R15)));
+    asm.refer(JumpIf(Condition::BelowOrEqual), Symbol::Runtime(Runtime::Overflow));
+    asm.emit(Mov(Rbp, Imm(0)));
+    asm.emit(Mov(R11, Mem(at(Rsp, 32))));
+    asm.emit(Lea(R10, at(Rsp, FRAME + 8)));
+    asm.emit(CallIndirect(R11));
+    for (index, register) in SAVED.into_iter().enumerate() {
+        asm.emit(Load(register, Width::Bits64, at(Rsp, 40 + 8 * index as i32)));
+    }
+    asm.emit(Alu(Add, Rsp, Imm(FRAME)));
+    asm.emit(Ret);
+
+    asm.bind(foreign);
+    asm.refer(LoadAddress(Rdi), text_symbol());
+    asm.emit(Mov(Rsi, Imm(FOREIGN.len() as i32)));
+    asm.refer(Call, Symbol::Runtime(Runtime::SystemCall(ItemId::root("report"))));
+    terminate(&mut asm);
+    asm.emit(Ud2);
+    asm.finish_short()
+}

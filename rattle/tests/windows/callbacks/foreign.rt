@@ -1,0 +1,19 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// A callback on a thread that the DLL started. The program ends, and says why.
+
+unsafe extern "C" {
+    fn call_elsewhere(f: extern "win64" fn(u64) -> u64) -> u64;
+}
+
+extern "win64" fn next(value: u64) -> u64 {
+    value.wrapping_add(1)
+}
+
+fn main() -> u8 {
+    println!("calling");
+    let result = unsafe { call_elsewhere(next) };
+    println!("not reached: {result}");
+    0
+}

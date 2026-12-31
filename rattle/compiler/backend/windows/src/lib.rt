@@ -24,6 +24,7 @@
 
 #![targets("x86_64-linux", "x86_64-windows")]
 
+mod callback;
 pub mod dll;
 pub mod image;
 pub mod imports;

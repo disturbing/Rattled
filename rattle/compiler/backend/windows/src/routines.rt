@@ -58,7 +58,7 @@
 //! the parent maps with the thread's two arguments. The new thread frees the block when it ends. It never frees
 //! anything else of its own, since Windows owns its stack.
 
-use crate::processor;
+use crate::{callback, processor};
 use runtime::{Calls, Fills, RuntimeConfig, at, breakpoint, inputs, routine, settings, table_bytes, ud2};
 use runtime::{fill_in_pointers, find_thread_pointer, load_locals_size, load_stack_size, record_settings};
 use assembler::AluOp::{Add, And, Cmp, Sub};
@@ -95,9 +95,12 @@ pub const SYNCH_IMPORTS: [&str; 3] = ["WaitOnAddress", "WakeByAddressSingle", "W
 /// The runtime's two lists in the order of its slot numbers: the three functions of the synch DLL come first (slots 0
 /// to 2, a zero ends the list at 3), and `kernel32.dll` is last, so that the functions of the program are added after
 /// the runtime's own, to the end of the last list, and no slot that the runtime knows by number moves.
-pub fn lists() -> Vec<(String, Vec<String>)> {
+pub fn lists(calls_back: bool) -> Vec<(String, Vec<String>)> {
     let synch: Vec<String> = SYNCH_IMPORTS.iter().map(|name| name.to_string()).collect();
-    let own: Vec<String> = IMPORTS.iter().map(|name| name.to_string()).collect();
+    let mut own: Vec<String> = IMPORTS.iter().map(|name| name.to_string()).collect();
+    if calls_back {
+        own.extend(callback::TLS_IMPORTS.iter().map(|name| name.to_string()));
+    }
     vec![(SYNCH_DLL.to_string(), synch), (DLL.to_string(), own)]
 }
 
@@ -112,7 +115,7 @@ const WAKE_BY_ADDRESS_SINGLE: usize = 1;
 const WAKE_BY_ADDRESS_ALL: usize = 2;
 
 /// The slot of function number `index` of `IMPORTS`: after the synch DLL's list and its zero.
-const KERNEL_FIRST: usize = SYNCH_FUNCTIONS + 1;
+pub(crate) const KERNEL_FIRST: usize = SYNCH_FUNCTIONS + 1;
 const TERMINATE_PROCESS: usize = KERNEL_FIRST;
 const GET_STD_HANDLE: usize = KERNEL_FIRST + 1;
 const WRITE_FILE: usize = KERNEL_FIRST + 2;
@@ -194,6 +197,7 @@ pub fn object(
     reserve: u32,
     foreign_stack: u32,
     is_v1: bool,
+    calls_back: bool,
 ) -> Object {
     let tables = table_bytes(defaults.table_space());
     // The caller refuses a larger `reserve` or `foreign_stack`, so each fits an `i32`, and so do the sums: together they
@@ -201,11 +205,11 @@ pub fn object(
     let foreign = (foreign_stack as u64).min(most_foreign_stack(reserve).unwrap_or(0)) as i32;
     let room = reserve.min(MAX_RESERVE) as i32 + HEADROOM_BYTES + foreign;
     let mut definitions = vec![
-        routine(Runtime::Start, "_start", start(main.symbol(), tables, room, fills, is_v1)),
+        routine(Runtime::Start, "_start", start(main.symbol(), tables, room, fills, is_v1, calls_back)),
         routine(Runtime::Overflow, "_overflow", breakpoint()),
         routine(Runtime::MapPages, "_map_pages", map()),
         routine(Runtime::UnmapPages, "_unmap_pages", unmap()),
-        routine(Runtime::Spawn, "_spawn", spawn(room, MIN_STACK_BYTES + foreign)),
+        routine(Runtime::Spawn, "_spawn", spawn(room, MIN_STACK_BYTES + foreign, calls_back)),
         routine(Runtime::Wait, "_wait", wait()),
         routine(Runtime::Wake, "_wake", wake()),
         routine(Runtime::Panic, "_panic", ud2()),
@@ -227,6 +231,9 @@ pub fn object(
     if !is_v1 {
         definitions.push(processor::text());
     }
+    if calls_back {
+        definitions.extend(callback::definitions(room));
+    }
     let mut imports = vec![main];
     imports.extend(fills.imports.clone());
     Object::new(definitions, imports)
@@ -239,20 +246,20 @@ const FRAME_BYTES: i32 = 40;
 /// Where `thread_start` keeps `xmm6` to `xmm15`: above the 32 bytes of shadow space.
 const VECTORS: i32 = 32;
 
-fn call_import(asm: &mut Assembler, index: usize) {
+pub(crate) fn call_import(asm: &mut Assembler, index: usize) {
     asm.refer(LoadAddress(Rax), table_symbol());
-    // `index` is one of the 14 slots above (at most 13), so `8 * index` is at most 104 and fits an `i32`.
+    // `index` is one of the runtime's slots (at most 16), so `8 * index` fits an `i32`.
     asm.emit(Mov(Rax, Mem(at(Rax, 8 * index as i32))));
     asm.emit(CallIndirect(Rax));
 }
 
 /// `mov rax, gs:[0x10]`: the lowest address of the committed stack, which is `NT_TIB.StackLimit`.
-fn load_stack_limit(asm: &mut Assembler) {
+pub(crate) fn load_stack_limit(asm: &mut Assembler) {
     asm.append(&Code::new(vec![0x65, 0x48, 0x8b, 0x04, 0x25, 0x10, 0x00, 0x00, 0x00], Vec::new()));
 }
 
 /// `room` is what stays free below the program's limit, above the end of the stack.
-fn start(main: Symbol, tables: u64, room: i32, fills: &Fills, is_v1: bool) -> Code {
+fn start(main: Symbol, tables: u64, room: i32, fills: &Fills, is_v1: bool, calls_back: bool) -> Code {
     let mut asm = Assembler::new();
     asm.emit(Alu(And, Rsp, Imm(-16)));
     // The link for older processors replaces the instructions that would need this check.
@@ -275,6 +282,10 @@ fn start(main: Symbol, tables: u64, room: i32, fills: &Fills, is_v1: bool) -> Co
     asm.emit(Alu(Sub, Rsp, Imm(32)));
     asm.emit(Mov(Rcx, Imm(ERROR_MODE)));
     call_import(&mut asm, SET_ERROR_MODE);
+    if calls_back {
+        callback::take_slot(&mut asm);
+        callback::record_thread(&mut asm);
+    }
     asm.emit(Alu(Add, Rsp, Imm(32)));
 
     asm.refer(Call, main);
@@ -290,6 +301,11 @@ fn start(main: Symbol, tables: u64, room: i32, fills: &Fills, is_v1: bool) -> Co
 
 /// Ends the process with 1. `rsp` is a multiple of 16.
 fn fail(asm: &mut Assembler) {
+    terminate(asm);
+}
+
+/// Ends the process with 1. `rsp` is a multiple of 16.
+pub(crate) fn terminate(asm: &mut Assembler) {
     asm.emit(Mov(Rcx, Imm(CURRENT_PROCESS)));
     asm.emit(Mov(Rdx, Imm(1)));
     asm.emit(Alu(Sub, Rsp, Imm(32)));
@@ -389,7 +405,7 @@ fn vector_registers(asm: &mut Assembler, save: bool) {
 ///
 /// win32/api/processthreadsapi/nf-processthreadsapi-createthread. It does not retry on `ERROR_ACCESS_DENIED`, as Go
 /// does (its `os_windows.go`): the answer is false.
-fn spawn(room: i32, least: i32) -> Code {
+fn spawn(room: i32, least: i32, calls_back: bool) -> Code {
     let mut asm = Assembler::new();
     let shim = asm.new_label();
     let to_shim = shim.label();
@@ -465,7 +481,7 @@ fn spawn(room: i32, least: i32) -> Code {
     asm.emit(Ret);
 
     asm.bind(shim);
-    thread_start(&mut asm, room);
+    thread_start(&mut asm, room, calls_back);
     asm.finish_short()
 }
 
@@ -484,7 +500,7 @@ fn spawn(room: i32, least: i32) -> Code {
 /// not above `r15`, the stack is too small for any work, and the program stops as for an overflow. The entry is
 /// called with the argument in `rdi` and the descriptor in `r10`, as on Linux, and when it returns the block is
 /// released (`r14` is not used after that) and the thread returns 0, which makes Windows end it.
-fn thread_start(asm: &mut Assembler, room: i32) {
+fn thread_start(asm: &mut Assembler, room: i32, calls_back: bool) {
     // 32 bytes of shadow space (and the arguments of calls), the ten vector registers at `VECTORS` (32), and the
     // eight others at 192. 264 is 8 more than a multiple of 16, so `rsp` is aligned at each call (the routine is
     // entered 8 off).
@@ -506,6 +522,9 @@ fn thread_start(asm: &mut Assembler, room: i32) {
     asm.emit(Mov(Rbp, Imm(0)));
     asm.emit(Lea(Rsi, at(Rbx, 16)));
     find_thread_pointer(asm);
+    if calls_back {
+        callback::record_thread(asm);
+    }
 
     asm.emit(Mov(Rdi, Mem(at(Rbx, 8))));
     asm.emit(Mov(R10, Mem(at(Rbx, 0))));

@@ -1,0 +1,13 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// A pointer that Windows could call. The program then has what a call into it needs. `../../callbacks` makes the calls.
+extern "win64" fn double(value: u32) -> u32 {
+    value.wrapping_mul(2)
+}
+
+fn main() -> u8 {
+    let pointer: extern "win64" fn(u32) -> u32 = double;
+    println!("twice 21 is {}", std::hint::black_box(pointer)(21));
+    0
+}

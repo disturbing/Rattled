@@ -32,13 +32,13 @@ use std::collections::HashSet;
 /// The functions of each DLL, in the order of the table.
 pub type Lists = Vec<(String, Vec<String>)>;
 
-/// A foreign function, or `_enter`, which the adapters declare and no Windows program defines.
+/// A foreign function, or `_enter`, which the adapters declare and only a program with callbacks has.
 fn is_foreign(declaration: &Declaration) -> bool {
     declaration.is_foreign() || declaration.symbol() == adapters::enter().symbol()
 }
 
 /// The foreign functions that the objects' code refers to (a call or a pointer), and those that an object declares
-/// and no code refers to (`_enter` is always the second kind: a program that reaches it is refused). Each once, by
+/// and no code refers to (`_enter` is never the first kind: the runtime defines it for a program that reaches it). Each once, by
 /// name, in the order of the names. An object lists all that it declares, and the link wants a definition for each
 /// declaration, so the second list is what has to go.
 pub fn foreign_functions(objects: &[Object]) -> (Vec<Name>, Vec<Name>) {
@@ -70,7 +70,13 @@ pub fn foreign_functions(objects: &[Object]) -> (Vec<Name>, Vec<Name>) {
                 continue;
             }
             let list = match declaration.symbol() {
-                Symbol::Function(id) if referred.contains(&id) => &mut used,
+                Symbol::Function(id) if referred.contains(&id) => {
+                    // The runtime of a program with callbacks defines `_enter` (`callback`).
+                    if declaration.symbol() == adapters::enter().symbol() {
+                        continue;
+                    }
+                    &mut used
+                }
                 _ => &mut unused,
             };
             if !list.iter().any(|other| other.as_str() == name.as_str()) {
@@ -97,7 +103,7 @@ pub fn without_declared(object: Object, unused: &[Name]) -> Object {
 }
 
 /// The function that an adapter for a call from Windows into Rattle belongs to, if the objects have such an adapter.
-/// Each starts by jumping to `_enter`, which no Windows program has, so the link refuses it.
+/// Each goes through `_enter`, which only a program with one has (`callback`).
 pub fn callback(objects: &[Object]) -> Option<Name> {
     let enter = adapters::enter().symbol();
     for object in objects {
@@ -169,6 +175,44 @@ pub fn c_imports(objects: &[Object]) -> HashSet<String> {
     names
 }
 
+/// The adapters of the functions that foreign code is to call with `extern "C"`, each with its function's path. They
+/// keep that convention, System V, in a Windows program too, where C's is Microsoft's.
+pub fn c_entries(objects: &[Object]) -> Vec<(Name, Name)> {
+    let mut all = Vec::new();
+    for object in objects {
+        for batch in object.batches() {
+            for definition in batch.definitions() {
+                if let Symbol::Static(id) = definition.symbol()
+                    && let Contents::Constant(data) = definition.contents()
+                    && let Some(first) = data.bytes().runs().first()
+                    && Crossing::is_in(id, first.parts().0)
+                    && let Some(crossing) = Crossing::from_bytes(&data.bytes().to_vec())
+                    && matches!(crossing.role(), Role::Entry)
+                    && matches!(crossing.abi(), Abi::C)
+                {
+                    all.push((foreign::adapter_name(crossing.name().as_str()), crossing.name().clone()));
+                }
+            }
+        }
+    }
+    all
+}
+
+/// The function of one of `entries` whose adapter the objects have.
+pub fn entry_in_c(objects: &[Object], entries: &[(Name, Name)]) -> Option<Name> {
+    for object in objects {
+        for batch in object.batches() {
+            for definition in batch.definitions() {
+                let name = definition.declaration().name().as_str();
+                if let Some((_, function)) = entries.iter().find(|(adapter, _)| adapter.as_str() == name) {
+                    return Some(function.clone());
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Whether the closed list, or the runtime, already has a function of this name. A function that the program declares
 /// with `extern "C"` may not, so that a name means one function of Windows and never one of the DLL: the DLL does not
 /// widen the list, and a reader of the list sees every Windows function that the program can import.
@@ -211,7 +255,7 @@ pub fn slots(lists: &Lists) -> usize {
 }
 
 /// The table for a program that imports these functions. A name that is not in the closed list is the error.
-pub fn plan(used: &[Name]) -> Result<Lists, Name> {
+pub fn plan(used: &[Name], calls_back: bool) -> Result<Lists, Name> {
     for name in used {
         if !KNOWN_IMPORTS.iter().any(|(_, function)| *function == name.as_str()) {
             return Err(name.clone());
@@ -219,7 +263,7 @@ pub fn plan(used: &[Name]) -> Result<Lists, Name> {
     }
     // The three functions of the synch DLL are the runtime's alone: they are not in the closed list, so a program that
     // imports one is refused above, and no program function can come after them in their list.
-    let mut lists: Lists = routines::lists();
+    let mut lists: Lists = routines::lists(calls_back);
     for (dll, function) in KNOWN_IMPORTS {
         if !used.iter().any(|name| name.as_str() == function) {
             continue;

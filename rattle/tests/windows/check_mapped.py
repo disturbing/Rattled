@@ -113,6 +113,10 @@ need(len(set(names)) == len(names), 'a function is imported twice')
 SYNCH = 'api-ms-win-core-synch-l1-2-0.dll'
 RUNTIME = [SYNCH + '!' + n for n in ('WaitOnAddress', 'WakeByAddressSingle', 'WakeByAddressAll')] + ['kernel32.dll!' + n for n in (
     'TerminateProcess', 'GetStdHandle', 'WriteFile', 'VirtualAlloc', 'VirtualFree', 'SetErrorMode', 'CreateThread', 'CloseHandle', 'SwitchToThread', 'GetLastError')]
+# A program whose functions Windows may call has three more, after those.
+TLS = ['kernel32.dll!' + n for n in ('TlsAlloc', 'TlsSetValue', 'TlsGetValue')]
+if names[len(RUNTIME):][:len(TLS)] == TLS:
+    RUNTIME += TLS
 need(names[:len(RUNTIME)] == RUNTIME and dlls[:2] == [SYNCH, 'kernel32.dll'], "the table does not start with the runtime's 13 functions")
 # The rest follows the closed list: the order of its DLLs and of its functions.
 known = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'compiler', 'backend', 'windows', 'src', 'known_imports.rt')
