@@ -5,6 +5,8 @@
 //!
 //! A `size_of` whose result isn't used shows the logic that the type has a layout.
 
+mod lanes;
+
 use super::{MutSlice, RefSlice, empty, empty_mut};
 use crate::intrinsics;
 use crate::mem::size_of;
@@ -177,15 +179,16 @@ const MOST_BYTES: usize = 8192;
 
 /// Fills each slot with a copy. A value that is overwritten leaks.
 ///
-/// O3 stores vectors of such values without loading any. For other sizes, each step doubles what is full.
+/// Where O3 stores vectors of such values without loading any, they are stored one by one, as short runs are on every
+/// target. Otherwise each step doubles what is full.
 pub(crate) fn fill_with_copies<T: Copy>(slots: &mut [Slot<T>], value: T)
     ensures { slots.new ≡ specs.slice.replicate (length slots.old) (Some value) }
 {
-    if fits_lanes(size_of::<T>()) {
+    let len = slots.len();
+    if puts_one_by_one(size_of::<T>(), len) {
         return put_copies(slots, value);
     }
 
-    let len = slots.len();
     let most = FIRST_PUT + MOST_BYTES / size_of::<T>().max(1);
     let mut done = put_first(slots, value);
     while done < len {
@@ -195,9 +198,13 @@ pub(crate) fn fill_with_copies<T: Copy>(slots: &mut [Slot<T>], value: T)
     }
 }
 
+/// Below this length, a loop that stores one value at a time is as fast as copies.
+const SHORT: usize = 64;
+
+/// Is a loop that stores each value by itself the way to fill this many?
 #[inline(always)]
-fn fits_lanes(size: usize) -> bool {
-    size == 2 || size == 4 || size == 8 || size == 16
+fn puts_one_by_one(size: usize, len: usize) -> bool {
+    (size == 2 || size == 4 || size == 8 || size == 16) && (lanes::STORES_VECTORS || len < SHORT)
 }
 
 /// Fills the first slots, and says how many.

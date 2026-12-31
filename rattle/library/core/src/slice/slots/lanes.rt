@@ -1,0 +1,3 @@
+//! Whether the backend of this target makes vector stores of a loop that fills a slice. O3 does on x86-64.
+
+pub(super) const STORES_VECTORS: bool = true;

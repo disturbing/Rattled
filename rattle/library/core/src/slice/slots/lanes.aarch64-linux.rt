@@ -1,0 +1,3 @@
+//! The ARM64 backend makes no vector stores of a loop, so a fill copies what it has filled, 32 bytes at a time.
+
+pub(super) const STORES_VECTORS: bool = false;

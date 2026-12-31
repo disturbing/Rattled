@@ -11,6 +11,7 @@ use std::process::ExitCode;
 const LENGTHS: usize = 100;
 const SHIFTS: usize = 40;
 const SIZE: usize = 200;
+const SLICE: usize = 1900;
 
 #[derive(Clone, Copy)]
 struct Large {
@@ -113,6 +114,42 @@ fn fills() -> bool {
     true
 }
 
+/// Fills `len` values from `at` with `value`, and whether just those changed. From 64 values on, ARM64 copies what
+/// it has filled; below that it stores one value at a time.
+#[partial]
+fn fills_some<T: Copy + PartialEq>(len: usize, at: usize, under: T, value: T) -> bool {
+    let mut values = vec![under; SLICE];
+    let n = black_box(len);
+    values[at..at + n].fill(black_box(value));
+    let mut i: usize = 0;
+    while i < values.len() {
+        let wanted = if i >= at && i < at + len { value } else { under };
+        if values[i] != wanted {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[partial]
+fn slice_fills() -> bool {
+    let mut len: usize = 0;
+    while len < SLICE - 3 {
+        let good = fills_some::<u8>(len, 3, 1, 0xA5)
+            && fills_some::<u16>(len, 1, 2, 0xA5B6)
+            && fills_some::<u32>(len, 1, 3, 0xA5B6C7D8)
+            && fills_some::<u64>(len, 1, 4, 0x0102030405060708)
+            && fills_some::<u128>(len, 1, 5, 0x0102030405060708090A0B0C0D0E0F10)
+            && fills_some::<[u8; 3]>(len, 1, [6; 3], [7, 8, 9]);
+        if !good {
+            return false;
+        }
+        len += if len < 300 { 1 } else { 511 };
+    }
+    true
+}
+
 #[inline(never)]
 #[partial]
 fn sum(large: Large) -> u64 {
@@ -154,6 +191,8 @@ fn main() -> ExitCode {
         3
     } else if !values() {
         4
+    } else if !slice_fills() {
+        5
     } else {
         55
     };
