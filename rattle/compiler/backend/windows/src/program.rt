@@ -36,8 +36,6 @@ pub enum Error {
     WindowsName(Name),
     /// The import table would have more slots than `imports::MAX_SLOT`.
     TooManyImports,
-    /// Windows is to call this function of the program: a callback, or a pointer that is made for foreign code.
-    Callback(Name),
     /// The code of this function may keep something below `rsp`, where Windows may change it (`stack::above_rsp`).
     BelowStackPointer(Name),
     /// An instruction could not be rewritten for older processors.
@@ -80,10 +78,6 @@ impl Error {
             Error::TooManyImports => Some(format!(
                 "the program imports more than {} functions",
                 imports::MAX_SLOT
-            )),
-            Error::Callback(name) => Some(format!(
-                "a pointer to `{}` for Windows to call is made, which a Windows program cannot have yet",
-                name.as_str()
             )),
             Error::BelowStackPointer(name) => Some(format!(
                 "the code of `{}` may keep something below `rsp`, which Windows may change, or has an instruction, a jump or data that this link doesn't know: compile it with `--baseline`",
@@ -185,9 +179,7 @@ pub fn link_imports_for(
     // A session links again after each edit, so they can't be left to the process's exit.
     parallel::leave(pool, objects);
 
-    if let Some(name) = imports::callback(&needed) {
-        return Err(Error::Callback(name));
-    }
+    let calls_back = imports::callback(&needed).is_some();
     let (used, unused) = imports::foreign_functions(&needed);
     let (mut from_windows, mut from_dll) = (Vec::new(), Vec::new());
     for name in &used {
@@ -206,7 +198,7 @@ pub fn link_imports_for(
         }
         from_dll.push(name.clone());
     }
-    let mut lists = imports::plan(&from_windows).map_err(|name| Error::NotImportable(name))?;
+    let mut lists = imports::plan(&from_windows, calls_back).map_err(|name| Error::NotImportable(name))?;
     if let Some(image) = image {
         imports::add_image(&mut lists, image.name(), &from_dll);
     }
@@ -219,7 +211,7 @@ pub fn link_imports_for(
     }
     stripped.push(imports::routines(&lists, &used));
     let foreign_stack = if image.is_some() { foreign_stack } else { 0 };
-    link_with(stripped, main_crate, limits, config, &lists, foreign_stack, is_v1, pool)
+    link_with(stripped, main_crate, limits, config, &lists, foreign_stack, is_v1, calls_back, pool)
 }
 
 /// Like `codegen::link_program`, for Windows: the runtime is written over `kernel32.dll`, and the file is a PE
@@ -234,8 +226,8 @@ pub fn link_windows(
     config: RuntimeConfig,
     pool: &Pool,
 ) -> Result<Rope, Error> {
-    let lists: Lists = routines::lists();
-    link_with(objects, main_crate, limits, config, &lists, 0, false, pool)
+    let lists: Lists = routines::lists(false);
+    link_with(objects, main_crate, limits, config, &lists, 0, false, false, pool)
 }
 
 fn link_with(
@@ -246,6 +238,7 @@ fn link_with(
     lists: &Lists,
     foreign_stack: u64,
     is_v1: bool,
+    calls_back: bool,
     pool: &Pool,
 ) -> Result<Rope, Error> {
     if config.stack_size() != STACK_BYTES as u64 {
@@ -272,7 +265,7 @@ fn link_with(
         return Err(Error::ForeignStack(most));
     }
     // It is less than `STACK_BYTES`.
-    objects.push(routines::object(main, &calls, &fills, config, reserve, foreign_stack as u32, is_v1));
+    objects.push(routines::object(main, &calls, &fills, config, reserve, foreign_stack as u32, is_v1, calls_back));
     objects.push(table_runtime::object(limits));
     objects.push(byte_routines());
     if let Some((name, align)) = too_aligned(&objects) {

@@ -97,7 +97,7 @@ pub fn without_declared(object: Object, unused: &[Name]) -> Object {
 }
 
 /// The function that an adapter for a call from Windows into Rattle belongs to, if the objects have such an adapter.
-/// Each starts by jumping to `_enter`, which no Windows program has, so the link refuses it.
+/// Each goes through `_enter`, which only a program with one has (`callback`).
 pub fn callback(objects: &[Object]) -> Option<Name> {
     let enter = adapters::enter().symbol();
     for object in objects {
@@ -211,7 +211,7 @@ pub fn slots(lists: &Lists) -> usize {
 }
 
 /// The table for a program that imports these functions. A name that is not in the closed list is the error.
-pub fn plan(used: &[Name]) -> Result<Lists, Name> {
+pub fn plan(used: &[Name], calls_back: bool) -> Result<Lists, Name> {
     for name in used {
         if !KNOWN_IMPORTS.iter().any(|(_, function)| *function == name.as_str()) {
             return Err(name.clone());
@@ -219,7 +219,7 @@ pub fn plan(used: &[Name]) -> Result<Lists, Name> {
     }
     // The three functions of the synch DLL are the runtime's alone: they are not in the closed list, so a program that
     // imports one is refused above, and no program function can come after them in their list.
-    let mut lists: Lists = routines::lists();
+    let mut lists: Lists = routines::lists(calls_back);
     for (dll, function) in KNOWN_IMPORTS {
         if !used.iter().any(|name| name.as_str() == function) {
             continue;

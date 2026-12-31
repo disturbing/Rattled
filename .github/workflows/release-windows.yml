@@ -538,6 +538,13 @@ jobs:
         run: >-
           rattle\tests\windows\build\run.cmd -Build "%RUNNER_TEMP%\release\build" -Programs reference\progs -Work "%RUNNER_TEMP%\build"
 
+      # A DLL that rustc builds here calls back into programs that the installed compiler builds. An earlier commit lacks it.
+      - name: Callbacks from a DLL
+        if: ${{ !cancelled() && hashFiles('rattle/tests/windows/callbacks/run.sh') != '' }}
+        shell: bash
+        run: |
+          rattle/tests/windows/callbacks/run.sh "$(cygpath -u "$RUNNER_TEMP")/release/a home/Rattle"/* "$(cygpath -u "$RUNNER_TEMP")/callbacks"
+
       # Programs of earlier builds run during some of its edits. A commit from before --incremental for Windows lacks the test.
       - name: rattle.exe build --incremental and --watch, with random edits
         if: ${{ !cancelled() && hashFiles('rattle/tests/windows/incremental/random_edits.py') != '' }}
