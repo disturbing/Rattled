@@ -74,6 +74,22 @@ fn main() {
     say("append only, lock_shared", &said(log.lock_shared()));
     say("append only, unlock at last", &said(log.unlock()));
 
+    // A file that nobody has locked is taken at once, however it was opened.
+    for (what, append) in [("free file to write", false), ("free file to append", true)] {
+        let mut free = OpenOptions::new();
+        free.read(true).create(true);
+        if append {
+            free.append(true);
+        } else {
+            free.write(true);
+        }
+        let file = free.open(if append { "free-append.txt" } else { "free-write.txt" }).expect("a free file");
+        say(&format!("{what}, try_lock"), &tried(file.try_lock()));
+        say(&format!("{what}, unlock"), &said(file.unlock()));
+        say(&format!("{what}, try_lock_shared"), &tried(file.try_lock_shared()));
+        say(&format!("{what}, unlock again"), &said(file.unlock()));
+    }
+
     let mut made = OpenOptions::new();
     made.read(true).write(true).create_new(true).mode(0o444);
     let mut file = made.open("read-only.txt").expect("a new read-only file");
