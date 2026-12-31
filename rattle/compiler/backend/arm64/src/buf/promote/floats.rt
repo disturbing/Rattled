@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Float registers for the slots that hold floats. `fmov` keeps every bit, so which slots get one is only a matter
+//! of speed: any slot of 4 or 8 bytes that `promote` may take would hold its bits as well. Only D8 to D15 are used.
+//! A call keeps them, `keep_doubles` uses D16 and up, and D0 to D7 carry arguments.
+
+use crate::arm64::*;
+use super::{CodeBuf, Slot, access, index};
+
+/// How many registers there are, and the first one's number.
+const COUNT: usize = 8;
+const FIRST: u32 = 8;
+
+/// Whether `word` is an `fmov` from a float register into `rt`.
+fn from_float(word: u32, rt: u32) -> bool {
+    (word & !0x3e0) == fmov_to_gpr(true, rt, 0) || (word & !0x3e0) == fmov_to_gpr(false, rt, 0)
+}
+
+/// Whether `word` is an `fmov` from `rt` into a float register.
+fn to_float(word: u32, rt: u32) -> bool {
+    (word & !31) == fmov_from_gpr(true, 0, rt) || (word & !31) == fmov_from_gpr(false, 0, rt)
+}
+
+/// Marks the slots that float instructions read or write, and the slots that are copies of those.
+#[partial]
+pub(super) fn mark(words: &[u32], computed: &[Option<u64>], frame: u64, slots: &mut [Slot]) {
+    let mut copies: Vec<(usize, usize)> = Vec::new();
+    // The slot that each register was last loaded from, and where.
+    let mut loaded: [(usize, usize); 32] = [(0, 0); 32];
+    for (pc, &word) in words.iter().enumerate() {
+        let Some((depth, load, _)) = access(word, frame, computed.get(pc).copied().flatten()) else { continue; };
+        let at = index(depth);
+        let rt = word & 31;
+        let mut found = false;
+        if load {
+            if let Some(entry) = loaded.get_mut(rt as usize) { *entry = (at, pc.wrapping_add(1)); }
+            // The emitter loads up to three operands before it moves them.
+            let mut k = 1usize;
+            while k <= 5 {
+                found = found || words.get(pc.wrapping_add(k)).is_some_and(|&w| to_float(w, rt));
+                k = k.wrapping_add(1);
+            }
+        } else {
+            let mut k = 1usize;
+            while k <= 3 {
+                found = found || pc.checked_sub(k).and_then(|p| words.get(p)).is_some_and(|&w| from_float(w, rt));
+                k = k.wrapping_add(1);
+            }
+            if let Some(&(source, after)) = loaded.get(rt as usize) {
+                if after != 0 && pc.wrapping_sub(after) <= 1 { copies.push((source, at)); }
+            }
+        }
+        if found {
+            if let Some(slot) = slots.get_mut(at) { slot.float = true; }
+        }
+    }
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for &(a, b) in &copies {
+            let either = slots.get(a).is_some_and(|s| s.float) || slots.get(b).is_some_and(|s| s.float);
+            if !either { continue; }
+            for at in [a, b] {
+                if let Some(slot) = slots.get_mut(at) {
+                    if !slot.float {
+                        slot.float = true;
+                        changed = true;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A linear scan over the marked slots, in the order of their first access. When the registers run out, the slot
+/// with the fewest reads for its length stays in memory. Returns how many registers have to be saved.
+#[partial]
+pub(super) fn assign(slots: &mut [Slot], order: &[(usize, usize)]) -> u32 {
+    let mut until = [0usize; COUNT];
+    let mut owner = [0usize; COUNT];
+    let mut quality = [0usize; COUNT];
+    let mut used = 0u32;
+    for &(start, i) in order {
+        let Some(slot) = slots.get(i).copied() else { continue; };
+        if !slot.float || slot.width < 2 { continue; }
+        let span = slot.last.wrapping_sub(start).max(6);
+        let value = slot.reads.wrapping_add(1).wrapping_mul(4096).checked_div(span).unwrap_or(0);
+        let mut low = value;
+        let mut best = None;
+        for n in 0..COUNT {
+            if until.get(n).is_some_and(|&end| end <= start) {
+                best = Some(n);
+                break;
+            }
+            let benefit = quality.get(n).copied().unwrap_or(usize::MAX);
+            if benefit < low {
+                low = benefit;
+                best = Some(n);
+            }
+        }
+        let Some(n) = best else { continue; };
+        if until.get(n).is_some_and(|&end| end > start) {
+            if let Some(prior) = owner.get(n).and_then(|&o| slots.get_mut(o)) { prior.float_reg = 0; }
+        }
+        if let Some(end) = until.get_mut(n) { *end = slot.last.wrapping_add(1); }
+        if let Some(it) = owner.get_mut(n) { *it = i; }
+        if let Some(it) = quality.get_mut(n) { *it = value; }
+        if let Some(here) = slots.get_mut(i) { here.float_reg = FIRST.wrapping_add(n as u32); }
+        used = used.max((n as u32).wrapping_add(1));
+    }
+    used
+}
+
+impl CodeBuf {
+    /// Saves or restores D8 and the `count - 1` registers after it, at `[SP + float_save]`.
+    #[partial]
+    pub(super) fn keep_floats(&self, words: &mut Vec<u32>, count: u32, restore: bool) {
+        let Some(offset) = self.float_save else { return; };
+        for n in 0..count {
+            let at = ((offset >> 3) as u32).wrapping_add(n);
+            let reg = FIRST.wrapping_add(n);
+            words.push(if restore { ldr_d(reg, SP, at) } else { str_d(reg, SP, at) });
+        }
+    }
+}

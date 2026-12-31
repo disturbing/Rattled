@@ -5,6 +5,8 @@
 use crate::arm64::*;
 use super::CodeBuf;
 
+mod floats;
+
 #[derive(Clone, Copy)]
 struct Slot {
     owner: usize,
@@ -16,11 +18,14 @@ struct Slot {
     reads: usize,
     local: bool,
     reg: u32,
+    /// Whether float instructions read or write it.
+    float: bool,
+    float_reg: u32,
 }
 
 fn empty() -> Slot {
     Slot { owner: 0, escapes: false, ineligible: false, width: 0,
-           first: usize::MAX, last: 0, reads: 0, local: true, reg: 0 }
+           first: usize::MAX, last: 0, reads: 0, local: true, reg: 0, float: false, float_reg: 0 }
 }
 
 /// Only decode the addressing modes emitted by load_at/store_at. `computed` is the depth of the address
@@ -86,13 +91,9 @@ fn reenters(s: Slot, incoming: &[(usize, usize)]) -> bool {
     false
 }
 
+/// The slots that can have a register, in the order of their first access, with the intervals that loops stretch.
 #[partial]
-fn assign(
-    slots: &mut [Slot],
-    loops: &[(usize, usize)],
-    incoming: &[(usize, usize)],
-    wide: bool,
-) -> u32 {
+fn intervals(slots: &mut [Slot], loops: &[(usize, usize)], incoming: &[(usize, usize)]) -> Vec<(usize, usize)> {
     let mut order: Vec<(usize, usize)> = Vec::new();
     for i in 0..slots.len() {
         let Some(mut s) = slots.get(i).copied() else { continue; };
@@ -120,12 +121,18 @@ fn assign(
         if let Some(slot) = slots.get_mut(i) { *slot = s; }
     }
     order.sort_unstable_by_key(|v| v.0);
+    order
+}
+
+#[partial]
+fn assign(slots: &mut [Slot], order: &[(usize, usize)], wide: bool) -> u32 {
     let mut live = [0usize; 11];
     let mut occupied = [0usize; 11];
     let mut quality = [0usize; 11];
     let mut used = 0;
-    for &(start, i) in &order {
+    for &(start, i) in order {
         let Some(slot) = slots.get(i).copied() else { continue; };
+        if slot.float_reg != 0 { continue; }
         let span = slot.last.wrapping_sub(start).max(6);
         let value = slot.reads.wrapping_add(1).wrapping_mul(4096).checked_div(span).unwrap_or(0);
         let mut low = value;
@@ -262,11 +269,18 @@ impl CodeBuf {
             joined.push((left, b));
         }
         if !joined.is_empty() { incoming.sort_unstable_by_key(|edge| edge.0); }
-        let used = assign(&mut slots, &joined, &incoming, wide);
+        let order = intervals(&mut slots, &joined, &incoming);
+        let floats_used = if self.float_save.is_some() {
+            floats::mark(&self.words, &computed, self.frame, &mut slots);
+            floats::assign(&mut slots, &order)
+        } else {
+            0
+        };
+        let used = assign(&mut slots, &order, wide);
         // An access that becomes a register no longer needs its address.
         let mut unused = vec![false; self.words.len()];
         for it in &self.computed {
-            if slots.get(index(it.depth)).is_some_and(|s| s.reg != 0) {
+            if slots.get(index(it.depth)).is_some_and(|s| s.reg != 0 || s.float_reg != 0) {
                 let mut pc = it.start;
                 while pc < it.at {
                     if let Some(flag) = unused.get_mut(pc) { *flag = true; }
@@ -277,14 +291,26 @@ impl CodeBuf {
         let mut now = Vec::with_capacity(self.words.len().wrapping_add(1));
         let mut out = Vec::with_capacity(self.words.len());
         for (pc, &word) in self.words.iter().enumerate() {
-            if pc == entry { preserve(&mut out, used, false); }
+            if pc == entry {
+                preserve(&mut out, used, false);
+                self.keep_floats(&mut out, floats_used, false);
+            }
             now.push(out.len());
-            if word == mov_sp(SP, FP) { preserve(&mut out, used, true); }
+            if word == mov_sp(SP, FP) {
+                preserve(&mut out, used, true);
+                self.keep_floats(&mut out, floats_used, true);
+            }
             if *unused.get(pc).unwrap_or(&false) { continue; }
             if let Some((depth, load, width)) = access(word, self.frame, computed.get(pc).copied().flatten()) {
                 let reg = slots.get(index(depth)).map(|s| s.reg).unwrap_or(0);
                 if reg == XZR { continue; }
                 let rt = word & 31;
+                let float = slots.get(index(depth)).map(|s| s.float_reg).unwrap_or(0);
+                if float != 0 {
+                    let double = width == 3;
+                    out.push(if load { fmov_to_gpr(double, rt, float) } else { fmov_from_gpr(double, float, rt) });
+                    continue;
+                }
                 if reg != 0 {
                     if load {
                         out.push(mov_reg(rt, reg));

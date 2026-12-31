@@ -122,6 +122,8 @@ pub struct CodeBuf {
     // Accesses in the order of `at`. Only `promote` reads them, before anything moves a word.
     computed: Vec<Computed>,
     variable_sp: bool,
+    /// Where, above SP, `promote` may save the float registers that it uses. Without it, it uses none.
+    pub float_save: Option<u64>,
 }
 
 impl CodeBuf {
@@ -137,6 +139,7 @@ impl CodeBuf {
             escaped: Vec::new(),
             computed: Vec::new(),
             variable_sp: false,
+            float_save: None,
         }
     }
 

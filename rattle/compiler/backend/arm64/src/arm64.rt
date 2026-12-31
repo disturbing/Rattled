@@ -647,6 +647,11 @@ pub fn fmov_to_gpr(is_double: bool, rd: u32, fn_reg: u32) -> u32 {
     }
 }
 
+/// `fmov` between float registers: all 64 bits, or the low 32 with the rest cleared.
+pub fn fmov_fp(is_double: bool, fd: u32, fn_r: u32) -> u32 {
+    0x1E20_4000 | ftype(is_double) | rd_rn(fd, fn_r)
+}
+
 pub fn fadd(d: bool, fd: u32, fn_r: u32, fm: u32) -> u32 {
     0x1E20_2800 | ftype(d) | rd_rn_rm(fd, fn_r, fm)
 }

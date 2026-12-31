@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 """Run ARM64 engine regressions through the installed Rattle driver, without a network."""
 from pathlib import Path
+import os
 import argparse
 import select
 import signal
 import subprocess as sp
+import sys
 import tempfile
 
 from check_frames import check_frames
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import float_programs  # noqa: E402
 
 TESTS = Path(__file__).resolve().parent / 'tests'
 
@@ -169,6 +174,33 @@ def check_divisions(compiler, folder, args):
     print(f'divisions {args[0]} OK', flush=True)
 
 
+def check_floats(compiler, folder, args, printed):
+    """Random float code, with and without its variables in registers, and the same from every set of flags.
+
+    `printed` holds what each seed's program printed with the flags before. `FLOAT_SEEDS` (`first-last`) tries others.
+    """
+    lib = TESTS.parents[2] / 'library'
+    crates = {'core': '', 'os': ',core', 'global': ',core', 'access': ',core,os',
+              'alloc': ',core,global', 'heap': ',core,os,access,alloc',
+              'std': ',core,os,access,heap,global,alloc'}
+    first, _, last = os.environ.get('FLOAT_SEEDS', '1-4').partition('-')
+    for seed in range(int(first), int(last or first) + 1):
+        source = folder / f'floats{seed}.rt'
+        source.write_text(float_programs.program(seed))
+        binary = folder / 'floats'
+        sp.run([compiler, 'build', '--unproved', '--target', 'arm64-macos', *args,
+                '--crate-name', 'app', '--output', binary, '--library-crates', ','.join(crates),
+                *(f'{name}={lib}/{name}/src/lib.rt{uses}' for name, uses in crates.items()),
+                f'app={source},core,os,std'], cwd=folder, check=True, timeout=300)
+        run = sp.run([binary], cwd=folder, capture_output=True, timeout=60)
+        if run.returncode != 0:
+            raise SystemExit(f'floats seed {seed} {args}: function {run.returncode - 1} differs with its variables in '
+                             f'registers, {run.stderr!r}')
+        if printed.setdefault(seed, run.stdout) != run.stdout:
+            raise SystemExit(f'floats seed {seed} {args}: the results differ from those with other flags')
+        print(f'floats seed {seed} {args[0]} OK', flush=True)
+
+
 def check_copies(compiler, folder, args):
     """Bulk copies, moves and fills of every short length, with the real library."""
     lib = TESTS.parents[2] / 'library'
@@ -325,6 +357,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('compiler', type=Path)
     compiler = parser.parse_args().compiler.resolve()
+    floats = {}
     with tempfile.TemporaryDirectory() as temp:
         for args in (['--baseline'], ['-O3', '--whole-program', '--no-fallback']):
             check(compiler, Path(temp), 'smoke', args, 55, b'Hello from native Rattle ARM64 on macOS!\n')
@@ -335,6 +368,7 @@ def main():
             check_thread_stack(compiler, Path(temp), args)
             check_casts(compiler, Path(temp), args)
             check_divisions(compiler, Path(temp), args)
+            check_floats(compiler, Path(temp), args, floats)
             check_copies(compiler, Path(temp), args)
             check_many_variants(compiler, Path(temp), args)
             check_c_pointers(compiler, Path(temp), args)
