@@ -175,6 +175,44 @@ pub fn c_imports(objects: &[Object]) -> HashSet<String> {
     names
 }
 
+/// The adapters of the functions that foreign code is to call with `extern "C"`, each with its function's path. They
+/// keep that convention, System V, in a Windows program too, where C's is Microsoft's.
+pub fn c_entries(objects: &[Object]) -> Vec<(Name, Name)> {
+    let mut all = Vec::new();
+    for object in objects {
+        for batch in object.batches() {
+            for definition in batch.definitions() {
+                if let Symbol::Static(id) = definition.symbol()
+                    && let Contents::Constant(data) = definition.contents()
+                    && let Some(first) = data.bytes().runs().first()
+                    && Crossing::is_in(id, first.parts().0)
+                    && let Some(crossing) = Crossing::from_bytes(&data.bytes().to_vec())
+                    && matches!(crossing.role(), Role::Entry)
+                    && matches!(crossing.abi(), Abi::C)
+                {
+                    all.push((foreign::adapter_name(crossing.name().as_str()), crossing.name().clone()));
+                }
+            }
+        }
+    }
+    all
+}
+
+/// The function of one of `entries` whose adapter the objects have.
+pub fn entry_in_c(objects: &[Object], entries: &[(Name, Name)]) -> Option<Name> {
+    for object in objects {
+        for batch in object.batches() {
+            for definition in batch.definitions() {
+                let name = definition.declaration().name().as_str();
+                if let Some((_, function)) = entries.iter().find(|(adapter, _)| adapter.as_str() == name) {
+                    return Some(function.clone());
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Whether the closed list, or the runtime, already has a function of this name. A function that the program declares
 /// with `extern "C"` may not, so that a name means one function of Windows and never one of the DLL: the DLL does not
 /// widen the list, and a reader of the list sees every Windows function that the program can import.

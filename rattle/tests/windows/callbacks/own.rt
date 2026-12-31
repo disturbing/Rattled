@@ -2,19 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Callbacks on threads that the program started: the first, and one of `spawn`. What they run uses the heap, so it
-// needs the thread's locals.
+// needs the thread's locals. The DLL's functions are C's, and what they call back is `extern "win64"`, which Windows' C is.
 
 unsafe extern "C" {
-    fn call_here(f: extern "C" fn(u64, u64, u64, u64, u64, u64) -> u64, rounds: u64) -> u64;
-    fn call_floats(f: extern "C" fn(f64, u64, f32, u64, f64, f32) -> f64) -> f64;
+    fn call_here(f: extern "win64" fn(u64, u64, u64, u64, u64, u64) -> u64, rounds: u64) -> u64;
+    fn call_floats(f: extern "win64" fn(f64, u64, f32, u64, f64, f32) -> f64) -> f64;
 }
 
-extern "C" fn digits(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> u64 {
+extern "win64" fn digits(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> u64 {
     let text = format!("{a}{b}{c}{d}{e}{f}");
     text.bytes().map(|byte| byte as u64).sum()
 }
 
-extern "C" fn floats(a: f64, b: u64, c: f32, d: u64, e: f64, f: f32) -> f64 {
+extern "win64" fn floats(a: f64, b: u64, c: f32, d: u64, e: f64, f: f32) -> f64 {
     a * 100000.0 + b as f64 * 10000.0 + c as f64 * 1000.0 + d as f64 * 100.0 + e * 10.0 + f as f64
 }
 

@@ -26,6 +26,8 @@ pub enum Error {
     Adapter(Name),
     /// The program imports this function from Windows, and it is not in the closed list.
     NotImportable(Name),
+    /// Foreign code is to call this function of the program with `extern "C"`.
+    CalledInC(Name),
     /// The program calls this foreign function in C's convention, which Windows does not follow: a call through a
     /// pointer, or any call without an `--image`.
     CalledAsC(Name),
@@ -65,6 +67,10 @@ impl Error {
             )),
             Error::CalledAsC(name) => Some(format!(
                 "the program calls C code through `{}`, and a Windows program calls only `extern \"win64\"` functions, and functions that an `--image` has",
+                name.as_str()
+            )),
+            Error::CalledInC(name) => Some(format!(
+                "`{}` is an `extern \"C\"` function for foreign code to call, which a Windows program can't have yet: declare it, and the pointer's type, `extern \"win64\"`",
                 name.as_str()
             )),
             Error::Lacks(dll, name) => Some(format!(
@@ -172,6 +178,7 @@ pub fn link_imports_for(
     }
     // Before the adapters make the imports Microsoft's, which is all that the objects then say.
     let in_c = imports::c_imports(&objects);
+    let entries_in_c = imports::c_entries(&objects);
     let objects = adapters::add_windows(objects, limits).map_err(|error| Error::Adapter(error.0))?;
     let main = ItemId::root(main_crate).child("main");
     let needed = link_prune::prune(&objects, vec![main], pool);
@@ -179,6 +186,9 @@ pub fn link_imports_for(
     // A session links again after each edit, so they can't be left to the process's exit.
     parallel::leave(pool, objects);
 
+    if let Some(name) = imports::entry_in_c(&needed, &entries_in_c) {
+        return Err(Error::CalledInC(name));
+    }
     let calls_back = imports::callback(&needed).is_some();
     let (used, unused) = imports::foreign_functions(&needed);
     let (mut from_windows, mut from_dll) = (Vec::new(), Vec::new());
