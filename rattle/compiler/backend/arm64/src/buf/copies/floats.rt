@@ -4,7 +4,7 @@
 //! Within a straight line, this moves it directly. It only changes the source of an `fmov` into a float register, to a
 //! float register that holds the same bits, so nothing else has to know which registers are still read.
 
-use super::{COPY, DEST, NO_GPR, CodeBuf, fields};
+use super::{COPY, DATA, DEST, LEFT, NO_GPR, RIGHT, CodeBuf, fields};
 use crate::arm64::*;
 
 /// The float register whose bits an integer register holds, and whether all 64 of them.
@@ -64,7 +64,62 @@ fn step(word: u32, holds: &mut Holds) -> u32 {
     word
 }
 
+/// Which integer registers may still be read, before `word` when `live` says so for after it.
+fn read_before(word: u32, live: u32) -> u32 {
+    let bit = |reg: u32| 1u32 << (reg & 31);
+    // MOVK reads the register that it writes.
+    if word & 0x7f80_0000 == 0x7280_0000 {
+        return live | bit(word);
+    }
+    // A move between float registers touches no integer register.
+    if word & 0xffbf_fc00 == fmov_fp(false, 0, 0) {
+        return live;
+    }
+    let use_of = fields(word);
+    if use_of == 0 {
+        return u32::MAX;
+    }
+    if use_of & NO_GPR != 0 {
+        return live;
+    }
+    let mut before = live;
+    if use_of & DEST != 0 { before &= !bit(word); }
+    if use_of & LEFT != 0 { before |= bit(word >> 5); }
+    if use_of & RIGHT != 0 { before |= bit(word >> 16); }
+    if use_of & DATA != 0 { before |= bit(word); }
+    before
+}
+
 impl CodeBuf {
+    /// Drops the moves from a float register whose integer register is written again before it is read. After
+    /// `forward_floats` they are most of them, and each takes time on its way between the two kinds of register.
+    #[partial]
+    fn drop_dead_transfers(&mut self, targets: &[bool]) {
+        let mut remove = vec![false; self.words.len()];
+        let mut live = u32::MAX;
+        for (pc, &word) in self.words.iter().enumerate().rev() {
+            let top = word & 0xffff_fc00;
+            let rd = word & 31;
+            let transfer = top == fmov_to_gpr(true, 0, 0) || top == fmov_to_gpr(false, 0, 0);
+            if transfer && rd != XZR && live & (1u32 << rd) == 0 {
+                if let Some(flag) = remove.get_mut(pc) { *flag = true; }
+            } else {
+                live = read_before(word, live);
+            }
+            // What falls into a label from above may be read there.
+            if targets.get(pc).copied().unwrap_or(true) { live = u32::MAX; }
+        }
+        let mut now = Vec::with_capacity(self.words.len().wrapping_add(1));
+        let mut out = Vec::with_capacity(self.words.len());
+        for (pc, &word) in self.words.iter().enumerate() {
+            now.push(out.len());
+            if !*remove.get(pc).unwrap_or(&false) { out.push(word); }
+        }
+        now.push(out.len());
+        self.reindex(&now);
+        self.words = out;
+    }
+
     #[partial]
     pub fn forward_floats(&mut self) {
         let mut targets = vec![false; self.words.len()];
@@ -78,5 +133,6 @@ impl CodeBuf {
             if targets.get(pc).copied().unwrap_or(true) { holds = [None; 32]; }
             *word = step(*word, &mut holds);
         }
+        self.drop_dead_transfers(&targets);
     }
 }
