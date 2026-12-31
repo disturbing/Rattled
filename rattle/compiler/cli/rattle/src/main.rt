@@ -71,7 +71,7 @@ fn run() -> Result<(), String>
     if asks_for_help(&words) {
         return print_usage();
     }
-    if words.first().is_some_and(|word| word.as_str() == "goals") {
+    if matches!(words.first(), Some(word) if word.as_str() == "goals") {
         return cli::goals::run(&words);
     }
 
