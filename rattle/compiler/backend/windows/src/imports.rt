@@ -32,13 +32,13 @@ use std::collections::HashSet;
 /// The functions of each DLL, in the order of the table.
 pub type Lists = Vec<(String, Vec<String>)>;
 
-/// A foreign function, or `_enter`, which the adapters declare and no Windows program defines.
+/// A foreign function, or `_enter`, which the adapters declare and only a program with callbacks has.
 fn is_foreign(declaration: &Declaration) -> bool {
     declaration.is_foreign() || declaration.symbol() == adapters::enter().symbol()
 }
 
 /// The foreign functions that the objects' code refers to (a call or a pointer), and those that an object declares
-/// and no code refers to (`_enter` is always the second kind: a program that reaches it is refused). Each once, by
+/// and no code refers to (`_enter` is never the first kind: the runtime defines it for a program that reaches it). Each once, by
 /// name, in the order of the names. An object lists all that it declares, and the link wants a definition for each
 /// declaration, so the second list is what has to go.
 pub fn foreign_functions(objects: &[Object]) -> (Vec<Name>, Vec<Name>) {
@@ -66,13 +66,17 @@ pub fn foreign_functions(objects: &[Object]) -> (Vec<Name>, Vec<Name>) {
     for object in objects {
         for declaration in object.imports() {
             let name = declaration.name();
-            // The adapters for callbacks name `_enter` as Linux's runtime does; here `callback` defines it.
-            let is_enter = declaration.symbol() == adapters::enter().symbol();
-            if !is_foreign(declaration) || defined.contains(name.as_str()) || is_enter {
+            if !is_foreign(declaration) || defined.contains(name.as_str()) {
                 continue;
             }
             let list = match declaration.symbol() {
-                Symbol::Function(id) if referred.contains(&id) => &mut used,
+                Symbol::Function(id) if referred.contains(&id) => {
+                    // The runtime of a program with callbacks defines `_enter` (`callback`).
+                    if declaration.symbol() == adapters::enter().symbol() {
+                        continue;
+                    }
+                    &mut used
+                }
                 _ => &mut unused,
             };
             if !list.iter().any(|other| other.as_str() == name.as_str()) {
