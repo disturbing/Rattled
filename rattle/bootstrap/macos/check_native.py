@@ -152,6 +152,23 @@ def check_casts(compiler, folder, args):
         print(f'casts {source} {args[0]} OK', flush=True)
 
 
+def check_divisions(compiler, folder, args):
+    """Divisions and remainders by constants, compared with those by unknown divisors."""
+    lib = TESTS.parents[2] / 'library'
+    crates = {'core': '', 'os': ',core', 'global': ',core', 'access': ',core,os',
+              'alloc': ',core,global', 'heap': ',core,os,access,alloc',
+              'std': ',core,os,access,heap,global,alloc'}
+    binary = folder / 'divisions'
+    sp.run([compiler, 'build', '--unproved', '--target', 'arm64-macos', *args,
+            '--crate-name', 'app', '--output', binary, '--library-crates', ','.join(crates),
+            *(f'{name}={lib}/{name}/src/lib.rt{uses}' for name, uses in crates.items()),
+            f'app={TESTS}/divisions/src/main.rt,core,os,std'], cwd=folder, check=True, timeout=90)
+    run = sp.run([binary], cwd=folder, capture_output=True, timeout=30)
+    if run.returncode != 55:
+        raise SystemExit(f'divisions {args}: part {run.returncode} failed, {run.stderr!r}')
+    print(f'divisions {args[0]} OK', flush=True)
+
+
 def check_copies(compiler, folder, args):
     """Bulk copies, moves and fills of every short length, with the real library."""
     lib = TESTS.parents[2] / 'library'
@@ -317,6 +334,7 @@ def main():
             check_sockets(compiler, Path(temp), args)
             check_thread_stack(compiler, Path(temp), args)
             check_casts(compiler, Path(temp), args)
+            check_divisions(compiler, Path(temp), args)
             check_copies(compiler, Path(temp), args)
             check_many_variants(compiler, Path(temp), args)
             check_c_pointers(compiler, Path(temp), args)

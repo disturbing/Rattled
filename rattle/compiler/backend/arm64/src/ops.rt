@@ -283,6 +283,56 @@ pub fn shift_by_constant(op: BinaryOp, ty: Ty, count: u64) -> Option<u32> {
     }
 }
 
+/// Divides X0 by a constant, or takes the remainder, without `udiv`, for unsigned integers: by a power of two of any
+/// width, and by any other divisor for up to 32 bits. Says `false`, and emits nothing, for every other case, including a
+/// divisor of zero, which takes `emit_binary_scalar` and panics there. Clobbers X2 and X9.
+///
+/// For `n` and `d` below 2^32, `n / d` is the upper half of `n * c` with `c = ceil(2^64 / d)`: Lemire, Kaser and Kurz,
+/// "Faster remainder by direct computation", 2019.
+pub fn divide_by_constant(b: &mut CodeBuf, op: BinaryOp, ty: Ty, divisor: u64) -> bool {
+    let remainder = match op {
+        BinaryOp::Div(_) => false,
+        BinaryOp::Rem(_) => true,
+        _ => return false,
+    };
+    let ity = match ty {
+        Ty::Usize => IntTy::U64,
+        Ty::Int(ity) => ity,
+        _ => return false,
+    };
+    let bits = int_bits(ity);
+    if is_int_signed(ity) || bits > 64 {
+        return false;
+    }
+    let d = if bits == 64 { divisor } else { divisor & ((1u64 << bits) - 1) };
+    if d == 0 || (bits > 32 && d & (d - 1) != 0) {
+        return false;
+    }
+    mask_int(b, X0, X0, ity);
+    if d & (d - 1) == 0 {
+        let shift = d.trailing_zeros();
+        if !remainder {
+            if shift != 0 {
+                b.emit(lsr_imm(X0, X0, shift));
+            }
+        } else if shift != 0 {
+            b.emit(ubfm64(X0, X0, 0, shift - 1));
+        } else {
+            b.emit(movz(X0, 0, 0));
+        }
+        return true;
+    }
+    b.load_imm(X9, u64::MAX / d + 1);
+    if remainder {
+        b.emit(umulh(X2, X0, X9));
+        b.load_imm(X9, d);
+        b.emit(msub(X0, X2, X9, X0));
+    } else {
+        b.emit(umulh(X0, X0, X9));
+    }
+    true
+}
+
 fn emit_binary_int(b: &mut CodeBuf, op: BinaryOp, ity: IntTy) {
     let bits = int_bits(ity);
     let signed = is_int_signed(ity);
