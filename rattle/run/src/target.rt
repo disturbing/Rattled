@@ -5,6 +5,9 @@
 
 //! What differs between systems. This file is x86-64 Linux's.
 
+/// The session's seconds without work, by default. None here: a build takes some tens of milliseconds, and the
+/// incremental compiler writes a file of 17 MB, which takes longer to check than a fresh build takes.
+pub const SESSION_SECONDS: u32 = 0;
 pub const TARGET: &str = "x86_64-linux";
 /// `POSIX_SPAWN_SETSID`.
 pub const OWN_SESSION: i16 = 0x80;

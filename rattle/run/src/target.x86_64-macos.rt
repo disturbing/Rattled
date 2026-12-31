@@ -5,6 +5,8 @@
 
 //! What differs between systems. This file is an Intel Mac's.
 
+/// The session's seconds without work, by default.
+pub const SESSION_SECONDS: u32 = 600;
 pub const TARGET: &str = "x86_64-macos";
 /// `POSIX_SPAWN_SETSID`, and on a Mac `POSIX_SPAWN_CLOEXEC_DEFAULT`, so that a session holds none of its starter's files.
 pub const OWN_SESSION: i16 = 0x4400;

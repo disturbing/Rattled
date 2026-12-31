@@ -8,7 +8,7 @@
 //! - The cache is `$RATTLE_RUN_CACHE`, or `rattle/run` in the user's cache folder, with `$RATTLE_RUN_CACHE_MB` (512) of
 //!   programs. Only its user can write there.
 //! - A session keeps a compiler for the scripts that were lately edited, and ends after `$RATTLE_RUN_SESSION` seconds
-//!   (600) without work. 0 starts none. Its first caller doesn't wait for it, and one that can't reach it builds by
+//!   without work: by default 600, and 0, which starts none, on x86-64 Linux. Its first caller doesn't wait for it, and one that can't reach it builds by
 //!   itself.
 //! - On a Mac with Apple silicon the built program runs **from this process's memory** (`load.arm64-macos.rt`).
 //!   Elsewhere the file is run.

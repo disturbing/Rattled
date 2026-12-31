@@ -20,7 +20,6 @@ use std::time::Duration;
 
 /// A script waits this long for the session before it builds by itself.
 const PATIENCE: u64 = 20;
-const DEFAULT_IDLE_SECONDS: u32 = 600;
 const KEPT_COMPILERS: usize = 4;
 /// One request may take the session this long. A compiler that hangs ends it.
 const REQUEST_SECONDS: u32 = 60;
@@ -31,8 +30,8 @@ const MOST: u64 = 1 << 30;
 
 fn idle_seconds() -> u32 {
     match std::env::var("RATTLE_RUN_SESSION") {
-        Ok(text) => text.parse::<u32>().unwrap_or(DEFAULT_IDLE_SECONDS),
-        Err(_why) => DEFAULT_IDLE_SECONDS,
+        Ok(text) => text.parse::<u32>().unwrap_or(crate::target::SESSION_SECONDS),
+        Err(_why) => crate::target::SESSION_SECONDS,
     }
 }
 
