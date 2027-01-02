@@ -63,29 +63,17 @@ The [threat model](rattle/docs/THREAT_MODEL.md) explains what can still go wrong
 
 ## Roadmap
 
-[![Open Rattled goal parts by area](https://roadmap.rattled.dev/disturbing/rattle.svg?view=progress)](https://roadmap.rattled.dev/disturbing/rattle?view=progress)
+[Generated roadmap](ROADMAP.md) · [Machine-readable index](roadmap.json) · [Source goals and migration](rattle/docs/SOURCE_GOALS.md)
 
-[Open goals](https://roadmap.rattled.dev/disturbing/rattle?top=10&hideDone=1) · [Grouped checklist](https://roadmap.rattled.dev/disturbing/rattle?group=1) · [Timeline](https://roadmap.rattled.dev/disturbing/rattle?view=timeline) · [Snapshot data](https://roadmap.rattled.dev/disturbing/rattle.json)
+The compiler reads `#[goal(...)]` on package functions and tests. With a [local build](rattle/README.md#building-from-source) that supports goals, run `rattle/build/rattle goals` at the repository root. Refresh both files with `python3 -I rattle/tools/roadmap/update.py --compare-legacy`. Add `--check` to detect stale files without writing.
 
-[Rattled Roadmaps](https://github.com/disturbing/rattled.dev) shows a cached snapshot of the [goal crates](rattle/goals/). Each task comes from a crate’s `unproved` list. Check the snapshot date and [current claims](rattle/goals/README.md#check-and-claim-work) before starting. An open task can already have an owner or a draft PR.
-
-The chart includes [older Windows processors](rattle/goals/windows/src/older.rt) alongside the [five goals below](rattle/goals/README.md#five-goals-on-main). Those five introduced **13 parts**. The [backlog](rattle/goals/README.md#acceptance-checks) lists the dependencies and evidence each one needs.
-
-| Workstream | Underway | What closes it |
-|---|---|---|
-| [Separate derives](https://github.com/disturbing/Rattled/pull/167) · 2 parts | Preserve `clone` and `partial_cmp` calls when a later derive adds `Copy` or `Ord`. | The interpreter and executable agree on the observed calls, or the compiler reports the conflict. |
-| [Incremental correctness](https://github.com/disturbing/Rattled/pull/168) · 2 parts | [Recheck `str` and slice implementations](https://github.com/disturbing/Rattled/pull/180) and [compare two compiler builds](https://github.com/disturbing/Rattled/pull/175). | An edit, a rejection and an undo match fresh builds. Report median and p95 for body and dependency edits separately. |
-| [UTF-8 contracts](https://github.com/disturbing/Rattled/pull/169) · 2 parts | Strengthen the [encoding and decoding guarantees](https://github.com/disturbing/Rattled/pull/185) in the library. | Prove the untouched buffer suffix, preservation of invalid input and the exact error location, including truncation. |
-| [ARM64 branches](https://github.com/disturbing/Rattled/pull/170) · 3 parts | Check the [encoder](https://github.com/disturbing/Rattled/pull/184), [Lean model](https://github.com/disturbing/Rattled/pull/176) and both linkers. | Show where `B` and `BL` land. Decode calls in fresh and edited ELF and Mach-O programs. |
-| [Native releases](https://github.com/disturbing/Rattled/pull/171) · 4 parts | Exercise [Apple silicon installs](https://github.com/disturbing/Rattled/pull/181), ARM64 Linux library proofs and the Intel Mac [compiler](https://github.com/disturbing/Rattled/pull/182) and [installer](https://github.com/disturbing/Rattled/pull/183). | Run programs from clean installs, check the ARM64 proof limits and pass the native Intel suite. |
-
-The [older Windows compiler](https://github.com/disturbing/Rattled/pull/174) needs a [Windows guest test](rattle/goals/windows/src/older.rt) on emulated Nehalem. The [WebAssembly proposal](rattle/goals/README.md#webassembly-proposal) needs a decision about functions with layouts the backend cannot represent.
+The [approved crates](rattle/goals/) still govern assignments and acceptance. The generated view also covers the four paused small-list records. [Rattled Roadmaps](https://roadmap.rattled.dev/disturbing/rattle?view=progress) provides a [grouped checklist](https://roadmap.rattled.dev/disturbing/rattle?group=1), [timeline](https://roadmap.rattled.dev/disturbing/rattle?view=timeline) and [snapshot](https://roadmap.rattled.dev/disturbing/rattle.json). Check [live claims](rattle/goals/README.md#check-and-claim-work) and open pull requests before starting.
 
 See [how this fork compares with Rattle Foundation](rattle/goals/README.md#how-the-forks-differ) and the [remaining language and library limits](rattle/docs/GUIDE.md#what-is-missing).
 
 ## How agents work together
 
-A **goal** is a small Rattle crate with a contract or a named test for each part. For example, one agent can prove how a branch instruction encodes its destination while another checks how the processor interprets it. A third can then test both linkers against those results.
+One goal can have several independently claimed parts. Each part has a stable ID and a contract or named test that defines success. Moving a declaration between packages preserves its ID and claim history.
 
 | Step | What another contributor can check |
 |---|---|

@@ -1,0 +1,17 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Outstanding acceptance checks for this package. See ROADMAP.md for the project view.
+//! The declarations are independent of the runtime and supply no proof assumptions.
+
+pub trait Outstanding {
+    #[goal(
+        id = "wasm32.verdict",
+        title = "Emit WebAssembly only with a whole-program verdict under the host and fuel assumptions",
+        priority = 1,
+        gate = "person",
+        scope = "rattle/compiler/cli/rattle/**, rattle/compiler/proving/prover/**, rattle/tests/unproved/wasm32_verdict.sh",
+        test = "//tests/unproved:wasm32_verdict_test",
+    )]
+    fn wasm32_verdict();
+}

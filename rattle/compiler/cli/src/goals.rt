@@ -1,0 +1,320 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Index directly written package goals, independently of the build host, cfg and macro expansion.
+//! No resolver session, proof inputs, environment variables or claim branches are needed.
+
+use crate::render::json_string;
+use resolve::Goal;
+use std::collections::HashMap;
+use std::fs;
+use std::io::Write;
+use syntax::ItemKind;
+
+#[derive(Drop)]
+struct Entry {
+    goal: Goal,
+    package: String,
+    file: String,
+    line: usize,
+    item: String,
+}
+
+fn line(text: &str, offset: u32) -> usize {
+    text.bytes().take(offset as usize).filter(|b| *b == b'\n').count().saturating_add(1)
+}
+
+fn collect(text: &str, path: &str, package: &str, entries: &mut Vec<Entry>) -> Result<(), String> {
+    // Most files have no marks. The syntax tree, never the substring, decides what is a goal.
+    if !text.contains("goal") {
+        return Ok(());
+    }
+    let file = syntax::parse_file(text);
+    if let Some((span, error)) = file.errors().first() {
+        let number = line(text, span.start());
+        return Err(format!("{path}:{number}: {error:?}"));
+    }
+    let mut stack = vec![file.items()];
+    while let Some(items) = stack.pop() {
+        for index in 0..items.len() {
+            let item = items.element(index);
+            match item.kind() {
+                ItemKind::Module { items: Some(nested), .. } => stack.push(nested),
+                ItemKind::Impl(block) => stack.push(block.members()),
+                ItemKind::Trait(block) => stack.push(block.members()),
+                ItemKind::Extern { items: nested, .. } => stack.push(nested),
+                ItemKind::InnerAttribute(mark) if mark.name().as_str() == "goal" => {
+                    let number = line(text, mark.name().span().start());
+                    return Err(format!("{path}:{number}: expected an outer goal attribute"));
+                }
+                _ => {}
+            }
+            let attributes = item.attributes();
+            for position in 0..attributes.len() {
+                let mark = attributes.element(position);
+                if mark.name().as_str() != "goal" {
+                    continue;
+                }
+                let number = line(text, mark.name().span().start());
+                let ItemKind::Function(function) = item.kind() else {
+                    return Err(format!("{path}:{number}: goal requires a function or method"));
+                };
+                let mut goal = Goal::read(mark).map_err(|why| format!("{path}:{number}: invalid goal, {why}"))?;
+                if goal.scope.is_empty() && goal.gate.as_str() != "excluded" {
+                    goal.scope.push(String::from(path));
+                }
+                entries.push(Entry {
+                    goal,
+                    package: String::from(package),
+                    file: String::from(path),
+                    line: number,
+                    item: String::from(function.name().as_str()),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+fn join(folder: &str, name: &str) -> String {
+    if folder.is_empty() { String::from(name) } else { format!("{folder}/{name}") }
+}
+
+#[unconfined]
+fn discover(root: &str) -> Result<Vec<Entry>, String> {
+    let mut entries = Vec::new();
+    let mut folders = vec![(String::new(), None::<String>)];
+    while let Some((folder, package)) = folders.pop() {
+        let here = join(root, &folder);
+        let listing = fs::read_dir(&here).map_err(|e| format!("{here}: {e}"))?;
+        for child in listing {
+            let child = child.map_err(|e| format!("{here}: {e}"))?;
+            let name = child.file_name().into_string().map_err(|_| format!("{here}: non-UTF-8 filename"))?;
+            if name.bytes().any(|c| c < 32 || c == 127) {
+                return Err(format!("{here}: control character in filename"));
+            }
+            if name.starts_with(".") || name.starts_with("bazel-") {
+                continue;
+            }
+            let relative = join(&folder, &name);
+            let path = join(root, &relative);
+            let info = fs::symlink_metadata(&path).map_err(|e| format!("{relative}: {e}"))?;
+            if info.is_dir() {
+                if matches!(relative.as_str(), "build" | "rattle/build" | "target" | "antt/target")
+                    || name.as_str() == "node_modules"
+                {
+                    continue;
+                }
+                let owner = if name.as_str() == "src" {
+                    Some(if folder.is_empty() { String::from(".") } else { folder.clone() })
+                } else {
+                    package.clone()
+                };
+                folders.push((relative, owner));
+            } else if info.is_file() && name.ends_with(".rt") {
+                // A standalone declaration file can sit beside a package's build files even
+                // when its pinned compiler predates the attribute or it has no runtime crate.
+                let owner = if let Some(owner) = &package {
+                    owner.as_str()
+                } else if name.as_str() == "goals.rt" || name.ends_with(".goals.rt") {
+                    if folder.is_empty() { "." } else { folder.as_str() }
+                } else {
+                    continue;
+                };
+                let text = fs::read_to_string(&path).map_err(|e| format!("{relative}: {e}"))?;
+                collect(&text, &relative, owner, &mut entries)?;
+            }
+        }
+    }
+    Ok(entries)
+}
+
+// Resolve IDs globally, before any package filter. A claim cannot depend on where its item lives.
+fn validate(entries: &[Entry]) -> Result<(), String> {
+    let mut remaining = HashMap::new();
+    let mut consumers: HashMap<String, Vec<String>> = HashMap::new();
+    let mut ready = Vec::new();
+    for entry in entries {
+        let goal = &entry.goal;
+        if remaining.insert(goal.id.clone(), goal.needs.len()).is_some() {
+            return Err(format!("{}:{}: duplicate goal {}", entry.file, entry.line, goal.id));
+        }
+        if goal.needs.is_empty() {
+            ready.push(goal.id.clone());
+        }
+    }
+    for entry in entries {
+        for dependency in &entry.goal.needs {
+            if !remaining.contains_key(dependency) {
+                return Err(format!("{}:{}: {} needs unknown goal {dependency}", entry.file, entry.line, entry.goal.id));
+            }
+            let mut users = consumers.remove(dependency).unwrap_or(Vec::new());
+            users.push(entry.goal.id.clone());
+            consumers.insert(dependency.clone(), users);
+        }
+    }
+    // Peel off parts whose prerequisites have all been visited. No recursion on source input.
+    while let Some(id) = ready.pop() {
+        remaining.remove(&id);
+        if let Some(users) = consumers.remove(&id) {
+            for user in &users {
+                if let Some(count) = remaining.get_mut(user) {
+                    *count = count.saturating_sub(1);
+                    if *count == 0 {
+                        ready.push(user.clone());
+                    }
+                }
+            }
+        }
+    }
+    if !remaining.is_empty() {
+        let mut waiting = String::new();
+        for entry in entries {
+            if remaining.contains_key(&entry.goal.id) {
+                waiting.push_str(&format!(" {} ({}:{})", entry.goal.id, entry.file, entry.line));
+            }
+        }
+        return Err(format!("goal dependency cycle blocks:{waiting}"));
+    }
+    Ok(())
+}
+
+fn strings(out: &mut String, values: &[String]) {
+    out.push('[');
+    let mut comma = false;
+    for value in values {
+        if comma {
+            out.push(',');
+        }
+        json_string(out, value);
+        comma = true;
+    }
+    out.push(']');
+}
+
+fn json(out: &mut String, entry: &Entry) {
+    let goal = &entry.goal;
+    out.push_str("{\"id\":");
+    json_string(out, &goal.id);
+    out.push_str(",\"title\":");
+    json_string(out, &goal.title);
+    out.push_str(",\"priority\":");
+    match goal.priority {
+        Some(p) => out.push_str(&format!("{p}")),
+        None => out.push_str("null"),
+    }
+    out.push_str(",\"gate\":");
+    json_string(out, &goal.gate);
+    out.push_str(",\"size\":");
+    json_string(out, &goal.size);
+    out.push_str(",\"needs\":");
+    strings(out, &goal.needs);
+    out.push_str(",\"scope\":");
+    strings(out, &goal.scope);
+    out.push_str(",\"kind\":");
+    json_string(out, &goal.kind);
+    out.push_str(",\"evidence\":");
+    json_string(out, &goal.evidence);
+    out.push_str(",\"package\":");
+    json_string(out, &entry.package);
+    out.push_str(",\"file\":");
+    json_string(out, &entry.file);
+    out.push_str(",\"item\":");
+    json_string(out, &entry.item);
+    out.push_str(",\"claim\":");
+    json_string(out, &format!("claim.{}", goal.id));
+    out.push_str(&format!(",\"line\":{}}}", entry.line));
+}
+
+fn markdown(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.chars() {
+        if matches!(c, '\\' | '|' | '<' | '>' | '&' | '*' | '_' | '[' | ']' | '`' | '~') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn row(out: &mut String, entry: &Entry) {
+    let goal = &entry.goal;
+    let title = markdown(&goal.title);
+    let file = entry.file.rsplit_once('/').map_or(entry.file.as_str(), |(_, last)| last);
+    let label = markdown(file);
+    let evidence = markdown(&goal.evidence);
+    let priority = match goal.priority {
+        Some(p) => format!("{p}"),
+        None => String::from("–"),
+    };
+    let mut location = String::new();
+    for byte in entry.file.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'/') {
+            location.push(char::from(byte));
+        } else {
+            location.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    let mut gate = goal.gate.clone();
+    for need in &goal.needs {
+        gate.push_str(&format!(" → {need}"));
+    }
+    out.push_str(&format!(
+        "| {priority} | {} | {title} | {gate} | {} · {evidence} | [{label}:{}](./{location}#L{}) |\n",
+        goal.id, goal.kind, entry.line, entry.line
+    ));
+}
+
+#[unconfined]
+pub fn run(words: &[String]) -> Result<(), String> {
+    let mut root = None;
+    let mut package = None;
+    let mut format = None;
+    let mut args = words.iter().skip(1);
+    while let Some(word) = args.next() {
+        match word.as_str() {
+            "--json" | "--markdown" | "--check" if format.is_none() => format = Some(word.as_str()),
+            "--package" if package.is_none() => {
+                let Some(value) = args.next() else { return Err(String::from("missing package path")) };
+                package = Some(value.as_str());
+            }
+            path if !path.starts_with("-") && root.is_none() => root = Some(path),
+            _ => return Err(format!("unexpected goals argument: {word}")),
+        }
+    }
+    let mut entries = discover(root.unwrap_or("."))?;
+    entries.sort_by(|a, b| {
+        let left = a.goal.priority.unwrap_or(100);
+        let right = b.goal.priority.unwrap_or(100);
+        if left == right { a.goal.id.cmp(&b.goal.id) } else { left.cmp(&right) }
+    });
+    validate(&entries)?;
+    if format == Some("--check") {
+        return Ok(());
+    }
+    let as_json = format == Some("--json");
+    let mut out = if as_json {
+        String::from("{\"version\":1,\"parts\":[")
+    } else {
+        String::from("# Roadmap\n\n<!-- Generated by rattle goals --markdown. -->\n\nThese parts are outstanding. Check the claim branches before taking work.\n\n| Priority | Part | Goal | Gate and prerequisites | Evidence | Source |\n|---|---|---|---|---|---|\n")
+    };
+    let mut comma = false;
+    for entry in &entries {
+        if matches!(package, Some(owner) if owner != entry.package.as_str()) {
+            continue;
+        }
+        if as_json {
+            if comma {
+                out.push(',');
+            }
+            json(&mut out, entry);
+            comma = true;
+        } else {
+            row(&mut out, entry);
+        }
+    }
+    if as_json {
+        out.push_str("]}\n");
+    }
+    std::io::stdout().write_all(out.as_bytes()).map_err(|e| format!("cannot write roadmap: {e}"))
+}

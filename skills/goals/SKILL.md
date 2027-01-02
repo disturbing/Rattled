@@ -9,6 +9,10 @@ A **goal** is work that a person has approved. It is a Rattle crate, `rattle/goa
 
 A small fix needs none of this. Look at the open pull requests, then open one.
 
+## Package declarations
+
+The [generated roadmap](../../ROADMAP.md) lists open crate parts and paused small goals from package source. See [the migration guide](../../rattle/docs/SOURCE_GOALS.md) before editing an annotation. Keep the approved crate and its source declaration in sync and run `python3 -I rattle/tools/roadmap/update.py --compare-legacy` at the repository root. Fetch the latest goals branch and run `bash rattle/tools/roadmap/ci.sh` to check both views and the small list. A generated entry grants no approval or claim. Keep using the proposal, branch and completion rules below.
+
 ## Before any work
 
 ```sh

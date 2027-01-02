@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "parts": [
+    {
+      "id": "wasm32.verdict",
+      "title": "Emit WebAssembly only with a whole-program verdict under the host and fuel assumptions",
+      "priority": 1,
+      "gate": "person",
+      "size": "",
+      "needs": [],
+      "scope": [
+        "rattle/compiler/cli/rattle/**",
+        "rattle/compiler/proving/prover/**",
+        "rattle/tests/unproved/wasm32_verdict.sh"
+      ],
+      "kind": "test",
+      "evidence": "//tests/unproved:wasm32_verdict_test",
+      "package": "rattle/compiler/cli/rattle",
+      "file": "rattle/compiler/cli/rattle/goals.rt",
+      "item": "wasm32_verdict",
+      "claim": "claim.wasm32.verdict",
+      "line": 8
+    },
+    {
+      "id": "windows.older",
+      "title": "Run the Windows compiler and hello.exe on emulated Nehalem",
+      "priority": 2,
+      "gate": "person",
+      "size": "large",
+      "needs": [],
+      "scope": [
+        "rattle/compiler/backend/x64_v1/**",
+        "rattle/compiler/backend/windows/**",
+        "rattle/bootstrap/windows.sh",
+        "rattle/bootstrap/x64_v1.sh",
+        "rattle/tests/windows/older/**"
+      ],
+      "kind": "test",
+      "evidence": "hello.exe and rattle.exe in a Windows machine whose processor is emulated as Nehalem",
+      "package": "rattle/compiler/backend/windows",
+      "file": "rattle/compiler/backend/windows/goals.rt",
+      "item": "windows_older",
+      "claim": "claim.windows.older",
+      "line": 8
+    },
+    {
+      "id": "small.G-002",
+      "title": "The contract guard reports a change of the script that writes specs",
+      "priority": null,
+      "gate": "paused",
+      "size": "small",
+      "needs": [],
+      "scope": [
+        "rattle/tools/contract-guard/**"
+      ],
+      "kind": "test",
+      "evidence": "python3 -I -B rattle/tools/contract-guard/test_guard.py TableTest.test_script_that_writes_specs && python3 -I -B rattle/tools/contract-guard/test_guard.py",
+      "package": "rattle/tools/contract-guard",
+      "file": "rattle/tools/contract-guard/goals.rt",
+      "item": "small_g_002",
+      "claim": "claim.small.G-002",
+      "line": 9
+    },
+    {
+      "id": "small.G-005",
+      "title": "CI runs the tests of the contract guard and of the installer",
+      "priority": null,
+      "gate": "paused",
+      "size": "small",
+      "needs": [],
+      "scope": [
+        ".github/workflows/ci.yml",
+        "rattle/tools/contract-guard/README.md"
+      ],
+      "kind": "test",
+      "evidence": "grep -Eq '^ *python3 .*contract-guard/test_guard[.]py' .github/workflows/ci.yml && grep -Eq '^ *python3 .*release/test_install[.]py' .github/workflows/ci.yml && python3 .github/scripts/workflow_rules.py && python3 .github/scripts/test_ci_scripts.py && python3 -I -B rattle/tools/contract-guard/test_guard.py && python3 -B rattle/bootstrap/release/test_install.py",
+      "package": "rattle/tools/contract-guard",
+      "file": "rattle/tools/contract-guard/goals.rt",
+      "item": "small_g_005",
+      "claim": "claim.small.G-005",
+      "line": 20
+    },
+    {
+      "id": "small.G-010",
+      "title": "The threat model says what holds for each target",
+      "priority": null,
+      "gate": "paused",
+      "size": "small",
+      "needs": [],
+      "scope": [
+        "rattle/docs/THREAT_MODEL.md",
+        "rattle/docs/THREAT_MODEL_DETAILS.md"
+      ],
+      "kind": "test",
+      "evidence": "for t in x86_64-linux aarch64-linux arm64-macos x86_64-windows wasm32; do grep -q -- \"$t\" rattle/docs/THREAT_MODEL.md || exit 1; done",
+      "package": "rattle/docs",
+      "file": "rattle/docs/goals.rt",
+      "item": "small_g_010",
+      "claim": "claim.small.G-010",
+      "line": 8
+    },
+    {
+      "id": "small.G-011",
+      "title": "Contracts for `is_sorted_by` and `is_sorted_by_key` of a slice",
+      "priority": null,
+      "gate": "paused",
+      "size": "small",
+      "needs": [],
+      "scope": [
+        "rattle/library/core/src/slice/sortedness.rt",
+        "rattle/library/core/specs/**",
+        "rattle/library/core/proofs/**",
+        "rattle/library/core/tests/sequences/sorted_by/**",
+        "rattle/library/core/README.md"
+      ],
+      "kind": "test",
+      "evidence": "cd rattle && bazel test //library/core/tests/sequences/sorted_by:sorted_by_test //library/core:core_test",
+      "package": "rattle/library/core",
+      "file": "rattle/library/core/goals.rt",
+      "item": "small_g_011",
+      "claim": "claim.small.G-011",
+      "line": 8
+    }
+  ]
+}

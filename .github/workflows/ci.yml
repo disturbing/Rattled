@@ -192,6 +192,10 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      # Also covers a PR that edits only ROADMAP.md, which skips bazel-test.
+      - name: Compare the package roadmap with the approved crates and small list
+        run: RATTLE_HOME="$RUNNER_TEMP/roadmap-bootstrap" bash rattle/tools/roadmap/ci.sh
+
       - name: Classify paths
         id: classify
         env:
@@ -698,6 +702,9 @@ jobs:
         run: |
           .github/scripts/build-from-published.sh
           echo "The compiler changes. This is the light check. Every test and proof runs for a release." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify the same roadmap with this tree's compiler
+        run: python3 -I -B rattle/tools/roadmap/update.py --check
 
       # A compiler that was itself miscompiled wrote such code, while x86-64 programs were right. This runs none of it.
       # The condition is there until the script is.

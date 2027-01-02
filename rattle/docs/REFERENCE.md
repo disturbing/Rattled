@@ -123,6 +123,10 @@ These are the common ones. [`rules.bzl`](../bazel/rules.bzl) and [`proofs.bzl`](
 | `large`, `proof_megabytes` | Its steps of proving reserve more memory |
 | `threads` | Threads for each step. Raise it for a large crate. |
 
+## Package goals
+
+`#[goal(id = "parser.span", title = "Report the failing span", test = "span_error")]` on a function or method declares an outstanding part. Use `contract` in place of `test` to identify a proof obligation. A goal adds no assumptions and changes no proof obligations. Run `rattle goals --check` from the repository root to validate IDs and dependencies across packages. See [source goals](SOURCE_GOALS.md) for the fields, discovery rules and generated roadmap.
+
 ## Starting with no proofs
 
 In a module with `#![dialect(Rust)]`, overflow and bad indices panic, a float may be a NaN, and every type that it declares can be dropped. So [this](../tests/first_programs/word_frequency/src/main.rt) is proved safe with no contract and no `proofs/`:

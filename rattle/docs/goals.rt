@@ -1,0 +1,17 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Outstanding acceptance checks for this package. See ROADMAP.md for the project view.
+//! The declarations are independent of the runtime and supply no proof assumptions.
+
+pub trait Outstanding {
+    #[goal(
+        id = "small.G-010",
+        title = "The threat model says what holds for each target",
+        gate = "paused",
+        size = "small",
+        scope = "rattle/docs/THREAT_MODEL.md, rattle/docs/THREAT_MODEL_DETAILS.md",
+        test = "for t in x86_64-linux aarch64-linux arm64-macos x86_64-windows wasm32; do grep -q -- \"$t\" rattle/docs/THREAT_MODEL.md || exit 1; done",
+    )]
+    fn small_g_010();
+}

@@ -1,0 +1,18 @@
+# The separately maintained goals branch can change when main has no pull request.
+name: Check the small list against the package roadmap
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: RATTLE_HOME="$RUNNER_TEMP/roadmap-bootstrap" bash rattle/tools/roadmap/ci.sh

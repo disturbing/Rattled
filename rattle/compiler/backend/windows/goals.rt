@@ -1,0 +1,18 @@
+// Copyright 2026 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Outstanding acceptance checks for this package. See ROADMAP.md for the project view.
+//! The declarations are independent of the runtime and supply no proof assumptions.
+
+pub trait Outstanding {
+    #[goal(
+        id = "windows.older",
+        title = "Run the Windows compiler and hello.exe on emulated Nehalem",
+        priority = 2,
+        gate = "person",
+        size = "large",
+        scope = "rattle/compiler/backend/x64_v1/**, rattle/compiler/backend/windows/**, rattle/bootstrap/windows.sh, rattle/bootstrap/x64_v1.sh, rattle/tests/windows/older/**",
+        test = "hello.exe and rattle.exe in a Windows machine whose processor is emulated as Nehalem",
+    )]
+    fn windows_older();
+}
