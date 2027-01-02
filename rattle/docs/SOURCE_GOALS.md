@@ -2,7 +2,7 @@
 
 Write an outstanding part on the function, method or package test that owns it. The compiler checks the attribute when resolving the item. The `goals` command reads the same syntax and validates the whole repository. It builds the [roadmap](../../ROADMAP.md) and [JSON index](../../roadmap.json) without running package code.
 
-**This checkout is a pilot.** The [goal crates](../goals/) and the separate [small-goal list](https://github.com/disturbing/rattled/blob/goals/GOALS.md) retain their existing approval and completion rules until the migration below. The roadmap covers source declarations only. A row gives no permission to start.
+**Package source defines the roadmap.** The [goal crates](../goals/) and the separate [small-goal list](https://github.com/disturbing/rattled/blob/goals/GOALS.md) retain their existing approval and completion rules. CI rejects a mismatch between those records and the declarations. The roadmap covers source declarations only. A row gives no permission to start.
 
 ## Declare a part
 
@@ -63,13 +63,35 @@ python3 -I rattle/tools/roadmap/update.py --compare-legacy --check
 
 Use the same tool for an external checkout. Run `python3 -I rattle/tools/roadmap/update.py --root /path/to/project --compare-legacy --check`. Supply `--compiler PATH` to choose the binary. The tool finds `goals/SETTINGS` or `rattle/goals/SETTINGS`. For a small-list comparison, also pass `--small-list PATH` with a copy of `git show origin/goals:GOALS.md`. Keep superseded records paused until the list owner resolves them.
 
+### Keeping the roadmap in sync
+
+On x86-64 Linux with AVX2, run the same check as CI without bootstrapping the entire compiler.
+
+```sh
+git fetch origin refs/heads/goals:refs/remotes/origin/goals
+bash rattle/tools/roadmap/ci.sh
+```
+
+The check builds a temporary command with the pinned release, using this checkout's parser, goal decoder and output code. Its tests cover changes to the approval record, package source and each generated file. The hygiene job runs this for PRs, train commits and main, including Markdown-only edits. A daily check also catches edits to the separate small list between landings. The compiler job independently checks both views with the full CLI it built.
+
+To regenerate locally with the small reader, build it outside the source tree. First edit the declaration in its package and preserve its acceptance record.
+
+```sh
+work=$(mktemp -d)
+bash rattle/tools/roadmap/build-reader.sh "$work/reader"
+git show origin/goals:GOALS.md > "$work/small.md"
+python3 -I -B rattle/tools/roadmap/update.py --compiler "$work/reader" --small-list "$work/small.md" --compare-legacy
+```
+
+Consumer projects can pin this reader to a reviewed Git revision independently of their production toolchains. A project using the first sentence of the approved module as the claim title can pass `--match-titles`. The reader never executes an acceptance command. A passing comparison says nothing about the truth of a contract or whether a claim is available.
+
 ## Ownership and completion
 
 Follow the [Goals skill](../../skills/goals/SKILL.md). A new large goal still needs a draft proposal, human approval and landing on `main`. Check the newest remote claims, prerequisites, overlapping work and open pull requests. A person or their assistant maintains the small list.
 
 Push `claim.GOAL.PART` or `claim.small.G-012` with the existing create-only lease. The first successful push wins. A rejected push gives no claim. Keep the 24-hour renewal and explicit `Release` rules. After an older claim, use `.2`, `.3` and so on. Preserve the old branches. Never put a claimant or an expiry in a source file.
 
-To close a part, supply its original test result or proof for review. In that same change, remove the attribute, remove its ID from the `needs` of consumers that it satisfies and regenerate both views. Keep the test or proved contract. During the pilot, finish the old part in the same change and run the comparison. Review removals against the base revision so deleting both records alone cannot count as acceptance. Git preserves completed history.
+To close a part, supply its original test result or proof for review. In that same change, remove the attribute, remove its ID from the `needs` of consumers that it satisfies and regenerate both views. Keep the test or proved contract. Finish the approved crate part in the same change and run the comparison. Review removals against the base revision so deleting both records alone cannot count as acceptance. Git preserves completed history.
 
 ## Rollout and rollback
 

@@ -16,6 +16,7 @@ The compiler has to be [built from source](rattle/README.md#building-from-source
 Several people and agents work here at once, and they can't all see each other's sessions.
 
 - **Work that takes more than an hour or so belongs to a goal:** a crate in `rattle/goals/`, whose open parts are contracts in Rattle with `todo!()` for a body. [skills/goals/SKILL.md](skills/goals/SKILL.md) shows how to propose, claim and finish one.
+- **Keep the [package roadmap](rattle/docs/SOURCE_GOALS.md) current.** Add or remove the owning package declaration and regenerate both views in the same PR as its approved record. Run `bash rattle/tools/roadmap/ci.sh` with the current `origin/goals`. Git still records claims.
 - **Claim a part before you write any of it,** by pushing the branch `claim.GOAL.PART`. The first push wins. If yours is refused, take another part.
 - **No goal for it yet?** Propose one as a draft pull request, and wait until a person has approved it.
 - A small fix needs no claim. Look at the open pull requests first, then open one.

@@ -15,7 +15,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def legacy(folder, root):
+def legacy(folder, root, match_titles=False):
     """Read approved goal crates as data. Never evaluate a BUILD or a test."""
     if not (folder / "SETTINGS").is_file():
         raise ValueError(f"no legacy settings at {folder}")
@@ -63,6 +63,11 @@ def legacy(folder, root):
             fields = dict(priority=int(priority[1]) if priority else None, gate=gate,
                           scope=[item.strip() for value in scope for item in value.split(",")], needs=needs,
                           size=size[0] if size else "", claim=f"claim.{key}")
+            if match_titles:
+                # Projects that display the first sentence from the approved module
+                # must also catch title changes before their claim reader sees them.
+                docs = " ".join(it.strip() for it in re.findall(r"^//! ?(.*)$", text, re.M))
+                fields["title"] = re.split(r"(?<=[.!?]) ", docs)[0].removesuffix(".")
             if "pub fn tested()" in text:
                 tests = re.findall(r'^\s*todo!\(("(?:[^"\\]|\\.)*")\)', text, re.M)
                 if len(tests) != 1:
@@ -94,21 +99,29 @@ def small_parts(path):
                         scope=scope[1].split(", "), claim="claim." + key, size="small")
 
 
-def compare(root, folder, parts, small_list=None):
-    expected = dict(legacy(folder, root))
+def compare(root, folder, parts, small_list=None, match_titles=False):
+    expected = dict(legacy(folder, root, match_titles))
     if small_list:
-        expected.update(small_parts(small_list))
-    found = {part["id"]: part for part in parts if small_list or not part["id"].startswith("small.")}
+        for key, record in small_parts(small_list):
+            if key in expected:
+                raise ValueError(f"duplicate small goal {key}")
+            expected[key] = record
+    # A checkout without a separate small list cannot quietly add arbitrary jobs.
+    skip_small = not small_list and folder == root / "rattle/goals"
+    found = {part["id"]: part for part in parts if not (skip_small and part["id"].startswith("small."))}
     if expected.keys() != found.keys():
         raise ValueError(f"IDs differ, missing {sorted(expected.keys() - found.keys())}, "
                          f"extra {sorted(found.keys() - expected.keys())}")
     for key, fields in expected.items():
         for field, value in fields.items():
-            if found[key].get(field) != value:
+            actual = found[key].get(field)
+            if field == "title" and match_titles and not key.startswith("small."):
+                actual = actual.removesuffix(".")
+            if actual != value:
                 raise ValueError(f"{key} differs in {field}")
 
 
-def update(root, compiler, check, compare_legacy, small_list=None):
+def update(root, compiler, check, compare_legacy, small_list=None, match_titles=False):
     def generate(option):
         return subprocess.run([compiler, "goals", option, root], stdout=subprocess.PIPE, check=True).stdout
 
@@ -116,18 +129,18 @@ def update(root, compiler, check, compare_legacy, small_list=None):
     index = json.loads(data)
     if index.get("version") != 1 or not isinstance(index.get("parts"), list):
         raise ValueError("unsupported goals index")
-    if compare_legacy or small_list:
+    if compare_legacy or small_list or match_titles:
         folders = [root / path for path in ("rattle/goals", "goals") if (root / path / "SETTINGS").is_file()]
         if len(folders) != 1:
             raise ValueError("expected one legacy goals folder with SETTINGS")
-        compare(root, folders[0], index["parts"], small_list)
+        compare(root, folders[0], index["parts"], small_list, match_titles)
     markdown = generate("--markdown")
     if data != generate("--json"):
         raise ValueError("the goal sources changed during generation")
     views = {"ROADMAP.md": markdown, "roadmap.json": (json.dumps(index, ensure_ascii=False, indent=2) + "\n").encode()}
     if check:
         stale = [name for name, body in views.items()
-                 if not (root / name).is_file() or (root / name).read_bytes() != body]
+                 if (root / name).is_symlink() or not (root / name).is_file() or (root / name).read_bytes() != body]
         if stale:
             raise ValueError("regenerate " + ", ".join(stale))
         return
@@ -146,9 +159,11 @@ def main():
     parser.add_argument("--small-list", type=Path, help="also compare with GOALS.md from the goals branch")
     parser.add_argument("--check", action="store_true", help="fail on stale output, write nothing")
     parser.add_argument("--compare-legacy", action="store_true", help="require parity with approved open parts")
+    parser.add_argument("--match-titles", action="store_true", help="also compare titles with approved first sentences")
     args = parser.parse_args()
     try:
-        update(args.root.resolve(), args.compiler.resolve(), args.check, args.compare_legacy, args.small_list)
+        update(args.root.resolve(), args.compiler.resolve(), args.check, args.compare_legacy,
+               args.small_list, args.match_titles)
     except (OSError, SyntaxError, ValueError, subprocess.CalledProcessError) as error:
         sys.exit(f"roadmap: {error}")
 

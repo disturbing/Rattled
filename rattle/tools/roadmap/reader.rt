@@ -1,0 +1,24 @@
+// Copyright 2027 d-rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A small entry point for projects whose production compiler predates source goals.
+//! build-reader.sh supplies the compiler's actual parser, attribute decoder and command.
+
+mod goals;
+mod render;
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    if !matches!(words.first(), Some(word) if word.as_str() == "goals") {
+        eprintln!("expected goals");
+        return ExitCode::FAILURE;
+    }
+    match goals::run(&words) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("{message}");
+            ExitCode::FAILURE
+        }
+    }
+}
